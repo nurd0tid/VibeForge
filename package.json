@@ -124,9 +124,11 @@
       "target": ["nsis"]
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
       "allowToChangeInstallationDirectory": false,
+      "include": "desktop/installer.nsh",
       "artifactName": "VibeForge-${version}-windows.${ext}"
     }
   }

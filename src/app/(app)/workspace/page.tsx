@@ -24,6 +24,8 @@ import { ProjectHome } from './components/ProjectHome';
 import { startLiveDiffAnimation } from './agent/live-diff';
 import { WorkspaceComposer } from './components/WorkspaceComposer';
 import { WorkspaceChatPane } from './components/WorkspaceChatPane';
+import { WorkspaceBrowser } from './components/WorkspaceBrowser';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { Provider, NocoDBListResponse } from '@/types';
 import type { AgentStep, ChatSession } from '@/stores/workspace.store';
@@ -79,7 +81,8 @@ const BOTTOM_TABS = [
 
 
 export default function WorkspacePage() {
-  const { activeProjectId, openedFolder, openFolder } = useUiStore();
+  const router = useRouter();
+  const { activeProjectId, openedFolder, openFolder, recentFolders } = useUiStore();
   const { data: project } = useProject(activeProjectId);
   const savedPath = project?.local_path || (project as unknown as Record<string, string>)?.['Local Path'] || '';
   const projectPath = openedFolder?.path || savedPath || '';
@@ -128,8 +131,8 @@ export default function WorkspacePage() {
   const [editorOpen, setEditorOpen] = useState(true);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [controlRequest, setControlRequest] = useState<{ title: string; reason: string; url: string } | null>(null);
-  const [browserUrl, setBrowserUrl] = useState('http://localhost:3000');
-  const [browserDraft, setBrowserDraft] = useState('http://localhost:3000');
+  const [browserUrl, setBrowserUrl] = useState('');
+  const [browserDraft, setBrowserDraft] = useState('');
   const [workTab, setWorkTab] = useState<'code' | 'browser'>('code');
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [agentQuery, setAgentQuery] = useState('');
@@ -982,15 +985,10 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
               )}
             </div>
 
-            {!activeProjectId ? (
+            {!projectPath ? (
               <div className="px-3 py-3 text-[13px] leading-5 text-[#9a9a9a]">
                 <p>No folder is open.</p>
-                <Link href="/projects" className="mt-2 inline-block text-[#d0d0d0] underline decoration-white/20 underline-offset-2 hover:text-white">Choose a project</Link>
-              </div>
-            ) : !projectPath ? (
-              <div className="px-3 py-3 text-[13px] leading-5 text-[#9a9a9a]">
-                <p>This project has no folder yet.</p>
-                <Link href="/projects" className="mt-2 inline-block text-[#d0d0d0] underline decoration-white/20 underline-offset-2 hover:text-white">Set a local path</Link>
+                <button type="button" onClick={() => setPickerOpen(true)} className="mt-2 text-[#d0d0d0] underline decoration-white/20 underline-offset-2 hover:text-white">Open a folder</button>
               </div>
             ) : (
               <>
@@ -1143,6 +1141,61 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     setAiInput('');
     setTimeout(() => aiTextareaRef.current?.focus(), 30);
   };
+
+  const commandRef = useRef<(command: { action?: string; path?: string; name?: string }) => void>(() => {});
+  commandRef.current = (command) => {
+    const action = command?.action;
+    if (action === 'new-agent') startNewAgent();
+    if (action === 'open-folder') setPickerOpen(true);
+    if (action === 'open-path' && command.path) {
+      openFolder({ path: command.path, name: command.name || command.path.split(/[/\\]/).filter(Boolean).pop() || command.path });
+      setPickerOpen(false);
+    }
+    if (action === 'save') void handleSave();
+    if (action === 'close-editor') setEditorOpen(false);
+    if (action === 'show-files') {
+      setActivePanel('explorer');
+      setIsSidebarOpen(true);
+    }
+    if (action === 'show-editor') {
+      setEditorOpen(true);
+      if (openFiles.length === 0) {
+        setActivePanel('explorer');
+        setIsSidebarOpen(true);
+      }
+    }
+    if (action === 'show-browser') {
+      setBrowserOpen(true);
+      setWorkTab('browser');
+    }
+    if (action === 'show-terminal') setTerminalOpen(true);
+    if (action === 'go-to-file') setFileSearchOpen(true);
+    if (action === 'settings') router.push('/settings');
+    if (action === 'docs') router.push('/docs');
+  };
+
+  useEffect(() => {
+    const desktop = (window as Window & {
+      vibeforgeDesktop?: {
+        onCommand?: (callback: (command: { action?: string; path?: string; name?: string }) => void) => () => void;
+        setRecentFolders?: (folders: { path: string; name: string }[]) => void;
+      };
+    }).vibeforgeDesktop;
+    return desktop?.onCommand?.((command) => commandRef.current(command));
+  }, []);
+
+  useEffect(() => {
+    const desktop = (window as Window & {
+      vibeforgeDesktop?: { setRecentFolders?: (folders: { path: string; name: string }[]) => void };
+    }).vibeforgeDesktop;
+    desktop?.setRecentFolders?.(recentFolders || []);
+  }, [recentFolders]);
+
+  useEffect(() => {
+    if (!projectPath) return;
+    setActivePanel('explorer');
+    setIsSidebarOpen(true);
+  }, [projectPath]);
 
 const composer = (
     <WorkspaceComposer
@@ -1400,7 +1453,7 @@ const composer = (
                                       placeholder="http://localhost:3000"
                                     />
                                   </form>
-                                  <iframe title="Workspace browser" src={browserUrl} className="min-h-0 min-w-0 w-full flex-1 bg-white" />
+                                  <WorkspaceBrowser url={browserUrl} />
                                 </div>
                               ) : (
                                 <>

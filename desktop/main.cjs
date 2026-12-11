@@ -244,6 +244,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: true,
     },
   });
 
@@ -339,7 +340,27 @@ async function checkForUpdates(interactive) {
   }
 }
 
+let recentFolders = [];
+
+function sendCommand(command) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('vibeforge:command', command);
+}
+
+ipcMain.on('vibeforge:recent-folders', (_event, folders) => {
+  recentFolders = Array.isArray(folders)
+    ? folders.filter((item) => item && typeof item.path === 'string').slice(0, 12)
+    : [];
+  installMenu();
+});
+
 function installMenu() {
+  const recentMenu = recentFolders.length
+    ? recentFolders.map((folder) => ({
+      label: folder.name || folder.path,
+      click: () => sendCommand({ action: 'open-path', path: folder.path, name: folder.name }),
+    }))
+    : [{ label: 'No recent folders', enabled: false }];
   const template = [
     {
       label: 'VibeForge',
@@ -353,24 +374,96 @@ function installMenu() {
             });
           },
         },
-        { type: 'separator' },
         {
-          label: 'Check for Updates',
+          label: 'Check for Updates...',
           click: () => { void checkForUpdates(true); },
         },
+        { type: 'separator' },
         {
-          label: 'Reload Workspace',
-          accelerator: 'CmdOrCtrl+R',
-          click: () => mainWindow?.webContents.reload(),
+          label: 'Settings...',
+          accelerator: 'CmdOrCtrl+,',
+          click: () => sendCommand({ action: 'settings' }),
         },
         { type: 'separator' },
+        ...(process.platform === 'darwin'
+          ? [
+            { role: 'services' },
+            { type: 'separator' },
+            { role: 'hide' },
+            { role: 'hideOthers' },
+            { role: 'unhide' },
+            { type: 'separator' },
+          ]
+          : []),
         { role: 'quit' },
       ],
     },
+    {
+      label: 'File',
+      submenu: [
+        { label: 'New Agent', accelerator: 'CmdOrCtrl+N', click: () => sendCommand({ action: 'new-agent' }) },
+        { type: 'separator' },
+        { label: 'Open Folder...', accelerator: 'CmdOrCtrl+O', click: () => { void chooseFolder(); } },
+        { label: 'Open Recent', submenu: recentMenu },
+        { type: 'separator' },
+        { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendCommand({ action: 'save' }) },
+        { label: 'Close Editor', click: () => sendCommand({ action: 'close-editor' }) },
+        { type: 'separator' },
+        { role: 'close' },
+      ],
+    },
     { role: 'editMenu' },
+    {
+      label: 'Selection',
+      submenu: [
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Show Files', accelerator: 'CmdOrCtrl+Shift+E', click: () => sendCommand({ action: 'show-files' }) },
+        { label: 'Show Editor', click: () => sendCommand({ action: 'show-editor' }) },
+        { label: 'Show Browser', click: () => sendCommand({ action: 'show-browser' }) },
+        { label: 'Show Terminal', click: () => sendCommand({ action: 'show-terminal' }) },
+        { type: 'separator' },
+        { label: 'Reload Workspace', accelerator: 'CmdOrCtrl+R', click: () => mainWindow?.webContents.reload() },
+      ],
+    },
+    {
+      label: 'Go',
+      submenu: [
+        { label: 'Go to File...', accelerator: 'CmdOrCtrl+P', click: () => sendCommand({ action: 'go-to-file' }) },
+      ],
+    },
+    {
+      label: 'Run',
+      submenu: [
+        { label: 'Open Terminal', click: () => sendCommand({ action: 'show-terminal' }) },
+      ],
+    },
+    {
+      label: 'Terminal',
+      submenu: [
+        { label: 'New Terminal', accelerator: 'CmdOrCtrl+J', click: () => sendCommand({ action: 'show-terminal' }) },
+      ],
+    },
     { role: 'windowMenu' },
+    {
+      label: 'Help',
+      submenu: [
+        { label: 'Workspace Guide', click: () => sendCommand({ action: 'docs' }) },
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+async function chooseFolder() {
+  const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+  if (result.canceled || !result.filePaths[0]) return;
+  const folder = result.filePaths[0];
+  sendCommand({ action: 'open-path', path: folder, name: path.basename(folder) });
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -394,7 +487,7 @@ if (!gotLock) {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       setLoadingStatus('Opening the workspace…');
       await mainWindow.loadURL(pageUrl('/workspace'));
-    } catch (error) {
+    } catch {
       if (quitting) return;
       showStartupError();
       stopOwnedServer();

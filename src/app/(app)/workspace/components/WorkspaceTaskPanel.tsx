@@ -26,7 +26,7 @@ export function WorkspaceTaskPanel({
   onPlayAll: (tasks: Task[]) => void;
   onStop: () => void;
 }) {
-  const { activeProjectId } = useUiStore();
+  const { activeProjectId, openedFolder } = useUiStore();
   const { data, isLoading } = useTasks(activeProjectId);
   const { taskQueue, playingTaskId } = useWorkspaceStore();
 
@@ -57,8 +57,14 @@ export function WorkspaceTaskPanel({
       <div className="flex-1 overflow-y-auto p-2">
         {!activeProjectId ? (
           <div className="px-2 py-4 text-center text-[13px] leading-5 text-[#9a9a9a]">
-            <p>No project is open.</p>
-            <Link href="/projects" className="mt-2 inline-block text-[#d0d0d0] underline decoration-white/20 underline-offset-2 hover:text-white">Choose a project</Link>
+            {openedFolder ? (
+              <p>{openedFolder.name} is open. Its files are in the explorer. This list only shows tasks saved from the Projects page.</p>
+            ) : (
+              <>
+                <p>No folder is open.</p>
+                <Link href="/projects" className="mt-2 inline-block text-[#d0d0d0] underline decoration-white/20 underline-offset-2 hover:text-white">Choose a project</Link>
+              </>
+            )}
           </div>
         ) : isLoading ? (
           <div className="flex justify-center mt-4">

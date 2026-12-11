@@ -9,4 +9,10 @@ contextBridge.exposeInMainWorld('vibeforgeDesktop', {
     return () => ipcRenderer.removeListener('vibeforge:update', listener);
   },
   installUpdate: () => ipcRenderer.invoke('vibeforge:install-update'),
+  setRecentFolders: (folders) => ipcRenderer.send('vibeforge:recent-folders', folders),
+  onCommand: (callback) => {
+    const listener = (_event, command) => callback(command);
+    ipcRenderer.on('vibeforge:command', listener);
+    return () => ipcRenderer.removeListener('vibeforge:command', listener);
+  },
 });

@@ -292,8 +292,9 @@ export default function ProjectsPage() {
   const hasHydrated = useHasHydrated();
   const router = useRouter();
   const { data, isLoading, error, refetch } = useProjects();
-  const { activeProjectId: storedProjectId, setActiveProjectId } = useUiStore();
+  const { activeProjectId: storedProjectId, setActiveProjectId, openedFolder: storedFolder } = useUiStore();
   const activeProjectId = hasHydrated ? storedProjectId : null;
+  const openedFolder = hasHydrated ? storedFolder : null;
   const createProject = useCreateProject();
   const deleteProject = useDeleteProject();
 
@@ -758,9 +759,11 @@ export default function ProjectsPage() {
       ) : data?.list.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-12 text-center rounded-lg border border-dashed h-64 bg-muted/20">
           <FolderKanban className="size-12 text-muted-foreground mb-4 opacity-50" />
-          <h3 className="text-lg font-medium">No projects yet</h3>
+          <h3 className="text-lg font-medium">{openedFolder ? openedFolder.name : 'No projects yet'}</h3>
           <p className="text-sm text-muted-foreground mt-2 max-w-sm mb-6">
-            The workspace is ready to use. Add a project when you want tasks, plans, and logs saved. If this list stays empty after you add one, open Settings and connect NocoDB.
+            {openedFolder
+              ? `${openedFolder.name} is the folder open in the workspace. This page lists projects only when you want tasks, plans, and logs saved.`
+              : 'The workspace is ready to use. Add a project when you want tasks, plans, and logs saved. If this list stays empty after you add one, open Settings and connect NocoDB.'}
           </p>
           <Button onClick={handleOpenDialog} variant="outline">
             <Plus className="mr-2" />

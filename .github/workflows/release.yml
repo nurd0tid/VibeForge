@@ -15,22 +15,22 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            script: pnpm exec electron-builder --mac --universal
+            script: pnpm exec electron-builder --mac --universal --publish never
           - os: windows-latest
-            script: pnpm exec electron-builder --win nsis
+            script: pnpm exec electron-builder --win nsis --publish never
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm lint
+      - run: pnpm exec eslint . --quiet
       - run: pnpm test
       - run: pnpm build
       - run: node desktop/stage-server.cjs
@@ -38,7 +38,7 @@ jobs:
       - run: ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: installers-${{ matrix.os }}
           if-no-files-found: error
@@ -52,7 +52,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v6
         with:
           pattern: installers-*
           merge-multiple: true

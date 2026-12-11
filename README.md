@@ -18,11 +18,11 @@ A folder on your computer is enough to open the workspace. A model key is the ne
 
 **Without cloning this repository**
 
-Open the [0.1.0 release](https://github.com/nurd0tid/VibeForge/releases/tag/v0.1.0). Leave the two Source code links alone.
+Open the [latest release](https://github.com/nurd0tid/VibeForge/releases/latest). Leave the two Source code links alone.
 
-- Mac with Apple Silicon: `VibeForge-0.1.0-arm64.dmg`. Open it, then drag VibeForge to Applications.
-- Windows: `VibeForge-Setup-0.1.0.exe`. Open it and the app installs.
-- Intel Mac and Linux are not in this release. Clone the repository and run the commands below.
+- Mac, Intel or Apple Silicon: `VibeForge-0.1.2-mac.dmg`. Open it, then drag VibeForge to Applications. The `.zip` and `.tar.gz` beside it are the same app.
+- Windows: `VibeForge-0.1.2-windows.exe`. Open it and the app installs.
+- Linux is not in this release. Clone the repository and run the commands below.
 
 The app is not signed. The first time macOS says it is from an unidentified developer, right-click VibeForge and choose Open.
 

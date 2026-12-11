@@ -25,6 +25,7 @@ import { startLiveDiffAnimation } from './agent/live-diff';
 import { WorkspaceComposer } from './components/WorkspaceComposer';
 import { WorkspaceChatPane } from './components/WorkspaceChatPane';
 import { WorkspaceBrowser } from './components/WorkspaceBrowser';
+import { WorkspaceEditorEmpty } from './components/WorkspaceEditorEmpty';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { Provider, NocoDBListResponse } from '@/types';
@@ -48,9 +49,9 @@ import {
   Terminal,
   ChevronsUpDown,
   Menu,
-  Plus,
   Globe,
   RotateCw,
+  MessageSquare,
 } from 'lucide-react';
 import { navItems } from '@/components/layout/Sidebar';
 
@@ -78,6 +79,15 @@ const BOTTOM_TABS = [
   { key: 'git-diff' as const, label: 'Git Diff' },
   { key: 'agent-logs' as const, label: 'Agent Logs' },
 ] as const;
+
+function browserAddress(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed;
+  const host = trimmed.split('/')[0]?.split('@').pop()?.split(':')[0] || '';
+  const local = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host.endsWith('.local') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+  return `${local ? 'http' : 'https'}://${trimmed}`;
+}
 
 
 export default function WorkspacePage() {
@@ -127,7 +137,8 @@ export default function WorkspacePage() {
   const followUpRef = useRef('');
   const sendFollowUpRef = useRef<(text: string) => void>(() => {});
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(true);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [controlRequest, setControlRequest] = useState<{ title: string; reason: string; url: string } | null>(null);
@@ -135,7 +146,10 @@ export default function WorkspacePage() {
   const [browserDraft, setBrowserDraft] = useState('');
   const [workTab, setWorkTab] = useState<'code' | 'browser'>('code');
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [agentQuery, setAgentQuery] = useState('');
+  const [reviewSettled, setReviewSettled] = useState(false);
+  useEffect(() => {
+    if (isAgentRunning) setReviewSettled(false);
+  }, [isAgentRunning]);
   const [panelSearch, setPanelSearch] = useState('');
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [skillQuery, setSkillQuery] = useState('');
@@ -639,7 +653,6 @@ export default function WorkspacePage() {
                           } else {
                             store.openFile(fp, fn, newContent);
                           }
-                          store.clearPendingDiff(fp);
                           store.markFileTag(fp, toolName === 'write_file' ? 'created' : 'edited');
                           store.setActiveFile(fp);
                         }
@@ -961,8 +974,8 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
         return (
           <div className="flex h-full flex-col bg-[#161616]">
             <div className="flex h-9 items-center justify-between px-3">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-[#bbbbbb]">
-                Explorer
+              <span className="truncate text-[11px] font-medium uppercase tracking-wide text-[#bbbbbb]" title={projectPath}>
+                {projectPath ? (projectPath.split(/[/\\]/).pop() || 'Explorer') : 'Explorer'}
               </span>
               {projectPath && (
                 <div className="flex items-center gap-1">
@@ -991,9 +1004,6 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
               </div>
             ) : (
               <>
-                <div className="flex h-[22px] items-center px-2 text-[11px] font-medium text-[#cccccc]">
-                  <span className="truncate" title={projectPath}>{projectPath.split(/[/\\]/).pop() || project?.name || 'Project'}</span>
-                </div>
                 <div className="flex-1 select-none overflow-y-auto">
                   {isLoadingTree ? (
                     <div className="flex items-center justify-center p-8">
@@ -1002,7 +1012,7 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
                   ) : fileTree.length === 0 ? (
                     <button onClick={() => refetchTree()} className="px-3 py-2 text-left text-[13px] text-[#6a6a6a] hover:text-[#cccccc]">
                       No files. Refresh
-                    </button>
+                      </button>
                   ) : (
                     fileTree.map((node) => (
                       <FileTreeNode
@@ -1055,7 +1065,7 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
                 {flattenTree(fileTree).every((file) => !file.name.toLowerCase().includes(panelSearch.trim().toLowerCase())) && (
                   <p className="px-3 py-2 text-[13px] text-[#9a9a9a]">No matching files.</p>
                 )}
-              </div>
+            </div>
             )}
           </div>
         );
@@ -1077,26 +1087,9 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
   const isEmptyChat = visibleMessages.length === 0;
   const activeSession = chatSessions.find((s) => s.id === activeChatSessionId);
   const chatTitle = activeSession?.title || visibleMessages.find((m) => m.role === 'user')?.content.slice(0, 72) || 'New Agent';
-  const query = agentQuery.trim().toLowerCase();
-  const filteredSessions = chatSessions.filter((s) => !query || s.title.toLowerCase().includes(query));
   const showEditor = editorOpen && openFiles.length > 0;
   const showWorkSurface = showEditor || browserOpen;
   const modelLabel = effectiveModelId || (providers.length === 0 ? 'Connect model' : 'Select model');
-
-  const now = new Date();
-  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startYesterday = startToday - 86_400_000;
-  const groups: { label: string; items: ChatSession[] }[] = [
-    { label: 'Today', items: [] },
-    { label: 'Yesterday', items: [] },
-    { label: 'Earlier', items: [] },
-  ];
-  for (const session of filteredSessions) {
-    const t = new Date(session.createdAt).getTime();
-    if (Number.isNaN(t) || t >= startToday) groups[0].items.push(session);
-    else if (t >= startYesterday) groups[1].items.push(session);
-    else groups[2].items.push(session);
-  }
 
   const toggleTool = (key: typeof activePanel) => {
     if (activePanel === key && isSidebarOpen) setIsSidebarOpen(false);
@@ -1113,7 +1106,8 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     return raw ? [raw] : [];
   }))];
   const terminalSteps = activitySteps.filter((step) => step.toolName === 'run_command');
-  const showActivity = isAgentRunning || changedFiles.length > 0 || terminalSteps.length > 0;
+  const reviewFiles = reviewSettled ? [] : changedFiles;
+  const showActivity = isAgentRunning || reviewFiles.length > 0 || terminalSteps.length > 0;
 
   const openReview = () => {
     const raw = changedFiles[0];
@@ -1127,6 +1121,59 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     void handleFileClick(full, name);
   };
 
+  function resolveChangedPath(raw: string) {
+    const absolute = /^[a-zA-Z]:[/\\]/.test(raw) || raw.startsWith('/');
+    return (absolute ? raw : `${projectPath}/${raw}`).replace(/\\/g, '/');
+  }
+
+  async function undoAllEdits() {
+    const store = useWorkspaceStore.getState();
+    let restored = 0;
+    for (const raw of changedFiles) {
+      const full = resolveChangedPath(raw);
+      const diff = store.pendingDiffs[full];
+      const open = store.openFiles.find((file) => file.path === full);
+      if (open?.tag === 'created') {
+        await fetch(`/api/workspace/file?path=${encodeURIComponent(full)}`, { method: 'DELETE' });
+        store.closeFile(full);
+        store.clearPendingDiff(full);
+        restored += 1;
+        continue;
+      }
+      if (!diff) continue;
+      await fetch('/api/workspace/file', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: full, content: diff.original }),
+      });
+      store.updateFileContent(full, diff.original);
+      store.markFileSaved(full);
+      store.clearPendingDiff(full);
+      restored += 1;
+    }
+    if (restored === 0) toast.error('These edits are already in the files, so there is nothing left to undo.');
+    else toast.success(restored === 1 ? 'Undid 1 file.' : `Undid ${restored} files.`);
+    setReviewSettled(true);
+    void refetchTree();
+  }
+
+  function keepAllEdits() {
+    const store = useWorkspaceStore.getState();
+    for (const raw of changedFiles) store.clearPendingDiff(resolveChangedPath(raw));
+    setReviewSettled(true);
+  }
+
+  function rewindChat(index: number, mode: 'keep' | 'revert') {
+    const kept = visibleMessages.slice(0, index + 1);
+    const text = kept[kept.length - 1]?.role === 'user' ? kept[kept.length - 1].content : '';
+    useWorkspaceStore.setState({ aiMessages: kept });
+    setAiInput(text);
+    if (mode === 'revert') void undoAllEdits();
+    else keepAllEdits();
+    setTimeout(() => saveChatSession(), 0);
+    setTimeout(() => aiTextareaRef.current?.focus(), 40);
+  }
+
   const stopAgent = () => {
     followUpRef.current = '';
     globalAiAbortControllerRef.current?.abort();
@@ -1138,6 +1185,7 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
   const startNewAgent = () => {
     newChatSession();
     setAiInput('');
+    setChatOpen(true);
     setTimeout(() => aiTextareaRef.current?.focus(), 30);
   };
 
@@ -1169,7 +1217,10 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
         setWorkTab('browser');
       }
       if (action === 'show-terminal') setTerminalOpen(true);
-      if (action === 'go-to-file') setFileSearchOpen(true);
+      if (action === 'go-to-file') {
+        setActivePanel('search');
+        setIsSidebarOpen(true);
+      }
       if (action === 'settings') router.push('/settings');
       if (action === 'docs') router.push('/docs');
     };
@@ -1230,11 +1281,13 @@ const composer = (
       terminalSteps={terminalSteps}
       setActivityTermOpen={setActivityTermOpen}
       activityTermOpen={activityTermOpen}
-      changedFiles={changedFiles}
+      changedFiles={reviewFiles}
       setActivityFilesOpen={setActivityFilesOpen}
       activityFilesOpen={activityFilesOpen}
       stopAgent={stopAgent}
       openReview={openReview}
+      undoAll={() => { void undoAllEdits(); }}
+      keepAll={keepAllEdits}
       followUpRef={followUpRef}
       globalAiAbortControllerRef={globalAiAbortControllerRef}
       agentMode={agentMode}
@@ -1305,67 +1358,8 @@ const composer = (
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#141414] text-[#e6e6e6]">
       <div className="flex min-h-0 min-w-0 flex-1">
-        <aside className="flex w-[268px] shrink-0 flex-col border-r border-white/[0.06] bg-[#101010]">
-          <div className="px-3 pb-1 pt-3">
-            <button type="button" onClick={() => setPickerOpen(true)} className="truncate text-left text-[12px] font-medium text-[#9a9a9a] hover:text-[#e8e8e8]">
-              {openedFolder?.name || project?.name || 'Open project'}
-            </button>
-          </div>
-          <div className="px-2">
-            <button
-              onClick={startNewAgent}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-[#f3f3f3] hover:bg-white/[0.06]"
-            >
-              <Plus className="size-4 shrink-0" />
-              <span className="flex-1">New Agent</span>
-              <span className="text-[11px] text-[#6d6d6d]">⌘N</span>
-            </button>
-          </div>
-          <div className="relative px-2 pb-2">
-            <Search className="pointer-events-none absolute left-4 top-1/2 size-3.5 -translate-y-1/2 text-[#6a6a6a]" />
-            <input
-              value={agentQuery}
-              onChange={(e) => setAgentQuery(e.target.value)}
-              placeholder="Search agents"
-              className="w-full rounded-lg bg-white/[0.04] py-1.5 pl-8 pr-2 text-[13px] outline-none placeholder:text-[#6a6a6a] focus:bg-white/[0.07]"
-            />
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-            {filteredSessions.length === 0 && (
-              <p className="px-2.5 py-3 text-[12px] text-[#6a6a6a]">
-                {chatSessions.length === 0 ? 'Agents you start show up here.' : 'No matching agents.'}
-              </p>
-            )}
-            {groups.filter((g) => g.items.length > 0).map((group) => (
-              <div key={group.label} className="mb-2">
-                <p className="px-2.5 pb-1 pt-2 text-[11px] text-[#6d6d6d]">{group.label}</p>
-                {group.items.map((session) => {
-                  const active = session.id === activeChatSessionId;
-                  return (
-                    <div key={session.id} className="group relative">
-                      <button
-                        onClick={() => loadChatSession(session.id)}
-                        className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] ${
-                          active ? 'bg-white/[0.08] text-white' : 'text-[#c8c8c8] hover:bg-white/[0.04]'
-                        }`}
-                      >
-                        {active && isAgentRunning && <span className="size-1.5 shrink-0 rounded-full bg-white animate-pulse" />}
-                        <span className="truncate">{session.title}</span>
-                      </button>
-                      <button
-                        title="Delete agent"
-                        onClick={() => deleteChatSession(session.id)}
-                        className="absolute right-1.5 top-1/2 hidden -translate-y-1/2 rounded p-1 text-[#8a8a8a] hover:bg-white/10 hover:text-white group-hover:block"
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-          <div className="flex h-10 shrink-0 items-center gap-0.5 border-t border-white/[0.06] px-1.5">
+        <div className={`flex shrink-0 flex-col overflow-hidden border-r border-white/[0.06] bg-[#181818] ${isSidebarOpen ? 'w-[260px]' : 'w-12'}`}>
+          <div className={`flex shrink-0 items-center ${isSidebarOpen ? 'h-9 gap-0.5 px-1.5' : 'flex-col gap-0.5 py-1'}`}>
             {ACTIVITY_ITEMS.map((item) => {
               const on = activePanel === item.key && isSidebarOpen;
               return (
@@ -1373,7 +1367,7 @@ const composer = (
                   key={item.key}
                   title={item.label}
                   onClick={() => toggleTool(item.key)}
-                  className={`flex size-8 items-center justify-center rounded-md ${on ? 'bg-white/10 text-white' : 'text-[#8a8a8a] hover:bg-white/[0.05] hover:text-white'}`}
+                  className={`flex size-7 items-center justify-center rounded-md ${on ? 'bg-white/10 text-white' : 'text-[#8a8a8a] hover:bg-white/[0.06] hover:text-white'}`}
                 >
                   <item.icon className="size-4" />
                 </button>
@@ -1382,19 +1376,26 @@ const composer = (
             <button
               title="Terminal"
               onClick={() => setTerminalOpen((open) => !open)}
-              className={`flex size-8 items-center justify-center rounded-md ${terminalOpen ? 'bg-white/10 text-white' : 'text-[#8a8a8a] hover:bg-white/[0.05] hover:text-white'}`}
+              className={`flex size-7 items-center justify-center rounded-md ${terminalOpen ? 'bg-white/10 text-white' : 'text-[#8a8a8a] hover:bg-white/[0.06] hover:text-white'}`}
             >
               <Terminal className="size-4" />
+            </button>
+            <button
+              title={chatOpen ? 'Hide agents' : 'Show agents'}
+              onClick={() => setChatOpen((open) => !open)}
+              className={`flex size-7 items-center justify-center rounded-md ${isSidebarOpen ? 'ml-auto' : ''} ${chatOpen ? 'bg-white/10 text-white' : 'text-[#8a8a8a] hover:bg-white/[0.06] hover:text-white'}`}
+            >
+              <MessageSquare className="size-4" />
             </button>
             <Popover>
               <PopoverTrigger
                 render={
-                  <button title="App" className="ml-auto flex size-8 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-white/[0.05] hover:text-white">
+                  <button title="App" className="flex size-7 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-white/[0.06] hover:text-white">
                     <Menu className="size-4" />
                   </button>
                 }
               />
-              <PopoverContent side="top" align="end" className="w-52 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8]">
+              <PopoverContent side="bottom" align="start" className="w-52 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8]">
                 {navItems.filter((item) => item.href !== '/workspace').map(({ href, label, icon: Icon }) => (
                   <Link key={href} href={href} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-[#d4d4d4] hover:bg-white/[0.06]">
                     <Icon className="size-4 text-[#8a8a8a]" />
@@ -1404,57 +1405,63 @@ const composer = (
               </PopoverContent>
             </Popover>
           </div>
-        </aside>
-
-        {isSidebarOpen && (
-          <div className="flex w-[260px] shrink-0 flex-col overflow-hidden border-r border-white/[0.06] bg-[#161616]">
-            {renderSidebarContent()}
-          </div>
-        )}
+          {isSidebarOpen && (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#161616]">
+              {renderSidebarContent()}
+            </div>
+          )}
+        </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <ResizablePanelGroup
-            key={`${terminalOpen ? 't' : 'n'}-${showWorkSurface ? 'e' : 'c'}`}
+            <ResizablePanelGroup
+            key={`${terminalOpen ? 't' : 'n'}-${chatOpen ? 'a' : 'c'}`}
             id="agent-shell-vertical-v2"
-            direction="vertical"
-            className="h-full min-h-0"
+              direction="vertical"
+              className="h-full min-h-0"
           >
             <ResizablePanel id="agent-main-pane-v2" defaultSize={terminalOpen ? "74%" : "100%"} minSize="40%">
               <div className="relative h-full w-full">
                 <div className="absolute inset-0">
                   <ResizablePanelGroup id="agent-shell-horizontal-v2" direction="horizontal" className="h-full">
-                    {showWorkSurface && (
-                      <>
-                        <ResizablePanel id="agent-editor-pane-v2" defaultSize="62%" minSize="24%">
+                        <ResizablePanel id="agent-editor-pane-v2" defaultSize={chatOpen ? '64%' : '100%'} minSize="24%">
                           <div className="relative h-full w-full bg-[#1e1e1e]">
                             <div className="absolute inset-0 flex flex-col">
+                              {!showWorkSurface ? (
+                                <WorkspaceEditorEmpty
+                                  onNewAgent={startNewAgent}
+                                  onTerminal={() => setTerminalOpen(true)}
+                                  onSearch={() => { setActivePanel('search'); setIsSidebarOpen(true); }}
+                                  onOpenFolder={() => setPickerOpen(true)}
+                                />
+                              ) : (
+                              <>
                               <div className="flex h-[35px] shrink-0 overflow-x-auto bg-[#181818] scrollbar-none">
-                                {openFiles.map((file) => {
+                  {openFiles.map((file) => {
                                   const isTabActive = workTab === 'code' && file.path === activeFilePath;
-                                  const hasDiff = !!pendingDiffs[file.path];
+                    const hasDiff = !!pendingDiffs[file.path];
                                   const marked = file.isDirty || hasDiff;
-                                  return (
-                                    <div
-                                      key={file.path}
+                    return (
+                      <div
+                        key={file.path}
                                       className={`group flex h-full min-w-max cursor-pointer items-center gap-1.5 border-r border-white/[0.06] px-3 text-[13px] ${isTabActive ? 'bg-[#1e1e1e] text-[#e8e8e8]' : 'text-[#858585] hover:text-[#cccccc]'}`}
                                       onClick={() => { setWorkTab('code'); setActiveFile(file.path); }}
-                                      onContextMenu={(e) => {
-                                        e.preventDefault();
-                                        setTabContextMenu({ path: file.path, x: e.clientX, y: e.clientY });
-                                      }}
-                                    >
-                                      <FileTypeIcon name={file.name} className="!size-3.5" />
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setTabContextMenu({ path: file.path, x: e.clientX, y: e.clientY });
+                        }}
+                      >
+                        <FileTypeIcon name={file.name} className="!size-3.5" />
                                       <span>{file.name}</span>
                                       {marked && <span className="text-[11px] text-[#c8a15a] group-hover:hidden">M</span>}
-                                      <button
+                        <button
                                         className={`rounded p-0.5 hover:bg-white/10 ${marked ? 'hidden group-hover:block' : 'opacity-0 group-hover:opacity-100'}`}
                                         onClick={(e) => { e.stopPropagation(); closeFile(file.path); }}
-                                      >
-                                        <X className="size-3" />
-                                      </button>
-                                    </div>
-                                  );
-                                })}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
                                 {browserOpen && (
                                   <div
                                     className={`group flex h-full min-w-max cursor-pointer items-center gap-1.5 border-r border-white/[0.06] px-3 text-[13px] ${workTab === 'browser' ? 'bg-[#1e1e1e] text-[#e8e8e8]' : 'text-[#858585] hover:text-[#cccccc]'}`}
@@ -1464,9 +1471,9 @@ const composer = (
                                     <span>Browser</span>
                                     <button className="rounded p-0.5 opacity-0 hover:bg-white/10 group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setBrowserOpen(false); setWorkTab('code'); }}>
                                       <X className="size-3" />
-                                    </button>
-                                  </div>
-                                )}
+                        </button>
+                  </div>
+                )}
                               </div>
                               {workTab === 'browser' ? (
                                 <div className="flex min-h-0 flex-1 flex-col bg-[#1e1e1e]">
@@ -1474,26 +1481,26 @@ const composer = (
                                     className="flex h-8 shrink-0 items-center gap-1 border-b border-white/[0.06] px-2"
                                     onSubmit={(e) => {
                                       e.preventDefault();
-                                      const next = /^https?:\/\//.test(browserDraft) ? browserDraft : `http://${browserDraft}`;
+                                      const next = browserAddress(browserDraft);
                                       setBrowserDraft(next);
                                       setBrowserUrl(next);
                                     }}
                                   >
                                     <button type="button" title="Reload" className="rounded p-1 text-[#858585] hover:bg-white/10 hover:text-white" onClick={() => setBrowserUrl((url) => `${url.split('#')[0]}${url.includes('?') ? '&' : '?'}_r=${Date.now()}`)}>
                                       <RotateCw className="size-3.5" />
-                                    </button>
+                        </button>
                                     <input
                                       value={browserDraft}
                                       onChange={(e) => setBrowserDraft(e.target.value)}
                                       className="h-6 flex-1 bg-transparent px-1 text-[13px] text-[#cccccc] outline-none"
-                                      placeholder="http://localhost:3000"
+                                      placeholder="https://example.com"
                                     />
                                   </form>
                                   <WorkspaceBrowser url={browserUrl} />
-                                </div>
+                  </div>
                               ) : (
                                 <>
-                              {activeFile && (
+                {activeFile && (
                                 <div className="flex h-[22px] shrink-0 items-center gap-1 overflow-hidden px-3">
                                   {(projectPath && activeFile.path.startsWith(projectPath)
                                     ? activeFile.path.slice(projectPath.length)
@@ -1502,35 +1509,35 @@ const composer = (
                                     <span key={`${part}-${i}`} className="flex min-w-0 items-center gap-1">
                                       {i > 0 && <ChevronRight className="size-3 shrink-0 text-[#555]" />}
                                       <span className={`truncate text-[12px] ${i === arr.length - 1 ? 'text-[#d6d6d6]' : 'text-[#8a8a8a]'}`}>{part}</span>
-                                    </span>
+                    </span>
                                   ))}
-                                  {activeFile.isDirty && !pendingDiffs[activeFile.path] && (
+                    {activeFile.isDirty && !pendingDiffs[activeFile.path] && (
                                     <span className="ml-auto shrink-0 text-[11px] text-[#c8a15a]">{isSaving ? 'Saving…' : 'M'}</span>
-                                  )}
-                                </div>
-                              )}
+                    )}
+                  </div>
+                )}
                               <div className="relative min-h-0 flex-1">
-                                {activeFile ? (
-                                  pendingDiffs[activeFile.path] ? (
-                                    <MonacoDiffEditor
-                                      height="100%"
-                                      language={getLanguage(activeFile.name)}
-                                      theme="vs-dark"
-                                      original={pendingDiffs[activeFile.path].original}
-                                      modified={pendingDiffs[activeFile.path].modified}
+                  {activeFile ? (
+                    pendingDiffs[activeFile.path] ? (
+                      <MonacoDiffEditor
+                        height="100%"
+                        language={getLanguage(activeFile.name)}
+                        theme="vs-dark"
+                        original={pendingDiffs[activeFile.path].original}
+                        modified={pendingDiffs[activeFile.path].modified}
                                       onMount={(editor) => { diffEditorInstRef.current = editor; }}
                                       options={{ readOnly: true, minimap: { enabled: true }, fontSize: 13, fontFamily: "'JetBrains Mono', 'Geist Mono', Menlo, monospace", renderSideBySide: false, scrollBeyondLastLine: false, automaticLayout: true, lineHeight: 20 }}
-                                    />
-                                  ) : (
-                                    <MonacoEditor
-                                      height="100%"
-                                      language={getLanguage(activeFile.name)}
-                                      theme="vs-dark"
-                                      value={activeFile.content}
+                      />
+                    ) : (
+                      <MonacoEditor
+                        height="100%"
+                        language={getLanguage(activeFile.name)}
+                        theme="vs-dark"
+                        value={activeFile.content}
                                       onChange={(value) => { if (value !== undefined) updateFileContent(activeFile.path, value); }}
-                                      onMount={(editor, monaco) => {
-                                        editorInstRef.current = editor;
-                                        monacoRef.current = monaco;
+                        onMount={(editor, monaco) => {
+                          editorInstRef.current = editor;
+                          monacoRef.current = monaco;
                                         const pos = editor.getPosition();
                                         if (pos) setCursorPos({ line: pos.lineNumber, column: pos.column });
                                         editor.onDidChangeCursorPosition((event) => {
@@ -1538,22 +1545,21 @@ const composer = (
                                         });
                                       }}
                                       options={{ minimap: { enabled: true }, fontSize: 13, fontFamily: "'JetBrains Mono', 'Geist Mono', Menlo, monospace", lineNumbers: 'on', scrollBeyondLastLine: false, automaticLayout: true, wordWrap: 'on', tabSize: 2, lineHeight: 20 }}
-                                    />
-                                  )
-                                ) : (
+                      />
+                    )
+                  ) : (
                                   <div className="flex h-full items-center justify-center text-[13px] text-[#5a5a5a]">No file open</div>
                                 )}
-                              </div>
+                    </div>
                                 </>
+                  )}
+                              </>
                               )}
-                            </div>
+                </div>
                           </div>
                         </ResizablePanel>
-                        <ResizableHandle className="w-px bg-white/10 transition-colors hover:bg-white/40" />
-                      </>
-                    )}
-                    <WorkspaceChatPane
-                      showWorkSurface={showWorkSurface}
+                        {chatOpen && <ResizableHandle className="w-px bg-white/10 transition-colors hover:bg-white/40" />}
+                    {chatOpen &&                     <WorkspaceChatPane
                       isEmptyChat={isEmptyChat}
                       chatTitle={chatTitle}
                       isAgentRunning={isAgentRunning}
@@ -1589,12 +1595,19 @@ const composer = (
                       showInterruptedBanner={showInterruptedBanner}
                       handleResumeTask={handleResumeTask}
                       setShowInterruptedBanner={setShowInterruptedBanner}
-                    />
+                      onClose={() => setChatOpen(false)}
+                      sessions={chatSessions}
+                      activeSessionId={activeChatSessionId}
+                      onSelectSession={(id) => { loadChatSession(id); setChatOpen(true); }}
+                      onCloseSession={(id) => deleteChatSession(id)}
+                      onNewAgent={startNewAgent}
+                      onRewind={rewindChat}
+                    />}
 
                   </ResizablePanelGroup>
+                  </div>
                 </div>
-              </div>
-            </ResizablePanel>
+              </ResizablePanel>
 
             {terminalOpen && (
               <>
@@ -1603,40 +1616,40 @@ const composer = (
                   <div className="relative h-full w-full bg-[#1e1e1e]">
                     <div className="absolute inset-0 flex flex-col">
                       <div className="flex h-[35px] shrink-0 items-stretch border-b border-white/[0.06] bg-[#181818] px-1">
-                        {BOTTOM_TABS.map((tab) => {
+                  {BOTTOM_TABS.map((tab) => {
                           const on = bottomTab === tab.key;
-                          return (
-                            <button
-                              key={tab.key}
-                              onClick={() => setBottomTab(tab.key)}
+                    return (
+                      <button
+                        key={tab.key}
+                        onClick={() => setBottomTab(tab.key)}
                               className={`relative px-2.5 text-[13px] ${on ? 'text-[#e8e8e8]' : 'text-[#858585] hover:text-[#cccccc]'}`}
-                            >
-                              {tab.label}
+                      >
+                        {tab.label}
                               {on && <span className="absolute inset-x-2 bottom-0 h-px bg-[#e8e8e8]" />}
-                            </button>
-                          );
-                        })}
+                      </button>
+                    );
+                  })}
                         <button className="ml-auto rounded px-1.5 text-[#858585] hover:bg-white/[0.06] hover:text-white" onClick={() => setTerminalOpen(false)} title="Close panel">
                           <X className="size-3.5" />
-                        </button>
-                      </div>
+                    </button>
+                  </div>
                       <div className="min-h-0 flex-1 overflow-hidden">
                         {bottomTab === 'terminal' && <WorkspaceTerminal cwd={projectPath || ''} />}
-                        {bottomTab === 'problems' && (
+                  {bottomTab === 'problems' && (
                           <p className="px-4 py-2 text-[13px] text-[#858585]">No problems have been detected.</p>
                         )}
                         {bottomTab === 'output' && <p className="px-4 py-2 font-mono text-[13px] text-[#858585]">Output will appear here.</p>}
                         {bottomTab === 'git-diff' && <GitDiffPanel projectPath={projectPath} defaultBranch={projectDefaultBranch} />}
                         {bottomTab === 'agent-logs' && <p className="px-4 py-2 text-[13px] text-[#858585]">Agent runs show up in the chat.</p>}
-                      </div>
-                    </div>
+                </div>
                   </div>
-                </ResizablePanel>
+                </div>
+              </ResizablePanel>
               </>
             )}
-          </ResizablePanelGroup>
+            </ResizablePanelGroup>
+          </div>
         </div>
-      </div>
 
       {tabContextMenu && (
         <div
@@ -1648,8 +1661,8 @@ const composer = (
           <button className="block w-full px-3 py-1.5 text-left hover:bg-white/10" onClick={() => { closeOtherFiles(tabContextMenu.path); setTabContextMenu(null); }}>Close Others</button>
           <button className="block w-full px-3 py-1.5 text-left hover:bg-white/10" onClick={() => { closeAllFiles(); setTabContextMenu(null); }}>Close All</button>
           <button className="block w-full px-3 py-1.5 text-left hover:bg-white/10" onClick={() => { navigator.clipboard.writeText(tabContextMenu.path); setTabContextMenu(null); }}>Copy Path</button>
-        </div>
-      )}
+            </div>
+          )}
 
       {explorerCtxMenu && (
         <div
@@ -1693,13 +1706,13 @@ const composer = (
             refetchTree();
             setExplorerCtxMenu(null);
           }}>Delete</button>
-        </div>
-      )}
+                    </div>
+                  )}
 
       <div className="relative flex h-[22px] shrink-0 items-center border-t border-white/[0.06] bg-[#181818] px-1 text-[12px] text-[#cccccc]">
         {gitInfo?.isRepo ? (
           <>
-            <button
+                    <button
               type="button"
               title="Switch branch"
               onClick={() => setBranchMenuOpen((open) => !open)}
@@ -1707,8 +1720,8 @@ const composer = (
             >
               <GitBranch className="size-3" />
               <span className="max-w-[160px] truncate">{gitInfo.branch || 'main'}</span>
-            </button>
-            <button
+                    </button>
+                    <button
               type="button"
               title="Pull, then push, so this branch matches the team"
               disabled={syncing}
@@ -1718,7 +1731,7 @@ const composer = (
               <RefreshCw className={`size-3 ${syncing ? 'animate-spin' : ''}`} />
               {(gitInfo.behind || 0) > 0 && <span>{gitInfo.behind}↓</span>}
               {(gitInfo.ahead || 0) > 0 && <span>{gitInfo.ahead}↑</span>}
-            </button>
+                    </button>
           </>
         ) : (
           <span className="px-1.5">{projectPath ? 'no git' : 'No folder'}</span>
@@ -1734,14 +1747,14 @@ const composer = (
         {branchMenuOpen && gitInfo?.isRepo && (
           <div className="absolute bottom-6 left-1 z-50 max-h-64 w-56 overflow-y-auto rounded-md border border-black/20 bg-[#1c1c1c] py-1 text-[#e8e8e8] shadow-xl">
             {(gitInfo.branches?.length ? gitInfo.branches : [gitInfo.branch || 'main']).map((name) => (
-              <button
+            <button
                 key={name}
                 type="button"
                 onClick={() => { void checkoutBranch(name); }}
                 className={`block w-full truncate px-3 py-1.5 text-left hover:bg-white/10 ${name === gitInfo.branch ? 'text-white' : 'text-[#c8c8c8]'}`}
               >
                 {name}
-              </button>
+            </button>
             ))}
           </div>
         )}

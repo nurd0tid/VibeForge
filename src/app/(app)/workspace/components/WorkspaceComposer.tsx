@@ -51,6 +51,8 @@ export function WorkspaceComposer(props: {
   activityFilesOpen: boolean;
   stopAgent: () => void;
   openReview: () => void;
+  undoAll: () => void;
+  keepAll: () => void;
   followUpRef: { current: string };
   globalAiAbortControllerRef: { current: AbortController | null };
   agentMode: AgentMode;
@@ -71,7 +73,7 @@ export function WorkspaceComposer(props: {
   contextLimit: number;
 }) {
   const {
-    commandMenuOpen, setCommandMenuOpen, aiInput, setAiInput, startNewAgent, setSessionsMenuOpen, clearAiMessages, aiTextareaRef, sessionsMenuOpen, chatSessions, loadChatSession, skillMenuOpen, setSkillMenuOpen, skillQuery, setSkillQuery, fileTree, fileSearchOpen, setFileSearchOpen, fileSearchQuery, setFileSearchQuery, isAgentRunning, agentStatusText, planDraft, setPlanDraft, setAgentMode, handleSendAiMessage, showActivity, terminalSteps, setActivityTermOpen, activityTermOpen, changedFiles, setActivityFilesOpen, activityFilesOpen, stopAgent, openReview, followUpRef, globalAiAbortControllerRef, agentMode, isEmptyChat, modeMenuOpen, setModeMenuOpen, modelPopoverOpen, setModelPopoverOpen, modelLabel, providers, activeProviders, effectiveProviderId, activeModels, effectiveModelId, setSelectedProviderId, setSelectedModelId, contextUsedTokens, contextLimit,
+    commandMenuOpen, setCommandMenuOpen, aiInput, setAiInput, startNewAgent, setSessionsMenuOpen, clearAiMessages, aiTextareaRef, sessionsMenuOpen, chatSessions, loadChatSession, skillMenuOpen, setSkillMenuOpen, skillQuery, setSkillQuery, fileTree, fileSearchOpen, setFileSearchOpen, fileSearchQuery, setFileSearchQuery, isAgentRunning, agentStatusText, planDraft, setPlanDraft, setAgentMode, handleSendAiMessage, showActivity, terminalSteps, setActivityTermOpen, activityTermOpen, changedFiles, setActivityFilesOpen, activityFilesOpen, stopAgent, openReview, undoAll, keepAll, followUpRef, globalAiAbortControllerRef, agentMode, isEmptyChat, modeMenuOpen, setModeMenuOpen, modelPopoverOpen, setModelPopoverOpen, modelLabel, providers, activeProviders, effectiveProviderId, activeModels, effectiveModelId, setSelectedProviderId, setSelectedModelId, contextUsedTokens, contextLimit,
   } = props;
 
   return (
@@ -226,8 +228,13 @@ export function WorkspaceComposer(props: {
                   <ChevronRight className={`size-3.5 transition-transform ${activityFilesOpen ? 'rotate-90' : ''}`} />
                   {changedFiles.length} File{changedFiles.length === 1 ? '' : 's'}
                 </button>
-                {isAgentRunning && (
+                {isAgentRunning ? (
                   <button type="button" onClick={stopAgent} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Stop</button>
+                ) : (
+                  <>
+                    <button type="button" onClick={undoAll} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Undo All</button>
+                    <button type="button" onClick={keepAll} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Keep All</button>
+                  </>
                 )}
                 <button type="button" onClick={openReview} className="rounded-md bg-[#3a3a3a] px-2.5 py-1 text-[12px] text-white hover:bg-[#4a4a4a]">Review</button>
               </div>
@@ -291,7 +298,7 @@ export function WorkspaceComposer(props: {
               handleSendAiMessage();
             }
           }}
-          placeholder={isAgentRunning ? 'Add a follow-up' : agentMode === 'plan' ? 'Describe what to plan' : agentMode === 'debug' ? 'Describe the bug' : agentMode === 'ask' ? 'Ask about this project' : 'Plan, search, build anything'}
+          placeholder={isAgentRunning ? 'Add a follow-up' : agentMode === 'plan' ? 'Describe what to plan' : agentMode === 'debug' ? 'Describe the bug' : agentMode === 'ask' ? 'Ask about this project' : 'Plan, Build, / for skills, @ for context'}
           rows={1}
           className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[14px] leading-relaxed text-[#f2f2f2] outline-none placeholder:text-[#7a7a7a]"
           style={{ height: `${Math.min(180, Math.max(isEmptyChat ? 84 : 58, aiInput.split('\n').length * 22 + 36))}px` }}

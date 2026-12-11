@@ -77,6 +77,16 @@ export function flattenTreePaths(nodes: FileNode[], prefix = ''): string[] {
   return result;
 }
 
+function folderTone(name: string) {
+  const n = name.toLowerCase();
+  if (n === 'src' || n === 'app' || n === 'components') return 'text-[#89d185]';
+  if (n === 'public' || n === 'assets' || n === 'images') return 'text-[#e2a65a]';
+  if (n === 'docs' || n === '.github' || n === 'scripts') return 'text-[#75a7ff]';
+  if (n === 'desktop' || n === 'release') return 'text-[#c792ea]';
+  if (n === 'node_modules' || n === '.next' || n === 'dist' || n.startsWith('.')) return 'text-[#8d8d8d]';
+  return 'text-[#dcb67a]';
+}
+
 export function FileTypeIcon({ name, className: extraClass }: { name: string; className?: string }) {
   const ext = name.split('.').pop()?.toLowerCase() || '';
   const base = `size-4 flex-shrink-0 ${extraClass || ''}`;
@@ -164,9 +174,9 @@ export const FileTreeNode = memo(function FileTreeNode({
             <ChevronRight className="size-3 flex-shrink-0 text-[#cccccc]" />
           )}
           {isExpanded ? (
-            <FolderOpen className="size-4 flex-shrink-0 text-[#dcb67a]" />
+            <FolderOpen className={`size-4 flex-shrink-0 ${folderTone(node.name)}`} />
           ) : (
-            <Folder className="size-4 flex-shrink-0 text-[#dcb67a]" />
+            <Folder className={`size-4 flex-shrink-0 ${folderTone(node.name)}`} />
           )}
           <span className="text-[13px] text-ellipsis overflow-hidden whitespace-nowrap text-left">{node.name}</span>
         </button>

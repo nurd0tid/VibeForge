@@ -1,8 +1,9 @@
 'use client';
 
-import type { ReactNode, RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { Files, PanelRight, Globe, Terminal, Settings, Loader2 } from 'lucide-react';
+import { Clock, Globe, MessageSquare, MoreHorizontal, PanelRightClose, Plus, X } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { ResizablePanel } from '@/components/ui/resizable';
@@ -14,7 +15,6 @@ import type { AiMessage } from '@/stores/workspace.store';
 import type { AgentMode } from './WorkspaceComposer';
 
 export function WorkspaceChatPane(props: {
-  showWorkSurface: boolean;
   isEmptyChat: boolean;
   chatTitle: string;
   isAgentRunning: boolean;
@@ -50,59 +50,136 @@ export function WorkspaceChatPane(props: {
   showInterruptedBanner: boolean;
   handleResumeTask: () => void;
   setShowInterruptedBanner: (open: boolean) => void;
+  onClose: () => void;
+  sessions: { id: string; title: string; createdAt: string }[];
+  activeSessionId: string | null;
+  onSelectSession: (id: string) => void;
+  onCloseSession: (id: string) => void;
+  onNewAgent: () => void;
+  onRewind: (index: number, mode: 'keep' | 'revert') => void;
 }) {
   const {
-    showWorkSurface, isEmptyChat, chatTitle, isAgentRunning, toggleTool, showEditor, openFiles, setEditorOpen,
-    browserOpen, setBrowserOpen, setWorkTab, workTab, terminalOpen, setTerminalOpen, approvalMode, setApprovalMode,
-    isAutoCompactEnabled, setAutoCompactEnabled, clearAiMessages, projectName, composer, aiScrollContainerRef,
+    isEmptyChat, chatTitle, isAgentRunning, setBrowserOpen, setWorkTab, approvalMode, setApprovalMode,
+    isAutoCompactEnabled, setAutoCompactEnabled, clearAiMessages, composer, aiScrollContainerRef,
     visibleMessages, setAgentMode, planDraft, handleSendAiMessage, agentStatusText, aiEndRef, controlRequest,
     setControlRequest, setBrowserUrl, setBrowserDraft, aiMessages, showInterruptedBanner, handleResumeTask, setShowInterruptedBanner,
+    onClose, sessions, activeSessionId, onSelectSession, onCloseSession, onNewAgent, onRewind,
   } = props;
-
+  const [rewindIndex, setRewindIndex] = useState<number | null>(null);
+  const [skipRewindAsk, setSkipRewindAsk] = useState(false);
+  const [dontAsk, setDontAsk] = useState(false);
+  useEffect(() => {
+    if (rewindIndex === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRewindIndex(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rewindIndex]);
+  const workedStarted = useRef<number | null>(null);
+  const [workedLabel, setWorkedLabel] = useState('');
+  useEffect(() => {
+    if (isAgentRunning) {
+      if (!workedStarted.current) workedStarted.current = Date.now();
+      setWorkedLabel('');
+      return;
+    }
+    if (!workedStarted.current) return;
+    const seconds = Math.max(1, Math.round((Date.now() - workedStarted.current) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const rest = seconds % 60;
+    setWorkedLabel(minutes > 0 ? `Worked for ${minutes}m ${rest}s` : `Worked for ${rest}s`);
+    workedStarted.current = null;
+  }, [isAgentRunning]);
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  const agentTabs = [...sessions].reverse();
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip) return;
+    const active = strip.querySelector<HTMLElement>('[data-active-agent="true"]');
+    active?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [activeSessionId, agentTabs.length]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const query = historyQuery.trim().toLowerCase();
+  const matched = sessions.filter((session) => !query || session.title.toLowerCase().includes(query));
+  const startToday = new Date();
+  startToday.setHours(0, 0, 0, 0);
+  const startYesterday = startToday.getTime() - 86_400_000;
+  const historyGroups = [
+    { label: 'Today', items: [] as typeof matched },
+    { label: 'Yesterday', items: [] as typeof matched },
+    { label: 'Earlier', items: [] as typeof matched },
+  ];
+  for (const session of matched) {
+    const t = new Date(session.createdAt).getTime();
+    if (Number.isNaN(t) || t >= startToday.getTime()) historyGroups[0].items.push(session);
+    else if (t >= startYesterday) historyGroups[1].items.push(session);
+    else historyGroups[2].items.push(session);
+  }
   return (
-    <ResizablePanel id="agent-chat-pane-v2" defaultSize={showWorkSurface ? '38%' : '100%'} minSize="28%">
+    <ResizablePanel id="agent-chat-pane-v2" defaultSize="36%" minSize="24%">
                       <div className="relative h-full min-w-0 w-full overflow-hidden bg-[#1c1c1c]">
                         <div className="absolute inset-0 flex flex-col">
-                          <div className="flex h-9 shrink-0 items-center gap-2 px-3">
-                            <span className="truncate text-[13px] text-[#ededed]">{isEmptyChat ? 'New Agent' : chatTitle}</span>
-                            {isAgentRunning && <Loader2 className="size-3.5 shrink-0 animate-spin text-[#9a9a9a]" />}
-                            <div className="ml-auto flex items-center">
+                          <div className="flex h-9 shrink-0 border-b border-white/[0.06] bg-[#181818]">
+                            <div
+                              ref={tabStripRef}
+                              className="flex min-w-0 flex-1 items-stretch overflow-x-auto scrollbar-none"
+                              onWheel={(event) => {
+                                if (event.deltaY === 0) return;
+                                event.currentTarget.scrollLeft += event.deltaY;
+                              }}
+                            >
                               <button
-                                title="Files"
-                                onClick={() => toggleTool('explorer')}
-                                className="flex size-8 items-center justify-center rounded-md text-[#9a9a9a] hover:bg-white/[0.06] hover:text-white"
+                                type="button"
+                                data-active-agent={!activeSessionId}
+                                onClick={() => { if (activeSessionId || !isEmptyChat) onNewAgent(); }}
+                                className={`flex shrink-0 items-center gap-1.5 border-r border-white/[0.06] px-3 text-[13px] ${!activeSessionId ? 'bg-[#1c1c1c] text-[#f3f3f3]' : 'text-[#8d8d8d] hover:text-[#d0d0d0]'}`}
                               >
-                                <Files className="size-4" />
+                                <MessageSquare className="size-3.5" />
+                                New Agent
+                              </button>
+                              {agentTabs.map((session) => {
+                                const active = session.id === activeSessionId;
+                                return (
+                                  <div
+                                    key={session.id}
+                                    data-active-agent={active}
+                                    className={`group flex w-[168px] shrink-0 items-center gap-1 border-r border-white/[0.06] px-2 text-[13px] ${active ? 'bg-[#1c1c1c] text-[#f3f3f3]' : 'text-[#8d8d8d] hover:text-[#d0d0d0]'}`}
+                                  >
+                                    <button type="button" onClick={() => onSelectSession(session.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+                                      {active && isAgentRunning && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-[#4c8dff]" />}
+                                      <span className="truncate">{session.title || 'New Agent'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Close agent"
+                                      onClick={() => onCloseSession(session.id)}
+                                      className={`rounded p-0.5 text-[#8a8a8a] hover:bg-white/10 hover:text-white ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+                                    >
+                                      <X className="size-3" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="flex shrink-0 items-center border-l border-white/[0.06] pr-0.5">
+                              <button type="button" title="New agent" onClick={onNewAgent} className="flex size-7 items-center justify-center rounded-md text-[#9a9a9a] hover:bg-white/[0.06] hover:text-white">
+                                <Plus className="size-3.5" />
                               </button>
                               <button
-                                title={showEditor ? 'Hide editor' : 'Show editor'}
-                                onClick={() => {
-                                  if (openFiles.length === 0) toggleTool('explorer');
-                                  else setEditorOpen((open) => !open);
-                                }}
-                                className={`flex size-8 items-center justify-center rounded-md hover:bg-white/[0.06] hover:text-white ${showEditor ? 'text-white' : 'text-[#9a9a9a]'}`}
+                                type="button"
+                                title="Agent history"
+                                onClick={() => setHistoryOpen((open) => !open)}
+                                className={`flex size-7 items-center justify-center rounded-md hover:bg-white/[0.06] hover:text-white ${historyOpen ? 'text-white' : 'text-[#9a9a9a]'}`}
                               >
-                                <PanelRight className="size-4" />
-                              </button>
-                              <button
-                                title="Browser"
-                                onClick={() => { setBrowserOpen(true); setWorkTab('browser'); }}
-                                className={`flex size-8 items-center justify-center rounded-md hover:bg-white/[0.06] hover:text-white ${browserOpen && workTab === 'browser' ? 'text-white' : 'text-[#9a9a9a]'}`}
-                              >
-                                <Globe className="size-4" />
-                              </button>
-                              <button
-                                title="Terminal (⌘J)"
-                                onClick={() => setTerminalOpen((open) => !open)}
-                                className={`flex size-8 items-center justify-center rounded-md hover:bg-white/[0.06] hover:text-white ${terminalOpen ? 'text-white' : 'text-[#9a9a9a]'}`}
-                              >
-                                <Terminal className="size-4" />
+                                <Clock className="size-3.5" />
                               </button>
                               <Popover>
                                 <PopoverTrigger
                                   render={
-                                    <button title="Chat settings" className="flex size-8 items-center justify-center rounded-md text-[#9a9a9a] hover:bg-white/[0.06] hover:text-white">
-                                      <Settings className="size-4" />
+                                    <button title="Agent menu" className="flex size-7 items-center justify-center rounded-md text-[#9a9a9a] hover:bg-white/[0.06] hover:text-white">
+                                      <MoreHorizontal className="size-3.5" />
                                     </button>
                                   }
                                 />
@@ -122,25 +199,69 @@ export function WorkspaceChatPane(props: {
                                       </div>
                                       <Switch checked={isAutoCompactEnabled} onCheckedChange={setAutoCompactEnabled} />
                                     </div>
+                                    <button type="button" onClick={() => { setBrowserOpen(true); setWorkTab('browser'); }} className="flex items-center gap-2 text-left text-[12px] text-[#d0d0d0] hover:text-white">
+                                      <Globe className="size-3.5" /> Open browser
+                                    </button>
                                     <button onClick={clearAiMessages} className="text-left text-[12px] text-[#b0b0b0] hover:text-white">Clear conversation</button>
                                     <Link href="/settings" className="text-left text-[12px] text-[#d0d0d0] hover:text-white">NocoDB, MCP, and app settings</Link>
                                   </div>
                                 </PopoverContent>
                               </Popover>
+                              <button
+                                title="Hide agents"
+                                onClick={onClose}
+                                className="flex size-7 items-center justify-center rounded-md text-[#9a9a9a] hover:bg-white/[0.06] hover:text-white"
+                              >
+                                <PanelRightClose className="size-3.5" />
+                              </button>
                             </div>
                           </div>
+                          {historyOpen && (
+                            <>
+                              <button type="button" aria-label="Close history" className="fixed inset-0 z-20 cursor-default" onClick={() => setHistoryOpen(false)} />
+                              <div className="absolute right-2 top-10 z-30 w-72 overflow-hidden rounded-lg border border-white/10 bg-[#1c1c1c] shadow-2xl">
+                                <div className="border-b border-white/[0.06] px-2 py-1.5">
+                                  <input
+                                    autoFocus
+                                    value={historyQuery}
+                                    onChange={(event) => setHistoryQuery(event.target.value)}
+                                    placeholder="Search agents"
+                                    className="w-full bg-transparent px-1 py-1 text-[13px] text-[#e8e8e8] outline-none placeholder:text-[#6a6a6a]"
+                                  />
+                                </div>
+                                <div className="max-h-72 overflow-y-auto py-1">
+                                  {matched.length === 0 && <p className="px-3 py-3 text-[13px] text-[#8a8a8a]">No agents yet.</p>}
+                                  {historyGroups.filter((group) => group.items.length > 0).map((group) => (
+                                    <div key={group.label}>
+                                      <p className="px-3 pb-1 pt-2 text-[11px] text-[#6d6d6d]">{group.label}</p>
+                                      {group.items.map((session) => (
+                                        <button
+                                          key={session.id}
+                                          type="button"
+                                          onClick={() => { onSelectSession(session.id); setHistoryOpen(false); }}
+                                          className={`block w-full truncate px-3 py-1.5 text-left text-[13px] hover:bg-white/[0.06] ${session.id === activeSessionId ? 'text-white' : 'text-[#d0d0d0]'}`}
+                                        >
+                                          {session.title || 'New Agent'}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </>
+                          )}
 
                           {isEmptyChat ? (
-                            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-20">
-                              <p className="mb-1 text-[26px] font-medium tracking-tight text-[#f5f5f5]">{projectName}</p>
-                              <p className="mb-6 text-[14px] text-[#8d8d8d]">What should we work on?</p>
-                              <div className="w-full max-w-[680px]">{composer}</div>
+                            <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-3">
+                              {composer}
                             </div>
                           ) : (
                             <>
                               <div ref={aiScrollContainerRef} className="min-h-0 flex-1 overflow-y-auto">
                                 <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-5 py-4">
-                                  {visibleMessages.map((msg, i) => (
+                                  {visibleMessages.map((msg, i) => {
+                                    const lastAssistant = i === visibleMessages.length - 1 && msg.role === 'assistant';
+                                    return (
                                     <AiMessageBubble
                                       key={i}
                                       role={msg.role}
@@ -148,21 +269,27 @@ export function WorkspaceChatPane(props: {
                                       steps={msg.steps}
                                       model={msg.model}
                                       provider={msg.provider}
-                                      isLast={i === visibleMessages.length - 1 && isAgentRunning}
+                                      isLast={lastAssistant && isAgentRunning}
+                                      workedLabel={lastAssistant && !isAgentRunning ? workedLabel : undefined}
+                                      onEdit={msg.role === 'user' ? () => {
+                                        const later = i < visibleMessages.length - 1;
+                                        if (!later || skipRewindAsk) {
+                                          onRewind(i, 'keep');
+                                          return;
+                                        }
+                                        setDontAsk(false);
+                                        setRewindIndex(i);
+                                      } : undefined}
                                       onBuildPlan={msg.role === 'assistant' && i === visibleMessages.length - 1 ? () => {
                                         setAgentMode('agent');
                                         const body = planDraft.trim() || msg.content;
                                         void handleSendAiMessage(`Implement this plan. Edit the project files to match it, and leave correct code alone.\n\n${body}`, 'agent');
                                       } : undefined}
                                     />
-                                  ))}
+                                    );
+                                  })}
                                   <ActiveTodoStrip />
-                                  {isAgentRunning && (
-                                    <div className="flex items-center gap-2 text-[13px] text-[#9a9a9a]">
-                                      <Loader2 className="size-3.5 animate-spin" />
-                                      <span className="vibeforge-wave-text">{agentStatusText || 'Thinking…'}</span>
-                                    </div>
-                                  )}
+                                  {isAgentRunning && <p className="text-[13px] text-[#8a8a8a]">Thinking</p>}
                                   <div ref={aiEndRef} />
                                 </div>
                               </div>
@@ -200,6 +327,30 @@ export function WorkspaceChatPane(props: {
                             </>
                           )}
                         </div>
+                        {rewindIndex !== null && createPortal(
+                          <div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="rewind-dialog-title"
+                            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 px-4"
+                            onMouseDown={() => setRewindIndex(null)}
+                          >
+                            <div className="w-[min(440px,100%)] rounded-xl border border-white/10 bg-[#2a2a2a] p-4 text-[#e8e8e8] shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+                              <p id="rewind-dialog-title" className="text-[14px] font-medium">Revert files to this message?</p>
+                              <p className="mt-2 text-[13px] leading-5 text-[#bdbdbd]">Later messages in this chat will be removed. File changes after this message can be reverted so they match, or kept as they are.</p>
+                              <label className="mt-3 flex items-center gap-2 text-[13px] text-[#d0d0d0]">
+                                <input type="checkbox" checked={dontAsk} onChange={(event) => setDontAsk(event.target.checked)} />
+                                Don&apos;t ask again
+                              </label>
+                              <div className="mt-4 flex items-center justify-end gap-2">
+                                <button type="button" onClick={() => setRewindIndex(null)} className="rounded-md px-3 py-1.5 text-[13px] text-[#d0d0d0] hover:bg-white/10">Cancel</button>
+                                <button type="button" onClick={() => { if (dontAsk) setSkipRewindAsk(true); onRewind(rewindIndex, 'keep'); setRewindIndex(null); }} className="rounded-md border border-white/15 px-3 py-1.5 text-[13px] hover:bg-white/10">Keep Files</button>
+                                <button type="button" onClick={() => { if (dontAsk) setSkipRewindAsk(true); onRewind(rewindIndex, 'revert'); setRewindIndex(null); }} className="rounded-md bg-[#3b6cff] px-3 py-1.5 text-[13px] font-medium text-white">Revert Files</button>
+                              </div>
+                            </div>
+                          </div>,
+                          document.body,
+                        )}
                       </div>
                     </ResizablePanel>
   );

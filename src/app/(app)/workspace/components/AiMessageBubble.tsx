@@ -20,6 +20,7 @@ import {
   Folder,
   Terminal,
   Brain,
+  CornerUpLeft,
 } from 'lucide-react';
 
 export function InlineDiffViewer({ oldStr, newStr }: { oldStr: string; newStr: string }) {
@@ -361,14 +362,19 @@ function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void 
   );
 }
 
-export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, isLast, onBuildPlan }: { role: string; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean; onBuildPlan?: () => void }) {
+export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, isLast, onBuildPlan, onEdit, workedLabel }: { role: string; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean; onBuildPlan?: () => void; onEdit?: () => void; workedLabel?: string }) {
   const isUser = role === 'user';
   const isSystem = role === 'system';
 
   if (isUser) {
     return (
-      <div className="rounded-2xl border border-white/[0.08] bg-[#2a2a2a] px-4 py-3 text-[14px] leading-relaxed text-[#f3f3f3]">
+      <div className="relative rounded-xl border border-white/10 bg-[#1a1a1a] px-3.5 py-2.5 pr-8 text-[14px] leading-relaxed text-[#f3f3f3]">
         <p className="whitespace-pre-wrap break-words">{content}</p>
+        {onEdit && (
+          <button type="button" title="Edit message" onClick={onEdit} className="absolute bottom-2 right-2 rounded p-0.5 text-[#8a8a8a] hover:bg-white/10 hover:text-white">
+            <CornerUpLeft className="size-3.5" />
+          </button>
+        )}
       </div>
     );
   }
@@ -396,18 +402,9 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
               explore = [];
             };
             steps.forEach((step, idx) => {
-              if (step.type === 'thought') {
-                flush(`explore-${idx}`);
-                const isActive = !!isLast && idx === steps.length - 1 && !content;
-                nodes.push(
-                  <div key={`thought-${idx}`} className="text-[13px] text-[#8a8a8a]">
-                    <span className={isActive ? 'vibeforge-wave-text' : ''}>
-                      {step.text ? step.text.slice(0, 220) : (isActive ? 'Thinking…' : 'Thought')}
-                    </span>
-                  </div>
-                );
-                return;
-              }
+              const stillRunning = !!isLast && !step.toolOutput && step.type === 'tool_call';
+              if (step.type === 'thought') return;
+              if (step.type === 'tool_call' && !step.needsApproval && !stillRunning) return;
               if (step.type === 'tool_call' && EXPLORE_TOOLS.has(step.toolName || '')) {
                 explore.push(step);
                 return;
@@ -440,12 +437,8 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
         );
       })()}
 
-      {isLast && !content && (!steps || steps.length === 0) && (
-        <div className="flex items-center gap-2 py-1 text-[13px]">
-          <Loader2 className="size-3.5 animate-spin text-[#9a9a9a] shrink-0" />
-          <span className="vibeforge-wave-text">Thinking…</span>
-        </div>
-      )}
+      {isLast && !content && <p className="text-[13px] text-[#8a8a8a]">Thinking</p>}
+      {workedLabel && <p className="mt-3 text-[13px] text-[#8a8a8a]">{workedLabel}</p>}
     </div>
   );
 });

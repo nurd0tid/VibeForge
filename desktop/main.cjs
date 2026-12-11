@@ -18,6 +18,8 @@ let serverOwned = false;
 let serverExit = null;
 let quitting = false;
 let pendingNotice = null;
+let downloadingUpdate = false;
+let snoozedVersion = null;
 
 ipcMain.handle('vibeforge:open-folder', async () => {
   const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
@@ -25,12 +27,23 @@ ipcMain.handle('vibeforge:open-folder', async () => {
   return result.filePaths[0];
 });
 
+ipcMain.on('vibeforge:update-later', () => {
+  snoozedVersion = pendingNotice?.version || snoozedVersion;
+});
+
 ipcMain.handle('vibeforge:install-update', async () => {
-  if (!pendingNotice) return;
+  if (!pendingNotice || downloadingUpdate) return;
+  downloadingUpdate = true;
   const dest = path.join(app.getPath('temp'), pendingNotice.name);
-  await downloadFile(pendingNotice.url, dest);
-  await shell.openPath(dest);
-  app.quit();
+  try {
+    sendUpdateProgress(0, 0);
+    await downloadFile(pendingNotice.url, dest, sendUpdateProgress);
+    const openError = await shell.openPath(dest);
+    if (openError) throw new Error(openError);
+    app.quit();
+  } finally {
+    downloadingUpdate = false;
+  }
 });
 
 function appVersion() {
@@ -292,19 +305,54 @@ function fetchJson(url) {
   });
 }
 
-function downloadFile(url, dest) {
+function sendUpdateProgress(received, total) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('vibeforge:update-progress', { received, total });
+}
+
+function downloadFile(url, dest, onProgress, redirects = 0) {
   return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(dest);
-    https.get(url, { headers: { 'User-Agent': 'VibeForge' } }, (res) => {
+    if (redirects > 5) {
+      reject(new Error('The download was redirected too many times.'));
+      return;
+    }
+    const request = https.get(url, { headers: { 'User-Agent': 'VibeForge', Accept: 'application/octet-stream' } }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        file.close();
-        fs.unlink(dest, () => {});
-        downloadFile(res.headers.location, dest).then(resolve, reject);
+        res.resume();
+        const next = new URL(res.headers.location, url).toString();
+        downloadFile(next, dest, onProgress, redirects + 1).then(resolve, reject);
         return;
       }
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`The download stopped (${res.statusCode}).`));
+        return;
+      }
+      const total = Number(res.headers['content-length']) || 0;
+      let received = 0;
+      let settled = false;
+      const file = fs.createWriteStream(dest);
+      const fail = (error) => {
+        if (settled) return;
+        settled = true;
+        file.destroy();
+        fs.unlink(dest, () => reject(error));
+      };
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        onProgress(received, total);
+      });
+      res.on('error', fail);
+      file.on('error', fail);
       res.pipe(file);
-      file.on('finish', () => file.close(() => resolve(dest)));
-    }).on('error', reject);
+      file.on('finish', () => {
+        if (settled) return;
+        settled = true;
+        file.close(() => resolve(dest));
+      });
+    });
+    request.setTimeout(60000, () => request.destroy(new Error('The download stopped responding.')));
+    request.on('error', reject);
   });
 }
 
@@ -321,6 +369,7 @@ async function checkForUpdates(interactive) {
   try {
     const data = await fetchJson('https://api.github.com/repos/nurd0tid/VibeForge/releases/latest');
     const latest = String(data.tag_name || '').replace(/^v/, '');
+    if (downloadingUpdate) return;
     if (!latest || !isNewer(latest, app.getVersion())) {
       if (interactive) {
         dialog.showMessageBox({ message: 'VibeForge is up to date', detail: `Version ${app.getVersion()}` });
@@ -333,6 +382,7 @@ async function checkForUpdates(interactive) {
       if (interactive) shell.openExternal('https://github.com/nurd0tid/VibeForge/releases');
       return;
     }
+    if (!interactive && snoozedVersion === latest) return;
     pendingNotice = { version: latest, url: asset.browser_download_url, name: asset.name };
     mainWindow?.webContents.send('vibeforge:update', { version: latest });
   } catch {
@@ -479,7 +529,10 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     installMenu();
     createTray();
-    if (app.isPackaged) void checkForUpdates(false);
+    if (app.isPackaged) {
+      void checkForUpdates(false);
+      setInterval(() => { void checkForUpdates(false); }, 5 * 60 * 1000);
+    }
     createWindow();
     try {
       setLoadingStatus('Starting VibeForge…');

@@ -111,7 +111,7 @@ async function ensureServer() {
   if (app.isPackaged) {
     const serverDir = path.join(process.resourcesPath, 'server');
     const serverJs = path.join(serverDir, 'server.js');
-    const log = fs.openSync(path.join(app.getPath('userData'), 'server.log'), 'a');
+    const log = fs.openSync(path.join(app.getPath('userData'), 'server.log'), 'w');
     env.ELECTRON_RUN_AS_NODE = '1';
     env.ELECTRON_NO_ASAR = '1';
     env.NODE_PATH = path.join(serverDir, 'node_modules');
@@ -155,12 +155,13 @@ function shellPage(body) {
     <html><head><meta charset="utf-8"><style>
       html,body{margin:0;height:100%;background:#141414;color:#f3f3f3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
       body{display:flex;align-items:center;justify-content:center}
-      .card{text-align:center;width:min(420px,86vw)}
+      .card{text-align:center;width:min(440px,86vw)}
       .mark{font-size:28px;font-weight:600;letter-spacing:-0.03em}
       .ring{width:36px;height:36px;margin:22px auto 0;border-radius:50%;border:3px solid rgba(255,255,255,.14);border-top-color:#7c6cff;animation:spin .8s linear infinite}
       @keyframes spin{to{transform:rotate(360deg)}}
-      #status{margin-top:16px;color:#bdbdbd;font-size:14px}
-      .detail{margin-top:14px;color:#8d8d8d;font-size:12px;line-height:1.5;white-space:pre-wrap}
+      #status{margin-top:16px;color:#f3f3f3;font-size:16px;font-weight:600}
+      .detail{margin-top:10px;color:#bdbdbd;font-size:14px;line-height:1.5}
+      button{margin-top:22px;border:0;border-radius:8px;background:#fff;color:#141414;font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:10px 16px;cursor:pointer}
     </style></head><body>${body}</body></html>`)}`;
 }
 
@@ -174,22 +175,8 @@ function setLoadingStatus(text) {
   mainWindow.webContents.executeJavaScript(script).catch(() => {});
 }
 
-function recentServerLog() {
-  try {
-    const file = path.join(app.getPath('userData'), 'server.log');
-    return fs.readFileSync(file, 'utf8').trim().split('\n').slice(-8).join('\n');
-  } catch {
-    return '';
-  }
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[char]));
-}
-
-function showStartupError(message) {
-  const detail = recentServerLog();
-  const body = `<div class="card"><div class="mark">VibeForge</div><div id="status">${escapeHtml(message)}</div>${detail ? `<div class="detail">${escapeHtml(detail)}</div>` : ''}</div>`;
+function showStartupError() {
+  const body = `<div class="card"><div class="mark">VibeForge</div><div id="status">Could not open the workspace</div><div class="detail">VibeForge already includes everything it needs. You do not install Node.js or anything else. Close this window, then open VibeForge again. If it still cannot open, run the installer once more and leave VibeForge closed while it installs.</div><button type="button" onclick="window.close()">Close VibeForge</button></div>`;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.loadURL(shellPage(body));
   mainWindow.show();
@@ -409,7 +396,7 @@ if (!gotLock) {
       await mainWindow.loadURL(pageUrl('/workspace'));
     } catch (error) {
       if (quitting) return;
-      showStartupError(error instanceof Error ? error.message : String(error));
+      showStartupError();
       stopOwnedServer();
     }
   });

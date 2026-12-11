@@ -1,6 +1,6 @@
 {
   "name": "vibeforge",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "author": "nurd0tid",
   "main": "desktop/main.cjs",
@@ -130,6 +130,9 @@
       "perMachine": false,
       "allowElevation": false,
       "allowToChangeInstallationDirectory": false,
+      "uninstallDisplayName": "VibeForge",
+      "shortcutName": "VibeForge",
+      "createDesktopShortcut": false,
       "include": "desktop/installer.nsh",
       "artifactName": "VibeForge-${version}-windows.${ext}"
     }

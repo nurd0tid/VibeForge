@@ -1143,36 +1143,38 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
   };
 
   const commandRef = useRef<(command: { action?: string; path?: string; name?: string }) => void>(() => {});
-  commandRef.current = (command) => {
-    const action = command?.action;
-    if (action === 'new-agent') startNewAgent();
-    if (action === 'open-folder') setPickerOpen(true);
-    if (action === 'open-path' && command.path) {
-      openFolder({ path: command.path, name: command.name || command.path.split(/[/\\]/).filter(Boolean).pop() || command.path });
-      setPickerOpen(false);
-    }
-    if (action === 'save') void handleSave();
-    if (action === 'close-editor') setEditorOpen(false);
-    if (action === 'show-files') {
-      setActivePanel('explorer');
-      setIsSidebarOpen(true);
-    }
-    if (action === 'show-editor') {
-      setEditorOpen(true);
-      if (openFiles.length === 0) {
+  useEffect(() => {
+    commandRef.current = (command) => {
+      const action = command?.action;
+      if (action === 'new-agent') startNewAgent();
+      if (action === 'open-folder') setPickerOpen(true);
+      if (action === 'open-path' && command.path) {
+        openFolder({ path: command.path, name: command.name || command.path.split(/[/\\]/).filter(Boolean).pop() || command.path });
+        setPickerOpen(false);
+      }
+      if (action === 'save') void handleSave();
+      if (action === 'close-editor') setEditorOpen(false);
+      if (action === 'show-files') {
         setActivePanel('explorer');
         setIsSidebarOpen(true);
       }
-    }
-    if (action === 'show-browser') {
-      setBrowserOpen(true);
-      setWorkTab('browser');
-    }
-    if (action === 'show-terminal') setTerminalOpen(true);
-    if (action === 'go-to-file') setFileSearchOpen(true);
-    if (action === 'settings') router.push('/settings');
-    if (action === 'docs') router.push('/docs');
-  };
+      if (action === 'show-editor') {
+        setEditorOpen(true);
+        if (openFiles.length === 0) {
+          setActivePanel('explorer');
+          setIsSidebarOpen(true);
+        }
+      }
+      if (action === 'show-browser') {
+        setBrowserOpen(true);
+        setWorkTab('browser');
+      }
+      if (action === 'show-terminal') setTerminalOpen(true);
+      if (action === 'go-to-file') setFileSearchOpen(true);
+      if (action === 'settings') router.push('/settings');
+      if (action === 'docs') router.push('/docs');
+    };
+  });
 
   useEffect(() => {
     const desktop = (window as Window & {

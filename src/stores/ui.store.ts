@@ -1,9 +1,17 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+export interface OpenedFolder {
+  path: string;
+  name: string;
+}
+
 interface UiState {
   activeProjectId: string | null;
   setActiveProjectId: (id: string | null) => void;
+  openedFolder: OpenedFolder | null;
+  recentFolders: OpenedFolder[];
+  openFolder: (folder: OpenedFolder) => void;
   isTaskDrawerOpen: boolean;
   activeTaskId: string | null;
   openTaskDrawer: (id?: string) => void;
@@ -15,6 +23,12 @@ export const useUiStore = create<UiState>()(
     (set) => ({
       activeProjectId: null,
       setActiveProjectId: (id) => set({ activeProjectId: id }),
+      openedFolder: null,
+      recentFolders: [],
+      openFolder: (folder) => set((state) => ({
+        openedFolder: folder,
+        recentFolders: [folder, ...(state.recentFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
+      })),
       isTaskDrawerOpen: false,
       activeTaskId: null,
       openTaskDrawer: (id) => set({ isTaskDrawerOpen: true, activeTaskId: id || null }),
@@ -22,7 +36,11 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'vibeforge-ui-storage',
-      partialize: (state) => ({ activeProjectId: state.activeProjectId }), // Only persist activeProjectId
+      partialize: (state) => ({
+        activeProjectId: state.activeProjectId,
+        openedFolder: state.openedFolder,
+        recentFolders: state.recentFolders,
+      }),
     }
   )
 );

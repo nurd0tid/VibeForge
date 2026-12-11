@@ -33,3 +33,13 @@ export function isNotFoundError(error: unknown): boolean {
   }
   return false;
 }
+
+export function isQuietListError(error: unknown): boolean {
+  if (isNotFoundError(error)) return true;
+  if (error instanceof Error) {
+    const status = (error as Error & { status?: number }).status;
+    if (status === 0) return true;
+    if (error.message.includes('NocoDB is not configured')) return true;
+  }
+  return false;
+}

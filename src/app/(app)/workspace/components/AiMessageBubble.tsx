@@ -1,18 +1,15 @@
 'use client';
 
-import { memo, useState, useEffect } from 'react';
+import { memo, useState, useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import type { AgentStep } from '@/stores/workspace.store';
 import {
-  Bot,
-  AlertCircle,
   Cpu,
   Loader2,
   ChevronRight,
-  Bookmark,
   Pencil,
   FilePlus,
   RotateCcw,
@@ -105,15 +102,6 @@ export function InlineDiffViewer({ oldStr, newStr }: { oldStr: string; newStr: s
   );
 }
 
-export function ActivityDivider() {
-  return (
-    <div className="flex items-center gap-1.5 my-2">
-      <Bookmark className="size-2.5 text-[#555] shrink-0" />
-      <div className="flex-1 border-t border-[#333]" />
-    </div>
-  );
-}
-
 export function ToolCallStep({ step }: { step: AgentStep }) {
   const [expanded, setExpanded] = useState(false);
   const [editStatus, setEditStatus] = useState<'applied' | 'rejected' | null>(null);
@@ -164,59 +152,47 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
   const isRunning = !isFinished;
 
   if (isEditFile || isWriteFile) {
-    const actionIcon = isEditFile ? <Pencil className="size-3 text-[#4ec9b0] shrink-0" /> : <FilePlus className="size-3 text-[#4ec9b0] shrink-0" />;
-    const actionLabel = isEditFile ? 'AI wants to edit this file' : 'AI wants to create this file';
-    const oldLines = String(step.toolArgs?.old_string || '').split('\n').length;
+    const actionIcon = isEditFile ? <Pencil className="size-3.5 text-[#a3a3a3] shrink-0" /> : <FilePlus className="size-3.5 text-[#a3a3a3] shrink-0" />;
+    const actionLabel = isRunning
+      ? (isEditFile ? 'Editing' : 'Creating')
+      : (isEditFile ? 'Edited' : 'Created');
     const newLines = String(step.toolArgs?.new_string || step.toolArgs?.content || '').split('\n').length;
 
-    return (
-      <div className="text-[10px] font-mono">
-        <div className="flex items-center gap-1.5 py-0.5">
-          {isRunning ? <Loader2 className="size-3 animate-spin text-[#007acc] shrink-0" /> : editStatus === 'rejected' ? <RotateCcw className="size-3 text-[#e2c08d] shrink-0" /> : step.isError ? <XCircle className="size-3 text-[#c74e39] shrink-0" /> : editStatus === 'applied' ? <CheckCircle2 className="size-3 text-[#4ec9b0] shrink-0" /> : actionIcon}
-          <span className={`font-semibold ${isRunning ? 'vibeforge-wave-text' : 'text-[#cccccc]'}`}>{actionLabel}:</span>
-          {editStatus && <span className={`ml-1 text-[9px] ${editStatus === 'rejected' ? 'text-[#e2c08d]' : 'text-[#4ec9b0]'}`}>{editStatus}</span>}
-        </div>
+    const added = isWriteFile ? newLines : String(step.toolArgs?.new_string || '').split('\n').filter((line) => line.length > 0).length;
+    const removed = isEditFile ? String(step.toolArgs?.old_string || '').split('\n').filter((line) => line.length > 0).length : 0;
+    const previewLimit = expanded ? 40 : 8;
+    const removedLines = isEditFile ? String(step.toolArgs?.old_string || '').split('\n').slice(0, previewLimit) : [];
+    const addedLines = String(step.toolArgs?.new_string || step.toolArgs?.content || '').split('\n').slice(0, previewLimit);
 
-        <details className="ml-5" onToggle={(e) => setExpanded((e.target as HTMLDetailsElement).open)}>
-          <summary className="cursor-pointer flex items-center gap-1.5 text-[9px] text-[#888] hover:text-[#cccccc] transition-colors py-0.5 list-none">
-            <ChevronRight className={`size-2.5 shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-            <FileCode className="size-3 text-[#519aba] shrink-0" />
-            <span className="text-[#cccccc]">{fileName}</span>
-            {isEditFile && !isRunning && (
-              <span className="text-[#555] ml-1">{oldLines} → {newLines} lines</span>
-            )}
-          </summary>
-          <div className="pl-4 pt-1 flex flex-col gap-1">
-            <div className="text-[#555] truncate py-0.5 text-[9px]">{filePath}</div>
-            {isFinished && (isEditFile ? !!step.toolArgs?.old_string : !!step.toolArgs?.content) && (
-              <div className="border border-[#333] rounded overflow-hidden text-[9px]">
-                {isEditFile ? (
-                  <>
-                    {String(step.toolArgs?.old_string || '').split('\n').slice(0, 6).map((line, i) => (
-                      <div key={`old-${i}`} className="flex bg-[#c74e39]/8 px-2 py-px">
-                        <span className="w-3 text-[#c74e39]/60 shrink-0">-</span>
-                        <span className="text-[#c74e39]/80 whitespace-pre truncate">{line}</span>
-                      </div>
-                    ))}
-                    {String(step.toolArgs?.new_string || '').split('\n').slice(0, 6).map((line, i) => (
-                      <div key={`new-${i}`} className="flex bg-[#4ec9b0]/8 px-2 py-px">
-                        <span className="w-3 text-[#4ec9b0]/60 shrink-0">+</span>
-                        <span className="text-[#4ec9b0]/80 whitespace-pre truncate">{line}</span>
-                      </div>
-                    ))}
-                  </>
-                ) : (
-                  String(step.toolArgs?.content || '').split('\n').slice(0, 8).map((line, i) => (
-                    <div key={i} className="flex bg-[#4ec9b0]/8 px-2 py-px">
-                      <span className="w-3 text-[#4ec9b0]/60 shrink-0">+</span>
-                      <span className="text-[#4ec9b0]/80 whitespace-pre truncate">{line}</span>
-                    </div>
-                  ))
-                )}
+    return (
+      <div className="overflow-hidden rounded-xl border border-white/10 bg-[#161616]">
+        <button type="button" onClick={() => setExpanded((v) => !v)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.03]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : step.isError ? <XCircle className="size-3.5 text-[#f85149] shrink-0" /> : actionIcon}
+          <FileCode className="size-3.5 shrink-0 text-[#8a8a8a]" />
+          <span className="truncate font-mono text-[12px] text-[#e6e6e6]">{fileName}</span>
+          <span className={`text-[12px] ${isRunning ? 'vibeforge-wave-text' : 'text-[#8a8a8a]'}`}>{isRunning ? actionLabel : ''}</span>
+          <span className="ml-auto flex items-center gap-2 font-mono text-[12px]">
+            {added > 0 && <span className="text-[#3fb950]">+{added}</span>}
+            {removed > 0 && <span className="text-[#f85149]">−{removed}</span>}
+          </span>
+        </button>
+        {(isFinished || isRunning) && (removedLines.length > 0 || addedLines.length > 0) && (
+          <div className="border-t border-white/10 font-mono text-[12px] leading-5">
+            {removedLines.map((line, i) => (
+              <div key={`old-${i}`} className="flex bg-[#f85149]/10 px-3">
+                <span className="w-4 shrink-0 text-[#f85149]">-</span>
+                <span className="truncate text-[#ffb4ab]">{line || ' '}</span>
               </div>
-            )}
+            ))}
+            {addedLines.map((line, i) => (
+              <div key={`new-${i}`} className="flex bg-[#3fb950]/10 px-3">
+                <span className="w-4 shrink-0 text-[#3fb950]">+</span>
+                <span className="truncate text-[#b4f0c4]">{line || ' '}</span>
+              </div>
+            ))}
           </div>
-        </details>
+        )}
+        {filePath && expanded && <div className="truncate px-3 py-1 font-mono text-[11px] text-[#6a6a6a]">{filePath}</div>}
 
         {isFinished && !step.isError && !editStatus && approvalMode !== 'auto' && (
           <div className="flex items-center gap-2 ml-5 mt-1">
@@ -235,19 +211,16 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
   if (step.toolName === 'read_file') {
     const lineCount = step.toolOutput ? step.toolOutput.split('\n').length : 0;
     return (
-      <div className="text-[9px] font-mono">
-        <div className="flex items-center gap-1.5 py-0.5">
-          {isRunning ? <Loader2 className="size-2.5 animate-spin text-[#007acc] shrink-0" /> : <FileCode className="size-2.5 text-[#519aba] shrink-0" />}
-          <span className={`truncate max-w-[200px] ${isRunning ? 'vibeforge-wave-text' : 'text-[#d4d4d4]'}`}>{filePath}</span>
+      <div className="text-[13px]">
+        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-white/[0.04]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : <FileCode className="size-3.5 text-[#a3a3a3] shrink-0" />}
+          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{isRunning ? 'Reading' : 'Read'}</span>
+          <span className="truncate text-[#8d8d8d]">{fileName}</span>
           {isFinished && lineCount > 0 && (
-            <span className="text-[#888] ml-1 shrink-0">lines 1–{lineCount}</span>
+            <span className="shrink-0 text-[11px] text-[#666]">{lineCount} lines</span>
           )}
-          {isFinished && step.toolOutput && (
-            <button onClick={() => setExpanded(!expanded)} className="ml-auto text-[#888] hover:text-[#cccccc]">
-              <ChevronRight className={`size-2.5 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-            </button>
-          )}
-        </div>
+          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[#666] transition-transform ${expanded ? 'rotate-90' : ''}`} />
+        </button>
         {expanded && step.toolOutput && (
           <div className="ml-4 text-[9px] text-[#aaa] bg-[#1a1a1a] border border-[#333] rounded p-1.5 mt-0.5 max-h-24 overflow-y-auto whitespace-pre-wrap">
             {step.toolOutput.slice(0, 600)}{step.toolOutput.length > 600 ? '\n…' : ''}
@@ -261,16 +234,13 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
     const lines = step.toolOutput ? step.toolOutput.trim().split('\n') : [];
     const preview = lines.slice(0, 5);
     return (
-      <div className="text-[9px] font-mono">
-        <div className="flex items-center gap-1.5 py-0.5">
-          {isRunning ? <Loader2 className="size-2.5 animate-spin text-[#007acc] shrink-0" /> : <FolderOpen className="size-2.5 text-[#dcb67a] shrink-0" />}
-          <span className={`truncate max-w-[200px] ${isRunning ? 'vibeforge-wave-text' : 'text-[#d4d4d4]'}`}>{filePath}</span>
-          {isFinished && preview.length > 0 && (
-            <button onClick={() => setExpanded(!expanded)} className="ml-auto text-[#888] hover:text-[#cccccc]">
-              <ChevronRight className={`size-2.5 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-            </button>
-          )}
-        </div>
+      <div className="text-[13px]">
+        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-white/[0.04]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : <FolderOpen className="size-3.5 text-[#a3a3a3] shrink-0" />}
+          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{isRunning ? 'Exploring' : 'Explored'}</span>
+          <span className="truncate text-[#8d8d8d]">{fileName || filePath}</span>
+          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[#666] transition-transform ${expanded ? 'rotate-90' : ''}`} />
+        </button>
         {expanded && (
           <div className="ml-4 flex flex-col gap-0.5 py-0.5">
             {preview.map((line, i) => {
@@ -294,11 +264,14 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
     const statusColor = step.isError ? '#c74e39' : isFinished ? '#4ec9b0' : '#e2c08d';
     const statusLabel = step.isError ? 'failed' : isFinished ? 'completed' : 'running';
     return (
-      <div className="text-[9px] font-mono">
-        <div className="flex items-center gap-1.5 py-0.5">
-          {isRunning ? <Loader2 className="size-2.5 animate-spin text-[#007acc] shrink-0" /> : <Terminal className="size-2.5 text-[#888] shrink-0" />}
-          <span className={`font-semibold ${isRunning ? 'vibeforge-wave-text' : 'text-[#cccccc]'}`}>AI wants to execute this command</span>
-        </div>
+      <div className="text-[13px]">
+        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-white/[0.04]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : <Terminal className="size-3.5 text-[#a3a3a3] shrink-0" />}
+          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{isRunning ? 'Running' : step.isError ? 'Failed' : 'Ran'}</span>
+          <span className="truncate font-mono text-[12px] text-[#8d8d8d]">{command}</span>
+          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[#666] transition-transform ${expanded ? 'rotate-90' : ''}`} />
+        </button>
+        {expanded && (
 
         <div className="ml-3 mt-1 border border-[#3a3a3a] rounded overflow-hidden">
           <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[#252526] border-b border-[#333]">
@@ -308,11 +281,12 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
           </div>
 
           {(step.toolOutput || isRunning) && (
-            <div className="bg-[#0e0e0e] h-[120px] overflow-y-auto p-2 whitespace-pre-wrap text-[9px] font-mono leading-relaxed" style={{ color: step.isError ? '#f48771' : '#4ec9b0' }}>
+            <div className="bg-[#0e0e0e] h-[120px] overflow-y-auto p-2 whitespace-pre-wrap text-[11px] font-mono leading-relaxed" style={{ color: step.isError ? '#f48771' : '#b7ebc9' }}>
               {step.toolOutput || (isRunning ? <span className="vibeforge-wave-text">Executing...</span> : null)}
             </div>
           )}
         </div>
+        )}
       </div>
     );
   }
@@ -337,20 +311,93 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
   );
 }
 
-export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, model, provider, isLast }: { role: string; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean }) {
+const EXPLORE_TOOLS = new Set(['read_file', 'list_directory', 'memory_read', 'memory_list']);
+
+function fileLabel(step: AgentStep) {
+  const filePath = String(step.toolArgs?.path || step.toolArgs?.file || step.toolArgs?.command || '');
+  return filePath.split(/[/\\]/).pop() || filePath || step.toolName || 'item';
+}
+
+function ExploredGroup({ steps }: { steps: AgentStep[] }) {
+  const [open, setOpen] = useState(false);
+  const running = steps.some((step) => !step.toolOutput);
+  const reads = steps.filter((step) => step.toolName === 'read_file').map(fileLabel);
+  const searches = steps.filter((step) => step.toolName === 'list_directory' || step.toolName === 'memory_list').length;
+  const bits = [
+    reads.slice(0, 2).join(', '),
+    reads.length > 2 ? `+${reads.length - 2}` : '',
+    searches > 0 ? `${searches} search${searches > 1 ? 'es' : ''}` : '',
+  ].filter(Boolean);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 py-1 text-[13px] text-[#8d8d8d] hover:text-[#d4d4d4]">
+        {running ? <Loader2 className="size-3.5 animate-spin" /> : <ChevronRight className={`size-3.5 transition-transform ${open ? 'rotate-90' : ''}`} />}
+        <span>{running ? 'Exploring' : 'Explored'}</span>
+        {bits.length > 0 && <span className="truncate text-[#6e6e6e]">{bits.join(' · ')}</span>}
+      </button>
+      {open && (
+        <div className="mb-1 flex flex-col pl-5">
+          {steps.map((step, idx) => (
+            <span key={idx} className="truncate py-0.5 font-mono text-[12px] text-[#9a9a9a]">{fileLabel(step)}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void }) {
+  const match = content.match(/```json\s*([\s\S]*?)```/);
+  if (!match) return null;
+  let data: { objective?: string; phases?: { name?: string; tasks?: { title?: string; estimate_hours?: number }[] }[]; estimated_effort?: string; risks?: string };
+  try { data = JSON.parse(match[1]); } catch { return null; }
+  if (!data?.phases?.length) return null;
+  return (
+    <div className="mb-4 overflow-hidden rounded-xl border border-white/10 bg-[#161616]">
+      <div className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2">
+        <div>
+          <p className="text-[13px] font-medium text-[#f2f2f2]">Plan</p>
+          {data.objective && <p className="text-[12px] text-[#8a8a8a]">{data.objective}</p>}
+        </div>
+        {onBuild && (
+          <button type="button" onClick={onBuild} className="shrink-0 rounded-full bg-white px-3 py-1 text-[12px] font-medium text-black">
+            Build
+          </button>
+        )}
+      </div>
+      <div className="flex flex-col gap-3 px-3 py-3">
+        {data.phases.map((phase, i) => (
+          <div key={i}>
+            <p className="text-[13px] text-[#e8e8e8]">{phase.name}</p>
+            <div className="mt-1 flex flex-col">
+              {(phase.tasks || []).map((task, j) => (
+                <div key={j} className="flex items-center gap-2 py-0.5 text-[13px] text-[#bdbdbd]">
+                  <span className="size-1.5 rounded-full bg-[#6a6a6a]" />
+                  <span className="truncate">{task.title}</span>
+                  {task.estimate_hours ? <span className="ml-auto text-[11px] text-[#6a6a6a]">{task.estimate_hours}h</span> : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        {(data.estimated_effort || data.risks) && (
+          <p className="text-[12px] text-[#8a8a8a]">
+            {[data.estimated_effort, data.risks].filter(Boolean).join(' · ')}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, isLast, onBuildPlan }: { role: string; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean; onBuildPlan?: () => void }) {
   const isUser = role === 'user';
   const isSystem = role === 'system';
 
   if (isUser) {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-lg px-3 py-2 text-xs leading-relaxed bg-[#264f78] text-[#d4e4f7] min-w-0">
-          <div className="flex items-center gap-1.5 mb-1">
-            <Cpu className="size-3 text-[#9cdcfe]" />
-            <span className="font-semibold text-[10px] uppercase tracking-wide text-[#9cdcfe]">You</span>
-          </div>
-          <p className="whitespace-pre-wrap break-words overflow-hidden">{content}</p>
-        </div>
+      <div className="rounded-2xl border border-white/[0.08] bg-[#2a2a2a] px-4 py-3 text-[14px] leading-relaxed text-[#f3f3f3]">
+        <p className="whitespace-pre-wrap break-words">{content}</p>
       </div>
     );
   }
@@ -358,8 +405,7 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
   if (isSystem) {
     return (
       <div className="flex justify-center">
-        <div className="rounded-md px-3 py-1.5 text-[10px] bg-[#1e1e1e] text-[#888] border border-[#333] italic flex items-center gap-1.5">
-          <AlertCircle className="size-3" />
+        <div className="rounded-full px-3 py-1 text-[12px] text-[#8a8a8a]">
           {content}
         </div>
       </div>
@@ -367,115 +413,68 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
   }
 
   return (
-    <div className="flex justify-start">
-      <div className="max-w-[90%] min-w-0 rounded-lg text-xs leading-relaxed bg-[#2d2d2d] text-[#cccccc] border border-[#3a3a3a] overflow-hidden">
-        <div className="flex items-center gap-1.5 px-3 pt-2 pb-1 border-b border-[#3a3a3a]">
-          <Bot className="size-3.5 text-[#4ec9b0]" />
-          <span className="font-semibold text-[10px] uppercase tracking-wide text-[#4ec9b0]">VibeForge AI</span>
-          {(provider || model) && (
-            <span className="ml-auto text-[9px] px-1.5 py-0.5 bg-[#1e1e1e] text-[#888] rounded font-mono flex items-center gap-1">
-              {provider && <span className="text-[#4ec9b0]/80">{provider}</span>}
-              {provider && model && <span className="text-[#444]">·</span>}
-              {model && <span>{model}</span>}
-            </span>
-          )}
+    <div className="min-w-0 text-[14px] leading-relaxed text-[#e8e8e8]">
+      {steps && steps.length > 0 && (
+        <div className="mb-3 flex flex-col gap-2">
+          {(() => {
+            const nodes: ReactNode[] = [];
+            let explore: AgentStep[] = [];
+            const flush = (key: string) => {
+              if (!explore.length) return;
+              nodes.push(<ExploredGroup key={key} steps={explore} />);
+              explore = [];
+            };
+            steps.forEach((step, idx) => {
+              if (step.type === 'thought') {
+                flush(`explore-${idx}`);
+                const isActive = !!isLast && idx === steps.length - 1 && !content;
+                nodes.push(
+                  <div key={`thought-${idx}`} className="text-[13px] text-[#8a8a8a]">
+                    <span className={isActive ? 'vibeforge-wave-text' : ''}>
+                      {step.text ? step.text.slice(0, 220) : (isActive ? 'Thinking…' : 'Thought')}
+                    </span>
+                  </div>
+                );
+                return;
+              }
+              if (step.type === 'tool_call' && EXPLORE_TOOLS.has(step.toolName || '')) {
+                explore.push(step);
+                return;
+              }
+              flush(`explore-${idx}`);
+              if (step.type === 'tool_call') nodes.push(<ToolCallStep key={`tool-${idx}`} step={step} />);
+            });
+            flush('explore-end');
+            return nodes;
+          })()}
         </div>
+      )}
 
-        {steps && steps.length > 0 && (() => {
-          const allFinished = steps.every(s => s.type === 'thought' || !!s.toolOutput);
-          const toolSteps = steps.filter(s => s.type === 'tool_call');
-          const isActivelyStreaming = isLast && !allFinished;
-
-          if (!isActivelyStreaming && content && toolSteps.length > 0) {
-            return null;
-          }
-
-          return (
-            <div className="flex flex-col mx-3 mt-2 gap-0">
-              {steps.map((step, idx) => {
-                if (step.type === 'thought') {
-                  const isActive = !step.toolOutput && idx === steps.length - 1;
-                  return (
-                    <div key={idx} className="text-[10px] py-1 px-1">
-                      <span className={isActive ? 'vibeforge-wave-text' : 'text-[#999] italic'}>
-                        {step.text ? step.text.slice(0, 150) + (step.text.length > 150 ? '...' : '') : (isActive ? 'Thinking...' : '')}
-                      </span>
-                    </div>
-                  );
-                }
-                if (step.type === 'tool_call') {
-                  return (
-                    <div key={idx}>
-                      <ActivityDivider />
-                      <ToolCallStep step={step} />
-                    </div>
-                  );
-                }
-                return null;
-              })}
-            </div>
-          );
-        })()}
-
-        {content && (() => {
-          // Strip any raw tool XML that leaked into the content stream
-          const cleanContent = content
-            .replace(/<tool_use>[\s\S]*?<\/tool_use>/g, '')
-            .replace(/<tool_result>[\s\S]*?<\/tool_result>/g, '')
-            .replace(/<\/?tool[^>]*>/g, '')
-            .trim();
-          if (!cleanContent) return null;
-          return (
-            <div className="px-3 py-2 prose prose-invert prose-ide max-w-none text-[#d4d4d4] [&_code]:text-[#ce9178] [&_pre]:bg-[#1e1e1e] [&_pre]:border [&_pre]:border-[#3a3a3a] [&_h1]:text-[#4ec9b0] [&_h2]:text-[#4ec9b0] [&_h3]:text-[#4ec9b0] [&_blockquote]:border-[#3a3a3a] [&_strong]:text-[#e0e0e0] [&_a]:text-[#4fc1ff] [&_p]:text-[#d4d4d4] [&_li]:text-[#d4d4d4] overflow-hidden break-words">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{cleanContent}</ReactMarkdown>
-            </div>
-          );
-        })()}
-
-        {steps && steps.length > 0 && (() => {
-          const allFinished = steps.every(s => s.type === 'thought' || !!s.toolOutput);
-          const toolSteps = steps.filter(s => s.type === 'tool_call');
-          const readSteps = toolSteps.filter(s => s.toolName === 'read_file');
-          const searchSteps = toolSteps.filter(s => s.toolName === 'list_directory');
-          const isActivelyStreaming = isLast && !allFinished;
-
-          if (isActivelyStreaming || !content || toolSteps.length === 0) return null;
-
-          return (
-            <details className="mx-3 mt-1 mb-2 group">
-              <summary className="flex items-center gap-1.5 text-[9px] text-[#888] cursor-pointer hover:text-[#cccccc] transition-colors select-none list-none">
-                <ChevronRight className="size-2.5 shrink-0 group-open:rotate-90 transition-transform" />
-                <span>Show output</span>
-                <span className="text-[#777]">
-                  {readSteps.length > 0 && `${readSteps.length} file${readSteps.length > 1 ? 's' : ''}`}
-                  {readSteps.length > 0 && searchSteps.length > 0 && ' · '}
-                  {searchSteps.length > 0 && `${searchSteps.length} folder${searchSteps.length > 1 ? 's' : ''}`}
-                  {(readSteps.length === 0 && searchSteps.length === 0) && `${toolSteps.length} step${toolSteps.length > 1 ? 's' : ''}`}
-                </span>
-              </summary>
-              <div className="flex flex-col gap-0 mt-1 pl-1">
-                {steps.map((step, idx) => {
-                  if (step.type === 'thought') return <div key={idx} className="text-[9px] text-[#888] italic py-0.5 truncate">{step.text?.slice(0, 80)}</div>;
-                  if (step.type === 'tool_call') return (
-                    <div key={idx}>
-                      <ActivityDivider />
-                      <ToolCallStep step={step} />
-                    </div>
-                  );
-                  return null;
-                })}
+      {content && (() => {
+        const cleanContent = content
+          .replace(/<tool_use>[\s\S]*?<\/tool_use>/g, '')
+          .replace(/<tool_result>[\s\S]*?<\/tool_result>/g, '')
+          .replace(/<\/?tool[^>]*>/g, '')
+          .replace(/```json\s*\{[\s\S]*?"phases"[\s\S]*?\}\s*```/g, '')
+          .trim();
+        return (
+          <>
+            <PlanCard content={content} onBuild={onBuildPlan} />
+            {cleanContent ? (
+              <div className="prose prose-invert prose-ide max-w-none text-[#e8e8e8] [&_code]:text-[#e8c4a0] [&_pre]:bg-[#141414] [&_pre]:border [&_pre]:border-white/10 [&_pre]:rounded-xl [&_h1]:text-[#f3f3f3] [&_h2]:text-[#f3f3f3] [&_h3]:text-[#f3f3f3] [&_blockquote]:border-white/15 [&_strong]:text-white [&_a]:text-[#8ec8ff] [&_p]:text-[#e8e8e8] [&_li]:text-[#e8e8e8] overflow-hidden break-words">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{cleanContent}</ReactMarkdown>
               </div>
-            </details>
-          );
-        })()}
+            ) : null}
+          </>
+        );
+      })()}
 
-        {isLast && !content && (!steps || steps.length === 0) && (
-          <div className="px-3 py-3 flex items-center gap-2">
-            <Loader2 className="size-3.5 animate-spin text-[#4ec9b0] shrink-0" />
-            <span className="text-[10px] vibeforge-wave-text font-medium">Thinking...</span>
-          </div>
-        )}
-      </div>
+      {isLast && !content && (!steps || steps.length === 0) && (
+        <div className="flex items-center gap-2 py-1 text-[13px]">
+          <Loader2 className="size-3.5 animate-spin text-[#9a9a9a] shrink-0" />
+          <span className="vibeforge-wave-text">Thinking…</span>
+        </div>
+      )}
     </div>
   );
 });

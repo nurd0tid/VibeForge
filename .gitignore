@@ -43,3 +43,7 @@ next-env.d.ts
 # vibeforge
 .vibeforge/
 providers.local.json
+/release
+desktop/server
+desktop/node_modules
+desktop/project-root.txt

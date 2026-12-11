@@ -2,9 +2,9 @@
 
 ![VibeForge Banner](./public/banner.png)
 
-**VibeForge** is an open-source AI Coding Workspace that combines the power of an IDE (like VS Code), a task manager (like Linear), and an autonomous AI Agent in a single, seamless environment.
+**VibeForge** is an open-source AI coding workspace. The window is an agent chat with an editor, file tree, terminal, and in-app browser beside it. Tasks, plans, schedules, and logs stay in NocoDB once you connect it. A memory bank in the project folder lets a later model continue the work without the old chat.
 
-It is designed to give you complete control and visibility over what your AI agent is doing, bridging the gap between local development and AI-assisted coding.
+You can open the app before any of that is configured. Connect a model when you want the agent to run. Connect NocoDB when you want projects and tasks to be saved.
 
 ---
 
@@ -14,13 +14,27 @@ It is designed to give you complete control and visibility over what your AI age
 - **AI Agent Chat**: A streaming AI assistant with autonomous tool execution. Features a structured diff viewer (inline + side-by-side) with Accept/Reject controls and active context tracking.
 - **Transparent Agent Activity**: Actionable tool-call cards showing file reads, edits, folder browsing, terminal commands, and memory bank operations—all organized in collapsible accordions.
 - **Integrated Task Management**: A Kanban board with "Play Task" functionality, multi-select batch play, Pending/Done filter tabs, and an AI Task Creator.
-- **Memory Bank**: Command `/init-memory` scaffolds 10 context files (projectBrief, activeContext, decisionLog, etc.) in `.vibeforge/memory-bank/`. The agent reads these before work and updates them after.
+- **Memory Bank**: `/init-memory` writes the project brain into `.vibeforge/`, including the brief, the next action, locked modules, and an append-only daily log. The guide is [docs/agent/VIBE_CODING.md](./docs/agent/VIBE_CODING.md).
 - **Provider Agnostic**: Use any provider! OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Mistral, Groq, Ollama, LM Studio, or any OpenAI-compatible endpoint.
 - **NocoDB Persistence**: All your Projects, Tasks, Daily Logs, Weekly Logs, Schedules, and Agent Runs are securely synced to NocoDB (Cloud or Self-Hosted). Use AI skills like `@create-task` and `@schedule` to instantly convert plans into NocoDB records.
 - **Auto/Manual Diff Approval**: Toggle in Settings. Manual mode requires your explicit approval for code changes, while Auto mode applies them instantly.
 - **Context Management**: Visual token usage progress bar, automatic context compaction at 90% threshold, and manual `/compact` command.
 - **MCP Support**: Configure external Model Context Protocol (MCP) servers in Settings to extend the agent's capabilities (e.g., direct docs fetching via Context7).
 - **15 Built-in Agent Skills**: Structured workflows with anti-rationalization tables, verification checklists, and robust failure handling.
+
+## Preview
+
+![Workspace](./docs/readme/workspace.png)
+
+The workspace opens on a new agent. Connect a model from the composer, then ask it to plan or edit the selected folder.
+
+![Projects](./docs/readme/projects.png)
+
+Projects, tasks, and logs stay quiet until NocoDB is connected in Settings. An empty list is the first-run state, not a failure.
+
+![Providers](./docs/readme/providers.png)
+
+Connect a model from Providers. The workspace can plan and edit after that. Settings is where the NocoDB base is saved, and it stays on "Not set" until the test succeeds.
 
 ## 🛠️ Tech Stack
 
@@ -38,9 +52,13 @@ It is designed to give you complete control and visibility over what your AI age
 
 ## 🚀 Getting Started
 
-### Prerequisites: NocoDB Setup (Required)
+### Open the app first
 
-VibeForge uses **NocoDB** as the database backend. You must set this up before running the app.
+Download a build from [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases), or run `pnpm dev` from this repo and open [http://localhost:3456](http://localhost:3456). The workspace opens even when NocoDB is not connected. Dashboard, Projects, Tasks, Planner, Schedule, Logs, and Agents stay empty until Settings has a base that answers.
+
+### NocoDB, when you want projects and logs saved
+
+VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **NocoDB**. Skip this until you need those pages.
 
 #### Option A: NocoDB Cloud (Easiest & Free)
 1. Go to [app.nocodb.com](https://app.nocodb.com/) and Sign Up/Log In.
@@ -87,6 +105,17 @@ VibeForge uses **NocoDB** as the database backend. You must set this up before r
    pnpm dev
    ```
    > **Note:** VibeForge runs on port **3456** by default to avoid conflicting with your user projects which typically run on port 3000. Open [http://localhost:3456](http://localhost:3456).
+
+### Desktop app
+
+`pnpm dev` stays the way to work on VibeForge in a browser. People who only want to use it download the installer from [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases):
+
+- macOS: `VibeForge.dmg`
+- Windows: `VibeForge Setup.exe`
+
+The downloaded app contains the workspace. It does not need this repository or a separate `pnpm dev`. On each launch it checks GitHub for a newer version. When one exists, VibeForge asks to download it and restarts into that version. **VibeForge → Check for Updates** runs the same check.
+
+A release is published by pushing a version tag, for example `v0.1.0`. GitHub Actions builds the macOS and Windows installers and attaches them to that release.
 
 ---
 
@@ -135,6 +164,11 @@ pnpm start
 | `@debugging` | Debug and fix errors using Doubt-Driven Development. |
 | `@update-memory-bank` | Update the project memory bank (UMB). |
 | `@task-play-workflow` | Execute the full task play workflow. |
+| `@audit` | Review the change against the project memory and the done criteria. |
+| `@security` | Check secrets, auth, and logs without printing secret values. |
+| `@cicd` | Review the release and deploy path. |
+| `@api` | Review an API change for contracts and errors. |
+| `@next-action` | Write the single next move into the memory bank. |
 
 ---
 

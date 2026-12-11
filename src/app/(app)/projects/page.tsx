@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, useCallback } from 'react';
 import { useForm, Controller } from 'react-hook-form';
@@ -759,9 +759,9 @@ export default function ProjectsPage() {
       ) : data?.list.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-12 text-center rounded-lg border border-dashed h-64 bg-muted/20">
           <FolderKanban className="size-12 text-muted-foreground mb-4 opacity-50" />
-          <h3 className="text-lg font-medium">No projects found</h3>
+          <h3 className="text-lg font-medium">No projects yet</h3>
           <p className="text-sm text-muted-foreground mt-2 max-w-sm mb-6">
-            Get started by creating a new project to organize your tasks and agent workflows.
+            The workspace is ready to use. Add a project when you want tasks, plans, and logs saved. If this list stays empty after you add one, open Settings and connect NocoDB.
           </p>
           <Button onClick={handleOpenDialog} variant="outline">
             <Plus className="mr-2" />

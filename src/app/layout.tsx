@@ -34,7 +34,7 @@ export default function RootLayout({
       className={`${inter.variable} ${GeistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col font-sans">
+      <body className="flex h-full flex-col overflow-hidden font-sans">
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"

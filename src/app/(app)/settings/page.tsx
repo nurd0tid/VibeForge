@@ -1,6 +1,6 @@
-﻿'use client';
+'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -23,12 +23,61 @@ interface McpServer {
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
+  const [themeReady, setThemeReady] = useState(false);
+  useEffect(() => { setThemeReady(true); }, []);
   const queryClient = useQueryClient();
   const [showAddMcp, setShowAddMcp] = useState(false);
   const [mcpName, setMcpName] = useState('');
   const [mcpCommand, setMcpCommand] = useState('');
   const [mcpArgs, setMcpArgs] = useState('');
   const [mcpEnv, setMcpEnv] = useState('');
+
+  const { data: nocodbStatus, refetch: refetchNocodb } = useQuery<{
+    configured: boolean;
+    reachable: boolean;
+    missing: string[];
+    baseUrl: string;
+    workspaceId: string;
+    baseId: string;
+    tokenSaved: boolean;
+  }>({
+    queryKey: ['nocodb-status'],
+    queryFn: async () => {
+      const res = await fetch('/api/system/nocodb');
+      if (!res.ok) throw new Error('Could not read NocoDB status');
+      return res.json();
+    },
+  });
+  const [baseUrl, setBaseUrl] = useState('');
+  const [workspaceId, setWorkspaceId] = useState('');
+  const [baseId, setBaseId] = useState('');
+  const [token, setToken] = useState('');
+  const [savingNoco, setSavingNoco] = useState(false);
+
+  const saveNocoDB = async () => {
+    setSavingNoco(true);
+    try {
+      const res = await fetch('/api/system/nocodb', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          NOCODB_BASE_URL: baseUrl || nocodbStatus?.baseUrl || 'https://app.nocodb.com',
+          NOCODB_WORKSPACE_ID: workspaceId || nocodbStatus?.workspaceId || '',
+          NOCODB_BASE_ID: baseId || nocodbStatus?.baseId || '',
+          NOCODB_API_TOKEN: token,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save NocoDB settings');
+      setToken('');
+      await refetchNocodb();
+      toast.success(data.reachable ? 'NocoDB is connected.' : 'Saved. The token was stored, but the base did not respond yet.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not save NocoDB settings');
+    } finally {
+      setSavingNoco(false);
+    }
+  };
 
   const { data: mcpData } = useQuery<{ servers: McpServer[] }>({
     queryKey: ['mcp-servers'],
@@ -142,9 +191,9 @@ export default function SettingsPage() {
               <Label>Dark Mode</Label>
               <p className="text-sm text-muted-foreground mt-0.5">Toggle between light and dark theme.</p>
             </div>
-            <Switch 
-              checked={theme === 'dark'} 
-              onCheckedChange={(checked) => setTheme(checked ? 'dark' : 'light')} 
+            <Switch
+              checked={themeReady ? theme === 'dark' : true}
+              onCheckedChange={(checked) => setTheme(checked ? 'dark' : 'light')}
             />
           </div>
         </CardContent>
@@ -162,16 +211,51 @@ export default function SettingsPage() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
             <div>
-              <Label>Connection Status</Label>
-              <p className="text-sm text-muted-foreground mt-0.5">Current NocoDB connection state.</p>
+              <Label>Connection</Label>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                {nocodbStatus?.reachable
+                  ? 'The saved base answered.'
+                  : nocodbStatus?.configured
+                  ? 'Credentials are saved, but the base did not answer.'
+                  : 'Not configured. Projects, tasks, planner, schedule, logs, and agents stay empty until this is saved.'}
+              </p>
             </div>
-            <Badge variant="default" className="bg-green-600 hover:bg-green-600">
-              Connected
+            <Badge variant="outline">
+              {nocodbStatus?.reachable ? 'Connected' : nocodbStatus?.configured ? 'Saved' : 'Not set'}
             </Badge>
           </div>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label className="text-xs">Base URL</Label>
+              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={nocodbStatus?.baseUrl || 'https://app.nocodb.com'} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-xs">Workspace ID</Label>
+              <Input value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} placeholder={nocodbStatus?.workspaceId || 'From the NocoDB URL'} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-xs">Base ID</Label>
+              <Input value={baseId} onChange={(e) => setBaseId(e.target.value)} placeholder={nocodbStatus?.baseId || 'From the NocoDB URL'} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-xs">API token</Label>
+              <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={nocodbStatus?.tokenSaved ? 'Token is saved. Enter a new one to replace it.' : 'Team & Settings → Tokens'} />
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            In NocoDB, open a base. The URL looks like <span className="font-mono">app.nocodb.com/#/nc/WORKSPACE_ID/BASE_ID</span>. Create a token under Team &amp; Settings → Tokens. Then run <span className="font-mono">node scripts/setup-nocodb.js</span> once so the tables exist. The token stays in <span className="font-mono">.env.local</span> and is not shown again.
+          </p>
+          <button
+            type="button"
+            onClick={saveNocoDB}
+            disabled={savingNoco}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          >
+            {savingNoco ? 'Saving…' : 'Save and test'}
+          </button>
         </CardContent>
       </Card>
 
@@ -216,7 +300,7 @@ export default function SettingsPage() {
             </div>
             <div>
               <CardTitle>MCP Servers</CardTitle>
-              <CardDescription>Configure Model Context Protocol servers for extended tool support.</CardDescription>
+              <CardDescription>Saved on this machine. VibeForge stores the command, and does not claim the server is running.</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -230,8 +314,8 @@ export default function SettingsPage() {
               <div className="flex-1">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-sm">{server.name}</span>
-                  <Badge variant={server.enabled ? 'default' : 'outline'} className="text-[10px]">
-                    {server.enabled ? 'Enabled' : 'Disabled'}
+                  <Badge variant="outline" className="text-[10px]">
+                    {server.enabled ? 'Saved' : 'Off'}
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground font-mono mt-1 truncate max-w-[400px]">{server.commandOrUrl}</p>

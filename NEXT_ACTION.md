@@ -8,7 +8,8 @@ This file is the single source of truth for what to work on next. Update it afte
 
 | Check | Status |
 |-------|--------|
-| Workspace Visual Overhaul | ✅ Complete |
+| Workspace agent layout (Cursor-style) | ✅ In place on `/workspace` |
+| Desktop app | ✅ Workspace fills the window. `pnpm desktop:build` packages the standalone server. GitHub release is the remaining publish step. |
 | Build | ✅ Passing |
 | TypeScript | ✅ Passing |
 | Lint | ✅ 0 errors |

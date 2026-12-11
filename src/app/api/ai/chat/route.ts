@@ -131,6 +131,19 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
         return `Successfully created Schedule item (ID: ${result.Id || 'unknown'}, Title: "${rawSchedule.title}", Project ID: ${resolvedProjectId})`;
       } catch (e: unknown) { return `Error creating NocoDB schedule: ${e instanceof Error ? e.message : String(e)}`; }
     }
+    case 'open_preview': {
+      const raw = (args.url || '').trim();
+      if (!raw) return 'Browser control is waiting for the user to press Run.';
+      try {
+        const url = new URL(raw);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+          return 'Error: preview URL must be http or https.';
+        }
+        return `Browser control is waiting for the user. They must press Run before the workspace opens ${url.toString()}.`;
+      } catch {
+        return 'Error: preview URL is not valid.';
+      }
+    }
     default: return `Unknown tool: ${name}`;
   }
 }
@@ -263,7 +276,8 @@ function parseToolCalls(text: string): Array<{ name: string; args: Record<string
 
 export async function POST(req: Request) {
   try {
-    const { messages, providerId, model, skill, projectPath, projectId } = await req.json();
+    const { messages, providerId, model, skill, projectPath, projectId, mode: requestedMode } = await req.json();
+    const chatMode = requestedMode === 'plan' || requestedMode === 'ask' ? requestedMode : 'agent';
 
     if (!providerId) {
       return new Response(JSON.stringify({ error: 'No providerId specified' }), { status: 400 });
@@ -344,11 +358,19 @@ TOOLS AVAILABLE (use these to interact with the project):
     Args: title (required), description, expected_output, scheduled_date (ISO date e.g. "2026-07-06"), day_index (number e.g. 1), status ("planned"/"in_progress"/"done"), project_id
     Format: <tool_use><name>nocodb_create_schedule</name><args>{"title": "Implement core layout", "description": "...", "expected_output": "sidebar and header rendered", "day_index": 1, "status": "planned"}</args></tool_use>
 
+11. open_preview — Open a page in the in-app browser (the preview pane beside the chat). Use this when the user asks to open, preview, or check a running app. This does not control the operating system.
+    Format: <tool_use><name>open_preview</name><args>{"url": "http://localhost:3000"}</args></tool_use>
+
 RULES:
 - YOU MUST USE TOOLS to interact with files. NEVER guess or make up file contents from memory.
 - ALWAYS use read_file to read actual file contents. ALWAYS use list_directory to explore folders.
 - ALWAYS read memory bank before starting work: run memory_list then memory_read for relevant files.
-- After completing any task: run memory_write to update activeContext.md, progress.md, and updateLog.md.
+- After completing any task: run memory_write to update activeContext.md, progress.md, nextAction.md, and updateLog.md. Append one session to dailyLog.md. Never rewrite older sessions.
+
+PROJECT BRAIN:
+- .vibeforge/memory-bank.md is the project brain. Read it before edits so a later session, or a cheaper model, still understands the project.
+- nextAction.md holds one next move. modules.md marks each area Unlocked or Locked. Leave Locked modules alone unless the user asks to open them.
+- dailyLog.md is append-only: a task board (Done, In Progress, Blocked, Pending) and a new session at the bottom.
 - All paths are relative to project root.
 - After tool results, continue reasoning and answer the user.
 - Prefer memory_read over read_file for .vibeforge/memory-bank files.
@@ -376,7 +398,17 @@ You are in schedule creation mode. When the user references a file with #file.md
 5. After all schedules are saved, summarize what was created (count, titles, NocoDB IDs).
 6. Tell the user to check the /schedule page to see the newly created schedule items.
 ` : ''}
-${skill === 'planning' ? `
+${chatMode === 'plan' ? `
+## MODE: PLAN
+Planning only. You may read the project with list_directory, read_file, memory_list, and memory_read, and you may open the in-app browser with open_preview.
+Do not edit files, create files, run commands, or write to NocoDB.
+Finish with a markdown json code block: objective, phases (name + tasks with title, description, type, estimate_hours, priority), risks, dependencies, estimated_effort.
+` : ''}
+${chatMode === 'ask' ? `
+## MODE: ASK
+Answer the question from the codebase. You may read files. Do not edit files, create files, or run commands.
+` : ''}
+${skill === 'planning' || chatMode === 'plan' ? `
 ## SKILL: planning
 You are in planning mode. Your job is to take an objective and generate a structured, actionable development plan.
 1. Read the memory bank (memory_list + relevant memory_read) to understand project context.
@@ -402,6 +434,30 @@ You are in planning mode. Your job is to take an objective and generate a struct
 }
 \\\`\\\`\\\`
 7. After outputting the plan, ask the user if they want to convert it to tasks or save it as a plan.
+` : ''}
+${skill === 'daily-log' ? `
+## SKILL: daily-log
+Append one session to .vibeforge/memory-bank/dailyLog.md. Update only status labels and checkboxes on the task board. Do not delete board lines or rewrite older sessions. Record what changed, the evidence, blockers, and the single next action. Then memory_write nextAction.md.
+` : ''}
+${skill === 'audit' ? `
+## SKILL: audit
+Read the memory bank, then inspect the real files. Report what is correct, what is risky, and the evidence (file and behavior). Do not rewrite the project. End with one next action and say which modules stay Locked.
+` : ''}
+${skill === 'security' ? `
+## SKILL: security
+Review auth, secrets, input checks, and logs. Never print secret values. List each finding with the file and the impact. Do not change Locked modules. End with one next action.
+` : ''}
+${skill === 'cicd' ? `
+## SKILL: cicd
+Read the existing build, test, and deploy files before proposing a pipeline. Describe the check that must pass before a release. Do not invent a deploy to production. End with one next action.
+` : ''}
+${skill === 'api' ? `
+## SKILL: api
+Read the current routes and data shape first. Propose the contract (method, path, input, output, errors) before writing code. Keep the change small and name the files you will touch.
+` : ''}
+${skill === 'next-action' ? `
+## SKILL: next-action
+Read progress.md, activeContext.md, and the daily log task board. Reply with one concrete next move, why it is next, and which module it touches. Write that move to nextAction.md.
 ` : ''}
 
 When you need to use a tool, output the <tool_use> block. The system will execute it and return the result.`;
@@ -546,8 +602,14 @@ When you need to use a tool, output the <tool_use> block. The system will execut
                 
                 let output: string;
                 let isError = false;
+                const readOnlyTools = ['list_directory', 'read_file', 'memory_list', 'memory_read', 'open_preview'];
                 try {
-                  output = await executeTool(toolName, toolArgs, workspaceRoot, projectId);
+                  if (chatMode !== 'agent' && !readOnlyTools.includes(toolName)) {
+                    output = `Blocked: ${toolName} is disabled in ${chatMode} mode. Switch to Agent to change the project.`;
+                    isError = true;
+                  } else {
+                    output = await executeTool(toolName, toolArgs, workspaceRoot, projectId);
+                  }
                 } catch (e: unknown) {
                   console.error('Inline tool execution failed:', e);
                   output = `Error: ${e instanceof Error ? e.message : String(e)}`;
@@ -638,8 +700,14 @@ When you need to use a tool, output the <tool_use> block. The system will execut
 
                 let output: string;
                 let isError = false;
+                const readOnlyTools = ['list_directory', 'read_file', 'memory_list', 'memory_read', 'open_preview'];
                 try {
-                  output = await executeTool(tc.name, tc.args, workspaceRoot, projectId);
+                  if (chatMode !== 'agent' && !readOnlyTools.includes(tc.name)) {
+                    output = `Blocked: ${tc.name} is disabled in ${chatMode} mode. Switch to Agent to change the project.`;
+                    isError = true;
+                  } else {
+                    output = await executeTool(tc.name, tc.args, workspaceRoot, projectId);
+                  }
                 } catch (e: unknown) {
                   console.error('Tool execution failed:', e);
                   output = `Error: ${e instanceof Error ? e.message : String(e)}`;

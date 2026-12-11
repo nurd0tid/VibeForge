@@ -1,0 +1,11 @@
+{
+  "name": "vibeforge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VibeForge desktop",
+  "author": "nurd0tid",
+  "main": "main.cjs",
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  }
+}

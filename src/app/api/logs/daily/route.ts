@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listRecords, createRecord } from '@/lib/nocodb';
-import { EMPTY_LIST_RESPONSE, isNotFoundError, apiError } from '@/lib/api-helpers';
+import { EMPTY_LIST_RESPONSE, isQuietListError, apiError } from '@/lib/api-helpers';
 import { toNocoDBFields, DAILY_LOG_FIELD_MAP } from '@/lib/nocodb-fields';
 import type { DailyLog } from '@/types';
 
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     const data = await listRecords<DailyLog>(TABLE, { limit, offset, where, sort: '-date' });
     return NextResponse.json(data);
   } catch (error) {
-    if (isNotFoundError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<DailyLog>());
+    if (isQuietListError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<DailyLog>());
     const message = error instanceof Error ? error.message : 'Unknown error';
     return apiError(message);
   }

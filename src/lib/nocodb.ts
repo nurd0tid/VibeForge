@@ -1,8 +1,12 @@
 import type { NocoDBListResponse } from '@/types';
 
-const BASE_URL = process.env.NOCODB_BASE_URL || 'https://app.nocodb.com';
-const BASE_ID = process.env.NOCODB_BASE_ID || '';
-const API_TOKEN = process.env.NOCODB_API_TOKEN || '';
+function envConfig() {
+  return {
+    baseUrl: process.env.NOCODB_BASE_URL || 'https://app.nocodb.com',
+    baseId: process.env.NOCODB_BASE_ID || '',
+    token: process.env.NOCODB_API_TOKEN || '',
+  };
+}
 
 const TABLE_IDS: Record<string, string> = {
   projects: 'miu4xpf5wshy72e',
@@ -27,8 +31,12 @@ function getTableId(tableName: string): string {
 }
 
 function buildUrl(tableName: string, recordId?: number): string {
+  const { baseUrl, baseId, token } = envConfig();
+  if (!baseId || !token) {
+    throw new NocoDBError('NocoDB is not configured. Open Settings and save the base URL, base ID, and API token.', 0);
+  }
   const tableId = getTableId(tableName);
-  const base = `${BASE_URL}/api/v1/db/data/noco/${BASE_ID}/${tableId}`;
+  const base = `${baseUrl}/api/v1/db/data/noco/${baseId}/${tableId}`;
   return recordId ? `${base}/${recordId}` : base;
 }
 
@@ -52,7 +60,7 @@ async function nocodbFetch<T>(
     signal: AbortSignal.timeout(15000), // 15 second timeout to prevent hanging
     headers: {
       'Content-Type': 'application/json',
-      'xc-token': API_TOKEN,
+      'xc-token': envConfig().token,
       ...options.headers,
     },
   });

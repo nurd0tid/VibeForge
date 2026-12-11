@@ -116,9 +116,9 @@ export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: 
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#252526]">
-      <div className="flex items-center justify-between px-3 py-2 border-b border-[#1e1e1e]">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#bbbbbb]">
+    <div className="flex h-full flex-col bg-[#161616]">
+      <div className="flex h-9 items-center justify-between px-3">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-[#bbbbbb]">
           Source Control
         </span>
         <div className="flex items-center gap-1">
@@ -176,7 +176,7 @@ export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: 
       <div className="flex-1 overflow-y-auto">
         {!projectPath ? (
           <div className="p-4 text-center">
-            <p className="text-xs text-[#666]">No project path configured.</p>
+            <p className="px-3 text-[13px] leading-5 text-[#9a9a9a]">Open a project with a local folder before using source control.</p>
           </div>
         ) : gitError && changes.length === 0 ? (
           <div className="p-4 text-center">

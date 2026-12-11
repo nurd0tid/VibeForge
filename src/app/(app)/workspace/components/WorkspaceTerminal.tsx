@@ -4,10 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 
 export function WorkspaceTerminal({ cwd: initialCwd }: { cwd: string }) {
   const [cwd, setCwd] = useState(initialCwd);
-  const [output, setOutput] = useState<{ type: 'command' | 'stdout' | 'stderr' | 'info'; text: string }[]>([
-    { type: 'info', text: `VibeForge Terminal` },
-    { type: 'info', text: 'Type a command and press Enter. Long-running commands supported.' },
-  ]);
+  const [output, setOutput] = useState<{ type: 'command' | 'stdout' | 'stderr' | 'info'; text: string }[]>([]);
   const [input, setInput] = useState('');
   const [isRunning, setIsRunning] = useState(false);
   const [processId, setProcessId] = useState<string | null>(null);
@@ -125,66 +122,68 @@ export function WorkspaceTerminal({ cwd: initialCwd }: { cwd: string }) {
     }
   };
 
+  const prompt = cwd.split(/[/\\]/).filter(Boolean).pop() || '~';
+
   return (
     <div
-      className="flex flex-col h-full bg-[#0e0e0e] font-mono text-xs"
+      className="flex h-full cursor-text flex-col bg-[#1e1e1e] font-mono text-[13px] leading-[1.45] text-[#cccccc]"
       onClick={() => inputRef.current?.focus()}
     >
-      <div className="flex-1 overflow-y-auto p-3 space-y-px">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
         {output.map((line, i) => (
           <div
             key={i}
-            className={`whitespace-pre-wrap leading-relaxed ${
-              line.type === 'command' ? 'text-white font-semibold mt-1' :
+            className={`whitespace-pre-wrap ${
+              line.type === 'command' ? 'text-[#e8e8e8]' :
               line.type === 'stderr' ? 'text-[#f48771]' :
-              line.type === 'info' ? 'text-[#555] italic' :
+              line.type === 'info' ? 'text-[#6a6a6a]' :
               'text-[#cccccc]'
             }`}
           >
             {line.text}
           </div>
         ))}
+        <div className="flex min-w-0 items-center">
+          <span className="shrink-0 text-[#cccccc]">{prompt}</span>
+          <span className="mx-2 shrink-0 text-[#6a9955]">%</span>
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={(e) => { setInput(e.target.value); setHistoryIdx(-1); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); handleCommand(); }
+              else if (e.key === 'c' && e.ctrlKey) { e.preventDefault(); handleKill(); }
+              else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                const idx = Math.min(historyIdx + 1, history.length - 1);
+                setHistoryIdx(idx);
+                setInput(history[idx] || '');
+              }
+              else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                const idx = Math.max(historyIdx - 1, -1);
+                setHistoryIdx(idx);
+                setInput(idx === -1 ? '' : history[idx] || '');
+              }
+            }}
+            disabled={isRunning}
+            placeholder={isRunning ? '' : ''}
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#e8e8e8] outline-none disabled:opacity-60"
+            autoFocus
+            spellCheck={false}
+          />
+          {isRunning && (
+            <button
+              onClick={(e) => { e.stopPropagation(); handleKill(); }}
+              className="shrink-0 px-1 text-[12px] text-[#8a8a8a] hover:text-[#f48771]"
+              title="Stop (Ctrl+C)"
+            >
+              ^C
+            </button>
+          )}
+        </div>
         <div ref={scrollRef} />
-      </div>
-      <div className="flex items-center gap-2 px-3 py-2 border-t border-[#1e1e1e] bg-[#0e0e0e] shrink-0">
-        <span className="text-[#4ec9b0] shrink-0 font-bold">
-          {cwd.split(/[/\\]/).pop() || cwd}$
-        </span>
-        <input
-          ref={inputRef}
-          type="text"
-          value={input}
-          onChange={(e) => { setInput(e.target.value); setHistoryIdx(-1); }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); handleCommand(); }
-            else if (e.key === 'c' && e.ctrlKey) { e.preventDefault(); handleKill(); }
-            else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              const idx = Math.min(historyIdx + 1, history.length - 1);
-              setHistoryIdx(idx);
-              setInput(history[idx] || '');
-            }
-            else if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              const idx = Math.max(historyIdx - 1, -1);
-              setHistoryIdx(idx);
-              setInput(idx === -1 ? '' : history[idx] || '');
-            }
-          }}
-          disabled={false}
-          placeholder={isRunning ? 'Running... (Ctrl+C to stop)' : ''}
-          className="flex-1 bg-transparent outline-none border-none text-[#cccccc] placeholder:text-[#333]"
-          autoFocus
-          spellCheck={false}
-        />
-        {isRunning && (
-          <button
-            onClick={handleKill}
-            className="shrink-0 text-[9px] text-[#f48771] border border-[#f48771]/30 px-2 py-0.5 rounded hover:bg-[#f48771]/10 transition-colors"
-          >
-            ■ Stop
-          </button>
-        )}
       </div>
     </div>
   );

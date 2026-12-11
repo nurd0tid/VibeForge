@@ -153,7 +153,7 @@ export const FileTreeNode = memo(function FileTreeNode({
     return (
       <div>
         <button
-          className={`w-full flex items-center gap-1.5 min-h-[26px] leading-[1.5] hover:bg-[#2a2d2e] transition-colors ${isIgnored ? 'opacity-50' : 'text-[#cccccc]'}`}
+          className={`flex min-h-[22px] w-full items-center gap-1 leading-none hover:bg-white/[0.04] ${isIgnored ? 'opacity-50' : 'text-[#cccccc]'}`}
           style={{ paddingLeft: `${depth * 16 + 8}px` }}
           onClick={() => toggleFolder(node.path, !isExpanded)}
           onContextMenu={(e) => onCtxMenu?.(e, node.path, true)}
@@ -189,10 +189,10 @@ export const FileTreeNode = memo(function FileTreeNode({
 
   return (
     <button
-      className={`w-full flex items-center gap-1.5 min-h-[26px] leading-[1.5] transition-colors ${
+      className={`flex min-h-[22px] w-full items-center gap-1 leading-none ${
         isActive
-          ? 'bg-[#094771] text-white opacity-100'
-          : `hover:bg-[#2a2d2e] ${isIgnored ? 'opacity-50 text-[#cccccc]' : 'text-[#cccccc]'}`
+          ? 'bg-white/[0.08] text-white'
+          : `hover:bg-white/[0.04] ${isIgnored ? 'opacity-50 text-[#cccccc]' : 'text-[#cccccc]'}`
       }`}
       style={{ paddingLeft: `${depth * 16 + 24}px` }}
       onClick={() => onFileClick(node.path, node.name)}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listRecords, createRecord } from '@/lib/nocodb';
-import { EMPTY_LIST_RESPONSE, isNotFoundError, apiError } from '@/lib/api-helpers';
+import { EMPTY_LIST_RESPONSE, isQuietListError, apiError } from '@/lib/api-helpers';
 import { setProviderLocalConfig } from '@/lib/local-config';
 import type { Provider } from '@/types';
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const data = await listRecords<Provider>(TABLE, { limit, offset });
     return NextResponse.json(data);
   } catch (error) {
-    if (isNotFoundError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<Provider>());
+    if (isQuietListError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<Provider>());
     const message = error instanceof Error ? error.message : 'Unknown error';
     return apiError(message);
   }

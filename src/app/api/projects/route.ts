@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listRecords, createRecord } from '@/lib/nocodb';
-import { EMPTY_LIST_RESPONSE, isNotFoundError, apiError } from '@/lib/api-helpers';
+import { EMPTY_LIST_RESPONSE, isQuietListError, apiError } from '@/lib/api-helpers';
 import { toNocoDBFields, PROJECT_FIELD_MAP } from '@/lib/nocodb-fields';
 import type { Project } from '@/types';
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const data = await listRecords<Project>(TABLE, { limit, offset });
     return NextResponse.json(data);
   } catch (error) {
-    if (isNotFoundError(error)) {
+    if (isQuietListError(error)) {
       return NextResponse.json(EMPTY_LIST_RESPONSE<Project>());
     }
     const message = error instanceof Error ? error.message : 'Unknown error';

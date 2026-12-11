@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useUiStore } from '@/stores/ui.store';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import { useTasks } from '@/features/tasks/hooks';
@@ -55,8 +56,9 @@ export function WorkspaceTaskPanel({
 
       <div className="flex-1 overflow-y-auto p-2">
         {!activeProjectId ? (
-          <div className="text-xs text-[#666] text-center mt-4">
-            No active project selected.
+          <div className="px-2 py-4 text-center text-[13px] leading-5 text-[#9a9a9a]">
+            <p>No project is open.</p>
+            <Link href="/projects" className="mt-2 inline-block text-[#d0d0d0] underline decoration-white/20 underline-offset-2 hover:text-white">Choose a project</Link>
           </div>
         ) : isLoading ? (
           <div className="flex justify-center mt-4">

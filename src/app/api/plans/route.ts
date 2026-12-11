@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listRecords, createRecord } from '@/lib/nocodb';
-import { EMPTY_LIST_RESPONSE, isNotFoundError } from '@/lib/api-helpers';
+import { EMPTY_LIST_RESPONSE, isQuietListError } from '@/lib/api-helpers';
 import { toNocoDBFields, fromNocoDBFields, TASK_PLAN_FIELD_MAP } from '@/lib/nocodb-fields';
 import type { TaskPlan } from '@/types';
 
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     };
     return NextResponse.json(normalized);
   } catch (error) {
-    if (isNotFoundError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<TaskPlan>());
+    if (isQuietListError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<TaskPlan>());
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });
   }

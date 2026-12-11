@@ -2,6 +2,9 @@ const fs = require('fs');
 const path = require('path');
 
 module.exports = async function afterPack(context) {
+  // The universal app is assembled from the x64 and arm64 packs, which already
+  // received this copy. Copying again into the merged app hits EEXIST on pnpm links.
+  if (context.arch === 4 || context.arch === 'universal') return;
   const source = path.join(__dirname, 'server', 'node_modules');
   const serverDir = context.electronPlatformName === 'darwin'
     ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources', 'server')

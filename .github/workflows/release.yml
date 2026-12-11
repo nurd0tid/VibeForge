@@ -67,13 +67,19 @@ jobs:
             --title "$version" \
             --latest \
             --notes "$(cat <<EOF
-          Download the file for your computer. Leave the two Source code links alone.
+          Published by nurd0tid. Download the installer. Leave the two Source code links alone.
 
-          - Mac: \`VibeForge-${version}-mac.dmg\`. Open it, then drag VibeForge to Applications.
-          - Windows: \`VibeForge-${version}-windows.exe\`. Open it and the app installs.
+          Windows — VibeForge-${version}-windows.exe
+          1. Open the exe.
+          2. Windows shows "Windows protected your PC" because the publisher is unknown. The app is not signed, so that screen is expected.
+          3. Click More info.
+          4. Click Run anyway.
+          5. The installer says it is published by nurd0tid. Click Next.
 
-          \`VibeForge-${version}-mac.zip\` and \`VibeForge-${version}-mac.tar.gz\` are the same Mac app.
+          Mac — VibeForge-${version}-mac.dmg
+          1. Open the dmg and drag VibeForge to Applications.
+          2. The first time macOS says the developer cannot be verified, right-click VibeForge, choose Open, then Open again.
 
-          The first time macOS says the app is from an unidentified developer, right-click VibeForge and choose Open.
+          The zip and tar.gz files are the same Mac app.
           EOF
           )"

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, shell, ipcMain } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
@@ -12,8 +12,11 @@ function pageUrl(pathname) {
 }
 
 let mainWindow = null;
+let tray = null;
 let serverProcess = null;
 let serverOwned = false;
+let serverExit = null;
+let quitting = false;
 let pendingNotice = null;
 
 ipcMain.handle('vibeforge:open-folder', async () => {
@@ -50,7 +53,7 @@ function readEnvFile(file) {
 
 function serverIsUp() {
   return new Promise((resolve) => {
-    const req = http.get({ hostname: '127.0.0.1', port, path: '/workspace', timeout: 1500 }, (res) => {
+    const req = http.get({ hostname: '127.0.0.1', port, path: '/', timeout: 8000 }, (res) => {
       res.resume();
       resolve(Boolean(res.statusCode && res.statusCode < 500));
     });
@@ -66,6 +69,10 @@ function waitForServer(timeoutMs) {
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const tick = async () => {
+      if (serverExit) {
+        reject(new Error('The workspace server stopped before it was ready.'));
+        return;
+      }
       if (await serverIsUp()) {
         resolve();
         return;
@@ -87,11 +94,8 @@ function findPnpm() {
 }
 
 async function ensureServer() {
-  if (app.isPackaged) {
-    port = 38456;
-  } else if (await serverIsUp()) {
-    return;
-  }
+  if (app.isPackaged) port = 38456;
+  if (await serverIsUp()) return;
 
   serverOwned = true;
   const saved = readEnvFile(envFilePath());
@@ -115,6 +119,7 @@ async function ensureServer() {
       cwd: serverDir,
       env,
       stdio: ['ignore', log, log],
+      windowsHide: true,
     });
   } else {
     const pnpm = findPnpm();
@@ -126,20 +131,110 @@ async function ensureServer() {
     });
   }
 
-  await waitForServer(120000);
+  serverExit = null;
+  serverProcess.on('exit', (code, signal) => {
+    serverExit = { code, signal };
+  });
+  await waitForServer(45000);
 }
 
 function stopOwnedServer() {
-  if (serverOwned && serverProcess && !serverProcess.killed) {
-    serverProcess.kill('SIGTERM');
+  if (!serverOwned || !serverProcess || serverProcess.killed) return;
+  const pid = serverProcess.pid;
+  const child = serverProcess;
+  serverProcess = null;
+  if (process.platform === 'win32' && pid) {
+    spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+    return;
   }
+  child.kill('SIGTERM');
+}
+
+function shellPage(body) {
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
+    <html><head><meta charset="utf-8"><style>
+      html,body{margin:0;height:100%;background:#141414;color:#f3f3f3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+      body{display:flex;align-items:center;justify-content:center}
+      .card{text-align:center;width:min(420px,86vw)}
+      .mark{font-size:28px;font-weight:600;letter-spacing:-0.03em}
+      .ring{width:36px;height:36px;margin:22px auto 0;border-radius:50%;border:3px solid rgba(255,255,255,.14);border-top-color:#7c6cff;animation:spin .8s linear infinite}
+      @keyframes spin{to{transform:rotate(360deg)}}
+      #status{margin-top:16px;color:#bdbdbd;font-size:14px}
+      .detail{margin-top:14px;color:#8d8d8d;font-size:12px;line-height:1.5;white-space:pre-wrap}
+    </style></head><body>${body}</body></html>`)}`;
 }
 
 function loadingHtml() {
-  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
-    <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#141414;color:#f3f3f3;font-family:-apple-system,BlinkMacSystemFont,sans-serif">
-      <div style="text-align:center"><div style="font-size:28px">VibeForge</div><div style="margin-top:8px;color:#8d8d8d;font-size:14px">Opening the workspace…</div></div>
-    </body></html>`)}`;
+  return shellPage(`<div class="card"><div class="mark">VibeForge</div><div class="ring"></div><div id="status">Starting VibeForge…</div></div>`);
+}
+
+function setLoadingStatus(text) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const script = `var el=document.getElementById("status"); if(el) el.textContent=${JSON.stringify(text)};`;
+  mainWindow.webContents.executeJavaScript(script).catch(() => {});
+}
+
+function recentServerLog() {
+  try {
+    const file = path.join(app.getPath('userData'), 'server.log');
+    return fs.readFileSync(file, 'utf8').trim().split('\n').slice(-8).join('\n');
+  } catch {
+    return '';
+  }
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[char]));
+}
+
+function showStartupError(message) {
+  const detail = recentServerLog();
+  const body = `<div class="card"><div class="mark">VibeForge</div><div id="status">${escapeHtml(message)}</div>${detail ? `<div class="detail">${escapeHtml(detail)}</div>` : ''}</div>`;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.loadURL(shellPage(body));
+  mainWindow.show();
+}
+
+function createTray() {
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'server', 'public', 'icon.png')
+    : path.join(__dirname, '..', 'public', 'icon.png');
+  if (!fs.existsSync(iconPath)) return;
+  const size = process.platform === 'darwin' ? 22 : 16;
+  let image = nativeImage.createFromPath(iconPath).resize({ width: 64, height: 64 });
+  try {
+    const { width, height } = image.getSize();
+    const bitmap = image.toBitmap();
+    for (let i = 0; i < bitmap.length; i += 4) {
+      if (bitmap[i] < 20 && bitmap[i + 1] < 20 && bitmap[i + 2] < 20) bitmap[i + 3] = 0;
+    }
+    image = nativeImage.createFromBitmap(bitmap, { width, height }).resize({ width: size, height: size });
+  } catch {
+    image = image.resize({ width: size, height: size });
+  }
+  tray = new Tray(image);
+  tray.setToolTip('VibeForge');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {
+      label: 'Show VibeForge',
+      click: () => {
+        if (!mainWindow) return;
+        mainWindow.show();
+        mainWindow.focus();
+      },
+    },
+    { type: 'separator' },
+    { label: 'Quit VibeForge', click: () => app.quit() },
+  ]));
+}
+
+function shutdown() {
+  quitting = true;
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+  stopOwnedServer();
 }
 
 function createWindow() {
@@ -303,24 +398,28 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     installMenu();
+    createTray();
     if (app.isPackaged) void checkForUpdates(false);
     createWindow();
     try {
+      setLoadingStatus('Starting VibeForge…');
       await ensureServer();
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      setLoadingStatus('Opening the workspace…');
       await mainWindow.loadURL(pageUrl('/workspace'));
     } catch (error) {
-      dialog.showErrorBox('VibeForge could not start', error instanceof Error ? error.message : String(error));
+      if (quitting) return;
+      showStartupError(error instanceof Error ? error.message : String(error));
       stopOwnedServer();
-      app.quit();
     }
   });
 
   app.on('window-all-closed', () => {
-    stopOwnedServer();
+    shutdown();
     app.quit();
   });
 
   app.on('before-quit', () => {
-    stopOwnedServer();
+    shutdown();
   });
 }

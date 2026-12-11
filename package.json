@@ -1,6 +1,6 @@
 {
   "name": "vibeforge",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -111,6 +111,7 @@
       "icon": "public/icon.png",
       "identity": null,
       "artifactName": "VibeForge-${version}-mac.${ext}",
+      "x64ArchFiles": "*.{node,dylib}",
       "target": [
         { "target": "dmg", "arch": ["universal"] },
         { "target": "zip", "arch": ["universal"] },

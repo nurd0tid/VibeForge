@@ -7,7 +7,3 @@
 !macro customInstallMode
   StrCpy $isForceCurrentInstall "1"
 !macroend
-
-!macro customInstallmode
-  !insertmacro customInstallMode
-!macroend

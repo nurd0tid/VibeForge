@@ -7,7 +7,7 @@ const execAsync = promisify(exec);
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { action, path: projectPath, message } = body;
+    const { action, path: projectPath, message, branch } = body;
 
     if (!projectPath) {
       return NextResponse.json({ error: 'Project path is required' }, { status: 400 });
@@ -44,6 +44,15 @@ export async function POST(request: NextRequest) {
         const { stdout: fetchOut, stderr: fetchErr } = await execAsync('git fetch', opts);
         output = fetchOut || fetchErr;
         break;
+
+      case 'checkout': {
+        if (typeof branch !== 'string' || !/^[A-Za-z0-9._/-]+$/.test(branch) || branch.includes('..') || branch.startsWith('-')) {
+          return NextResponse.json({ error: 'That branch name cannot be used' }, { status: 400 });
+        }
+        const { stdout: checkoutOut, stderr: checkoutErr } = await execAsync(`git checkout ${branch}`, opts);
+        output = checkoutOut || checkoutErr;
+        break;
+      }
 
       default:
         return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400 });

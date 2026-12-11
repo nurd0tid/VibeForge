@@ -33,6 +33,9 @@ export async function GET(request: Request) {
   const changes = await git('git status --porcelain', targetPath).then(parsePorcelain).catch(() => []);
   const counts = await git('git rev-list --left-right --count HEAD...@{u}', targetPath).then(parseAheadBehind).catch(() => ({ ahead: 0, behind: 0 }));
   const commits = await git('git log -n 18 --format=%h%x09%p%x09%s', targetPath).then(parseCommitLog).catch(() => []);
+  const branches = await git('git branch --format=%(refname:short)', targetPath)
+    .then((out) => out.split('\n').map((line) => line.trim()).filter(Boolean))
+    .catch(() => []);
 
-  return NextResponse.json({ isRepo: true, branch, remote, changes, ...counts, commits });
+  return NextResponse.json({ isRepo: true, branch, remote, changes, ...counts, commits, branches });
 }

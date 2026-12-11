@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUiStore } from '@/stores/ui.store';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import { useProject } from '@/features/projects/hooks';
@@ -142,6 +142,10 @@ export default function WorkspacePage() {
   const [commandMenuOpen, setCommandMenuOpen] = useState(false);
   const [sessionsMenuOpen, setSessionsMenuOpen] = useState(false);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [cursorPos, setCursorPos] = useState({ line: 1, column: 1 });
+  const queryClient = useQueryClient();
   const [fileSearchQuery, setFileSearchQuery] = useState('');
   const [showInterruptedBanner, setShowInterruptedBanner] = useState(false);
   const aiEndRef = useRef<HTMLDivElement>(null);
@@ -285,7 +289,7 @@ export default function WorkspacePage() {
     enabled: !!projectPath,
   });
 
-  const { data: gitInfo } = useQuery<{ isRepo?: boolean; branch?: string; ahead?: number; behind?: number }>({
+  const { data: gitInfo } = useQuery<{ isRepo?: boolean; branch?: string; ahead?: number; behind?: number; branches?: string[] }>({
     queryKey: ['git-status', projectPath],
     queryFn: async () => {
       const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`);
@@ -295,11 +299,6 @@ export default function WorkspacePage() {
     enabled: !!projectPath,
     refetchInterval: 10000,
   });
-  const gitBranch = !projectPath
-    ? ''
-    : gitInfo?.isRepo
-      ? [gitInfo.branch || 'git', gitInfo.ahead ? `↑${gitInfo.ahead}` : '', gitInfo.behind ? `↓${gitInfo.behind}` : ''].filter(Boolean).join(' ')
-      : 'no git';
 
   // Check for deleted files whenever the file tree refreshes
   useEffect(() => {
@@ -1256,6 +1255,41 @@ const composer = (
       contextLimit={contextLimit}
     />
   );
+  async function syncBranch() {
+    if (!projectPath || syncing) return;
+    setSyncing(true);
+    try {
+      const res = await fetch('/api/workspace/git/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync', path: projectPath }),
+      });
+      const data = await res.json();
+      if (!res.ok) toast.error(typeof data.error === 'string' ? data.error : 'Could not sync this branch');
+      else toast.success('Pulled, then pushed. This branch matches the remote.');
+      await queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function checkoutBranch(name: string) {
+    if (!projectPath || name === gitInfo?.branch) {
+      setBranchMenuOpen(false);
+      return;
+    }
+    const res = await fetch('/api/workspace/git/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'checkout', path: projectPath, branch: name }),
+    });
+    const data = await res.json();
+    if (!res.ok) toast.error(typeof data.error === 'string' ? data.error : 'Could not switch branch');
+    else toast.success(`On ${name}`);
+    setBranchMenuOpen(false);
+    await queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
+  }
+
   if (!projectPath || pickerOpen) {
     return (
       <ProjectHome
@@ -1494,7 +1528,15 @@ const composer = (
                                       theme="vs-dark"
                                       value={activeFile.content}
                                       onChange={(value) => { if (value !== undefined) updateFileContent(activeFile.path, value); }}
-                                      onMount={(editor, monaco) => { editorInstRef.current = editor; monacoRef.current = monaco; }}
+                                      onMount={(editor, monaco) => {
+                                        editorInstRef.current = editor;
+                                        monacoRef.current = monaco;
+                                        const pos = editor.getPosition();
+                                        if (pos) setCursorPos({ line: pos.lineNumber, column: pos.column });
+                                        editor.onDidChangeCursorPosition((event) => {
+                                          setCursorPos({ line: event.position.lineNumber, column: event.position.column });
+                                        });
+                                      }}
                                       options={{ minimap: { enabled: true }, fontSize: 13, fontFamily: "'JetBrains Mono', 'Geist Mono', Menlo, monospace", lineNumbers: 'on', scrollBeyondLastLine: false, automaticLayout: true, wordWrap: 'on', tabSize: 2, lineHeight: 20 }}
                                     />
                                   )
@@ -1654,14 +1696,55 @@ const composer = (
         </div>
       )}
 
-      <div className="flex h-[22px] shrink-0 items-center bg-[#181818] px-1 text-[12px] text-[#858585]">
-        <span className="truncate px-1.5">{gitBranch}</span>
-        <span className="truncate px-1.5">{openedFolder?.name || project?.name || 'No folder'}</span>
-        {isAgentRunning && <span className="truncate px-1.5 text-[#cccccc]">{agentStatusText}</span>}
-        <span className="ml-auto px-1.5">Spaces: 2</span>
+      <div className="relative flex h-[22px] shrink-0 items-center border-t border-white/[0.06] bg-[#181818] px-1 text-[12px] text-[#cccccc]">
+        {gitInfo?.isRepo ? (
+          <>
+            <button
+              type="button"
+              title="Switch branch"
+              onClick={() => setBranchMenuOpen((open) => !open)}
+              className="flex h-full items-center gap-1 px-1.5 hover:bg-white/15"
+            >
+              <GitBranch className="size-3" />
+              <span className="max-w-[160px] truncate">{gitInfo.branch || 'main'}</span>
+            </button>
+            <button
+              type="button"
+              title="Pull, then push, so this branch matches the team"
+              disabled={syncing}
+              onClick={() => { void syncBranch(); }}
+              className="flex h-full items-center gap-1 px-1.5 hover:bg-white/15 disabled:opacity-60"
+            >
+              <RefreshCw className={`size-3 ${syncing ? 'animate-spin' : ''}`} />
+              {(gitInfo.behind || 0) > 0 && <span>{gitInfo.behind}↓</span>}
+              {(gitInfo.ahead || 0) > 0 && <span>{gitInfo.ahead}↑</span>}
+            </button>
+          </>
+        ) : (
+          <span className="px-1.5">{projectPath ? 'no git' : 'No folder'}</span>
+        )}
+        <span className="max-w-[180px] truncate px-1.5">{openedFolder?.name || project?.name || ''}</span>
+        {isAgentRunning && <span className="max-w-[220px] truncate px-1.5">{agentStatusText}</span>}
+        <span className="ml-auto px-1.5">{activeFile ? `Ln ${cursorPos.line}, Col ${cursorPos.column}` : ''}</span>
+        <span className="px-1.5">Spaces: 2</span>
         <span className="px-1.5">UTF-8</span>
+        <span className="px-1.5">LF</span>
         {activeFile && <span className="px-1.5">{getLanguage(activeFile.name)}</span>}
         <span className="max-w-[240px] truncate px-1.5">{effectiveProviderName} · {modelLabel}</span>
+        {branchMenuOpen && gitInfo?.isRepo && (
+          <div className="absolute bottom-6 left-1 z-50 max-h-64 w-56 overflow-y-auto rounded-md border border-black/20 bg-[#1c1c1c] py-1 text-[#e8e8e8] shadow-xl">
+            {(gitInfo.branches?.length ? gitInfo.branches : [gitInfo.branch || 'main']).map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => { void checkoutBranch(name); }}
+                className={`block w-full truncate px-3 py-1.5 text-left hover:bg-white/10 ${name === gitInfo.branch ? 'text-white' : 'text-[#c8c8c8]'}`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

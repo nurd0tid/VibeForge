@@ -13,22 +13,17 @@ Thank you for your interest in contributing to VibeForge! We welcome contributio
 
 ## Local Setup Environment
 
-To run VibeForge locally:
+A folder and, when you want the agent to reply, one model key are enough. NocoDB is optional. It stores projects, tasks, and logs. Without it, those pages stay empty and the workspace still opens.
 
 ```bash
-# Install dependencies
 pnpm install
-
-# Setup environment variables
-cp .env.example .env.local
-
-# Fill in your NocoDB credentials in .env.local
-# Run the setup script if you need to initialize NocoDB tables
-node scripts/setup-nocodb.js
-
-# Start the development server
 pnpm dev
+pnpm test
 ```
+
+Open http://localhost:3456, choose **Open project**, then connect a model from Providers.
+
+To save projects and tasks, copy `.env.example` to `.env.local`, fill in `NOCODB_BASE_URL`, `NOCODB_BASE_ID`, and `NOCODB_API_TOKEN`, then run `node scripts/setup-nocodb.js`.
 
 ## Pull Request Checklist
 

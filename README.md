@@ -12,6 +12,26 @@ VibeForge is for a person who wants the coding agent on their own computer, next
 
 It is not a hosted IDE. You bring your own model key. Task tracking in NocoDB is optional.
 
+## Try it
+
+A folder on your computer is enough to open the workspace. A model key is the next step, and only when you want the agent to answer. NocoDB is optional.
+
+**Without cloning this repository**
+
+Open the [0.1.0 release](https://github.com/nurd0tid/VibeForge/releases/tag/v0.1.0). Leave the two Source code links alone.
+
+- Mac with Apple Silicon: `VibeForge-0.1.0-arm64.dmg`. Open it, then drag VibeForge to Applications.
+- Windows: `VibeForge-Setup-0.1.0.exe`. Open it and the app installs.
+- Intel Mac and Linux are not in this release. Clone the repository and run the commands below.
+
+The app is not signed. The first time macOS says it is from an unidentified developer, right-click VibeForge and choose Open.
+
+**Inside the app**
+
+1. Choose **Open project** and pick a folder.
+2. Open **Providers** and connect one model. Until you do, the agent cannot reply.
+3. Stop there. Projects, tasks, and logs stay empty until NocoDB is connected in Settings.
+
 ---
 
 ## 🌟 Key Features
@@ -89,39 +109,23 @@ VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **No
    pnpm install
    ```
 
-2. **Configure Environment**
-   ```bash
-   cp .env.example .env.local
-   ```
-   Fill in your NocoDB credentials in `.env.local`:
-   ```env
-   NOCODB_BASE_URL=
-   NOCODB_WORKSPACE_ID=
-   NOCODB_BASE_ID=
-   NOCODB_API_TOKEN=
-   ```
-
-3. **Initialize Database Tables**
-   ```bash
-   node scripts/setup-nocodb.js
-   ```
-
-4. **Run the App**
+2. **Run the App**
    ```bash
    pnpm dev
    ```
-   > **Note:** VibeForge runs on port **3456** by default to avoid conflicting with your user projects which typically run on port 3000. Open [http://localhost:3456](http://localhost:3456).
+   Open [http://localhost:3456](http://localhost:3456), then choose **Open project**. Port **3456** keeps the workspace off the port your own projects usually use.
+
+3. **Connect a model** from Providers when you want the agent to reply. This is the only required configuration after the folder.
+
+4. **Optional: save projects and tasks in NocoDB**
+   ```bash
+   cp .env.example .env.local
+   ```
+   Fill in `NOCODB_BASE_URL`, `NOCODB_BASE_ID`, and `NOCODB_API_TOKEN`, then run `node scripts/setup-nocodb.js`. Until this succeeds, those pages stay empty. That is the first-run state.
 
 ### Desktop app
 
-`pnpm dev` stays the way to work on VibeForge in a browser. People who only want to use it open [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases) and download one file:
-
-- Mac: `VibeForge-<version>-mac.dmg`. Open it, then drag VibeForge to Applications.
-- Windows: `VibeForge-<version>-windows.exe`. Open it and the app installs.
-
-The same Mac app is also attached as `.zip` and `.tar.gz`. Leave the links named Source code alone. Those are the project files, not the app.
-
-The downloaded app contains the workspace. It does not need this repository or a separate `pnpm dev`. On each launch it checks GitHub for a newer version. When one exists, the app shows **Restart to update** and **Later**. **VibeForge → Check for Updates** runs the same check. The first time macOS says the app is from an unidentified developer, right-click VibeForge and choose Open.
+`pnpm dev` stays the way to work on VibeForge in a browser. People who only want to use it follow [Try it](#try-it) and download the release. The downloaded app contains the workspace. It does not need this repository. On each launch it checks GitHub for a newer version. When one exists, the app shows **Restart to update** and **Later**. **VibeForge → Check for Updates** runs the same check.
 
 ### Publishing an update
 

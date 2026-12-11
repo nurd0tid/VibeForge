@@ -428,7 +428,8 @@ function ScheduleFormDialog({
 
 export default function SchedulePage() {
   const hasHydrated = useHasHydrated();
-  const { activeProjectId } = useUiStore();
+  const storedProjectId = useUiStore((state) => state.activeProjectId);
+  const activeProjectId = hasHydrated ? storedProjectId : null;
   const { data, isLoading, error, refetch } = useSchedules(activeProjectId);
 
   const [currentWeekStart, setCurrentWeekStart] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
@@ -523,8 +524,6 @@ export default function SchedulePage() {
 
   const handleDetailClose = () => setDetailItem(null);
   const handleDeleted = () => refetch();
-
-  if (!hasHydrated) return null;
 
   if (!activeProjectId) {
     return (

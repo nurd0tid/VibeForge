@@ -15,7 +15,8 @@ import { formatDistanceToNow } from 'date-fns';
 
 export default function DashboardPage() {
   const hasHydrated = useHasHydrated();
-  const { activeProjectId } = useUiStore();
+  const storedProjectId = useUiStore((state) => state.activeProjectId);
+  const activeProjectId = hasHydrated ? storedProjectId : null;
   
   const { data: projectsData, isLoading: isLoadingProjects, error: projectsError } = useProjects();
   const { data: activeProject } = useProject(activeProjectId);
@@ -42,8 +43,6 @@ export default function DashboardPage() {
     : [];
 
   const pName = activeProject ? getField(activeProject as any, 'name', 'Name') : '';
-
-  if (!hasHydrated) return null;
 
   return (
     <div className="flex flex-1 flex-col p-8 max-w-7xl mx-auto w-full gap-6">

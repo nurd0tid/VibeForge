@@ -263,7 +263,8 @@ function KanbanColumnSkeleton() {
 
 export default function TasksPage() {
   const hasHydrated = useHasHydrated();
-  const { activeProjectId, openTaskDrawer } = useUiStore();
+  const { activeProjectId: storedProjectId, openTaskDrawer } = useUiStore();
+  const activeProjectId = hasHydrated ? storedProjectId : null;
   const { data, isLoading, error } = useTasks(activeProjectId);
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
@@ -493,8 +494,6 @@ Generate the tasks now:`
       }
     });
   };
-
-  if (!hasHydrated) return null;
 
   if (!activeProjectId) {
     return (

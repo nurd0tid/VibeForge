@@ -292,7 +292,8 @@ export default function ProjectsPage() {
   const hasHydrated = useHasHydrated();
   const router = useRouter();
   const { data, isLoading, error, refetch } = useProjects();
-  const { activeProjectId, setActiveProjectId } = useUiStore();
+  const { activeProjectId: storedProjectId, setActiveProjectId } = useUiStore();
+  const activeProjectId = hasHydrated ? storedProjectId : null;
   const createProject = useCreateProject();
   const deleteProject = useDeleteProject();
 
@@ -551,8 +552,6 @@ export default function ProjectsPage() {
     setActiveProjectId(String(project.Id));
     router.push('/workspace');
   };
-
-  if (!hasHydrated) return null;
 
   return (
     <div className="flex flex-1 flex-col p-8 max-w-7xl mx-auto w-full">

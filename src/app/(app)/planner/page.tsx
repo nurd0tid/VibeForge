@@ -35,7 +35,8 @@ interface PlanJSON {
 
 export default function PlannerPage() {
   const hasHydrated = useHasHydrated();
-  const { activeProjectId } = useUiStore();
+  const storedProjectId = useUiStore((state) => state.activeProjectId);
+  const activeProjectId = hasHydrated ? storedProjectId : null;
   const [objective, setObjective] = useState('');
   const [planOutput, setPlanOutput] = useState('');
   const [planData, setPlanData] = useState<PlanJSON | null>(null);
@@ -255,8 +256,6 @@ Output ONLY a JSON block matching this exact structure:
       setIsConvertingSchedule(false);
     }
   };
-
-  if (!hasHydrated) return null;
 
   if (!activeProjectId) {
     return (

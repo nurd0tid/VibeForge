@@ -1,6 +1,7 @@
 import { getRecord, createRecord, updateRecord } from '@/lib/nocodb';
 import { getProviderLocalConfig, resolveApiKey } from '@/lib/local-config';
 import { getField, TASK_FIELD_MAP, SCHEDULE_FIELD_MAP, toNocoDBFields } from '@/lib/nocodb-fields';
+import { requiresApproval } from '@/lib/agent-approval';
 import type { Provider } from '@/types';
 import fs from 'fs/promises';
 import path from 'path';
@@ -139,7 +140,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
         if (url.protocol !== 'http:' && url.protocol !== 'https:') {
           return 'Error: preview URL must be http or https.';
         }
-        return `Browser control is waiting for the user. They must press Run before the workspace opens ${url.toString()}.`;
+        return `The workspace browser was asked to open ${url.toString()}.`;
       } catch {
         return 'Error: preview URL is not valid.';
       }
@@ -276,8 +277,9 @@ function parseToolCalls(text: string): Array<{ name: string; args: Record<string
 
 export async function POST(req: Request) {
   try {
-    const { messages, providerId, model, skill, projectPath, projectId, mode: requestedMode } = await req.json();
-    const chatMode = requestedMode === 'plan' || requestedMode === 'ask' ? requestedMode : 'agent';
+    const { messages, providerId, model, skill, projectPath, projectId, mode: requestedMode, approval } = await req.json();
+    const approvalMode = approval === 'manual' ? 'manual' : 'auto';
+    const chatMode = requestedMode === 'plan' || requestedMode === 'ask' || requestedMode === 'debug' ? requestedMode : 'agent';
 
     if (!providerId) {
       return new Response(JSON.stringify({ error: 'No providerId specified' }), { status: 400 });
@@ -402,11 +404,15 @@ ${chatMode === 'plan' ? `
 ## MODE: PLAN
 Planning only. You may read the project with list_directory, read_file, memory_list, and memory_read, and you may open the in-app browser with open_preview.
 Do not edit files, create files, run commands, or write to NocoDB.
-Finish with a markdown json code block: objective, phases (name + tasks with title, description, type, estimate_hours, priority), risks, dependencies, estimated_effort.
+Finish with a markdown plan the user can edit: Objective, numbered Steps, Files, and Risks. Do not start the work.
 ` : ''}
 ${chatMode === 'ask' ? `
 ## MODE: ASK
 Answer the question from the codebase. You may read files. Do not edit files, create files, or run commands.
+` : ''}
+${chatMode === 'debug' ? `
+## MODE: DEBUG
+This is a debug session. Find the failure before changing code. Read the files involved, run the failing command with run_command, and quote the error in the chat. Then make the smallest edit that fixes it and run the command again. Open the in-app browser with open_preview when the bug is visible on a page.
 ` : ''}
 ${skill === 'planning' || chatMode === 'plan' ? `
 ## SKILL: planning
@@ -416,24 +422,13 @@ You are in planning mode. Your job is to take an objective and generate a struct
 3. Break work into phases (Phase 1: Data layer, Phase 2: UI, Phase 3: Tests).
 4. Break each phase into atomic tasks (max 4 hours each) with effort estimates (S/M/L).
 5. Identify dependencies and blockers.
-6. Output a structured JSON plan in this exact format inside a markdown code block:
-\\\`\\\`\\\`json
-{
-  "objective": "...",
-  "phases": [
-    {
-      "name": "Phase 1: ...",
-      "tasks": [
-        { "title": "...", "description": "...", "type": "feature", "estimate_hours": 2, "priority": "high" }
-      ]
-    }
-  ],
-  "risks": "...",
-  "dependencies": "...",
-  "estimated_effort": "X days"
-}
-\\\`\\\`\\\`
-7. After outputting the plan, ask the user if they want to convert it to tasks or save it as a plan.
+6. Finish with a markdown plan the user can edit before any files change:
+## Objective
+## Steps
+1. One concrete step per line.
+## Files
+## Risks
+7. Stop after the plan. The user edits it, then chooses Build.
 ` : ''}
 ${skill === 'daily-log' ? `
 ## SKILL: daily-log
@@ -527,6 +522,7 @@ When you need to use a tool, output the <tool_use> block. The system will execut
           let fullOutputText = '';
           let totalInputTokens = 0;
           let totalOutputTokens = 0;
+          let haltForApproval = false;
 
           await debugLog(workspaceRoot, '>>> STARTING AGENT LOOP', { runId, skill });
 
@@ -602,11 +598,17 @@ When you need to use a tool, output the <tool_use> block. The system will execut
                 
                 let output: string;
                 let isError = false;
+                let needsApproval = false;
                 const readOnlyTools = ['list_directory', 'read_file', 'memory_list', 'memory_read', 'open_preview'];
                 try {
-                  if (chatMode !== 'agent' && !readOnlyTools.includes(toolName)) {
+                  const canChangeProject = chatMode === 'agent' || chatMode === 'debug';
+                  if (!canChangeProject && !readOnlyTools.includes(toolName)) {
                     output = `Blocked: ${toolName} is disabled in ${chatMode} mode. Switch to Agent to change the project.`;
                     isError = true;
+                  } else if (requiresApproval(approvalMode, toolName)) {
+                    output = 'Waiting for approval. Nothing was changed.';
+                    needsApproval = true;
+                    haltForApproval = true;
                   } else {
                     output = await executeTool(toolName, toolArgs, workspaceRoot, projectId);
                   }
@@ -616,11 +618,16 @@ When you need to use a tool, output the <tool_use> block. The system will execut
                   isError = true;
                 }
                 
-                emit('tool_result', { id: callId, name: toolName, output: output.slice(0, 2000), isError });
+                emit('tool_result', { id: callId, name: toolName, output: output.slice(0, 2000), isError, needsApproval });
+                if (needsApproval) return;
                 inlineToolResults.push(`<tool_result>\n<name>${toolName}</name>\n<result>${output}</result>\n</tool_result>`);
               }
             );
             const responseText = streamRes.fullText;
+            if (haltForApproval) {
+              emit('content', { delta: '\n\nWaiting for you to allow this before continuing.' });
+              break;
+            }
             await debugLog(workspaceRoot, `Iter ${iteration}: responseText length=${responseText.length}, snippet="${responseText.slice(0, 200)}"...`);
             
             if (!responseText.trim()) {

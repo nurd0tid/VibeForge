@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useWorkspaceStore } from '@/stores/workspace.store';
+import { useUiStore } from '@/stores/ui.store';
 import type { AgentStep } from '@/stores/workspace.store';
 import {
   Cpu,
@@ -12,7 +13,6 @@ import {
   ChevronRight,
   Pencil,
   FilePlus,
-  RotateCcw,
   XCircle,
   CheckCircle2,
   FileCode,
@@ -21,64 +21,6 @@ import {
   Terminal,
   Brain,
 } from 'lucide-react';
-
-// Animate Monaco DiffEditor helper function used by ToolCallStep
-function startLiveDiffAnimation(
-  path: string,
-  toolName: string,
-  args: Record<string, unknown>,
-  cancelRef: React.MutableRefObject<(() => void) | null>
-) {
-  if (cancelRef.current) { cancelRef.current(); cancelRef.current = null; }
-  const store = useWorkspaceStore.getState();
-  let cancelled = false;
-
-  if (toolName === 'edit_file') {
-    const oldStr = String(args.old_string || '');
-    const newStr = String(args.new_string || '');
-    const currentContent = store.openFiles.find(f => f.path === path)?.content || '';
-    if (!currentContent.includes(oldStr)) return;
-    const insertPos = currentContent.indexOf(oldStr);
-    const prefix = currentContent.substring(0, insertPos);
-    const suffix = currentContent.substring(insertPos + oldStr.length);
-    const finalModified = prefix + newStr + suffix;
-    const lines = newStr.split('\n');
-    let lineIdx = 0;
-    store.setPendingDiff(path, currentContent, prefix + suffix);
-    const tick = () => {
-      if (cancelled) return;
-      lineIdx = Math.min(lineIdx + 1, lines.length);
-      const partial = lines.slice(0, lineIdx).join('\n');
-      store.setPendingDiff(path, currentContent, prefix + partial + suffix);
-      if (lineIdx < lines.length) {
-        setTimeout(tick, Math.max(20, Math.min(80, 800 / lines.length)));
-      } else {
-        store.setPendingDiff(path, currentContent, finalModified);
-        cancelRef.current = null;
-      }
-    };
-    setTimeout(tick, 50);
-    cancelRef.current = () => { cancelled = true; store.setPendingDiff(path, currentContent, finalModified); };
-  } else if (toolName === 'write_file') {
-    const content = String(args.content || '');
-    const lines = content.split('\n');
-    let lineIdx = 0;
-    store.setPendingDiff(path, '', '');
-    const tick = () => {
-      if (cancelled) return;
-      lineIdx = Math.min(lineIdx + 1, lines.length);
-      const partial = lines.slice(0, lineIdx).join('\n');
-      store.setPendingDiff(path, '', partial);
-      if (lineIdx < lines.length) {
-        setTimeout(tick, Math.max(15, Math.min(60, 600 / lines.length)));
-      } else {
-        cancelRef.current = null;
-      }
-    };
-    setTimeout(tick, 50);
-    cancelRef.current = () => { cancelled = true; store.setPendingDiff(path, '', content); };
-  }
-}
 
 export function InlineDiffViewer({ oldStr, newStr }: { oldStr: string; newStr: string }) {
   const oldLines = (oldStr || '').split('\n');
@@ -109,6 +51,23 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
   const isEditFile = step.toolName === 'edit_file';
   const isWriteFile = step.toolName === 'write_file';
   const { approvalMode, clearPendingDiff } = useWorkspaceStore();
+  const projectPath = useUiStore((state) => state.openedFolder?.path) || '';
+  const waiting = !!step.needsApproval && !editStatus;
+
+  const allowChange = async () => {
+    const res = await fetch('/api/workspace/apply-tool', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: step.toolName, projectPath, args: step.toolArgs || {} }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error || 'Could not apply that change.');
+      return;
+    }
+    setEditStatus('applied');
+    toast.success(step.toolName === 'run_command' ? 'Command finished' : 'Change applied');
+  };
 
   useEffect(() => {
     if (isFinished && (isEditFile || isWriteFile) && !step.isError && approvalMode === 'auto') {
@@ -194,7 +153,13 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
         )}
         {filePath && expanded && <div className="truncate px-3 py-1 font-mono text-[11px] text-[#6a6a6a]">{filePath}</div>}
 
-        {isFinished && !step.isError && !editStatus && approvalMode !== 'auto' && (
+        {waiting && (
+          <div className="flex items-center gap-2 px-3 py-2">
+            <button type="button" onClick={() => void allowChange()} className="rounded-md bg-white px-2 py-1 text-[12px] font-medium text-black">Allow</button>
+            <button type="button" onClick={() => setEditStatus('rejected')} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Skip</button>
+          </div>
+        )}
+        {isFinished && !step.isError && !editStatus && !step.needsApproval && approvalMode !== 'auto' && (
           <div className="flex items-center gap-2 ml-5 mt-1">
             <button onClick={handleAccept} className="text-[9px] px-2 py-0.5 rounded bg-[#4ec9b0]/15 text-[#4ec9b0] hover:bg-[#4ec9b0]/25 border border-[#4ec9b0]/30 flex items-center gap-1 transition-colors">
               <CheckCircle2 className="size-2.5" />Approve
@@ -286,6 +251,12 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
             </div>
           )}
         </div>
+        )}
+        {waiting && (
+          <div className="mt-1 flex items-center gap-2 px-1">
+            <button type="button" onClick={() => void allowChange()} className="rounded-md bg-white px-2 py-1 text-[12px] font-medium text-black">Allow</button>
+            <button type="button" onClick={() => setEditStatus('rejected')} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Skip</button>
+          </div>
         )}
       </div>
     );

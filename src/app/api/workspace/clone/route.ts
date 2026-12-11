@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import fs from 'fs/promises';
 import path from 'path';
+import { readGithubToken } from '@/lib/github-token';
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
@@ -36,8 +37,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `${repoName} already exists in that folder.` }, { status: 409 });
   }
 
+  const token = url.startsWith('https://github.com/') ? await readGithubToken() : '';
   const result = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
-    const child = spawn('git', ['clone', '--depth', '1', url, destination], { cwd: parent });
+    const args = token
+      ? ['-c', `http.extraheader=AUTHORIZATION: bearer ${token}`, 'clone', '--depth', '1', url, destination]
+      : ['clone', '--depth', '1', url, destination];
+    const child = spawn('git', args, { cwd: parent });
     let errorText = '';
     child.stderr.on('data', (chunk) => { errorText += String(chunk); });
     const timer = setTimeout(() => {
@@ -47,7 +52,7 @@ export async function POST(request: NextRequest) {
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code === 0) resolve({ ok: true });
-      else resolve({ ok: false, error: errorText.trim().slice(-400) || 'git clone failed.' });
+      else resolve({ ok: false, error: (token ? errorText.replaceAll(token, '') : errorText).trim().slice(-400) || 'git clone failed.' });
     });
     child.on('error', () => {
       clearTimeout(timer);

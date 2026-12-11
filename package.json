@@ -9,8 +9,10 @@
     "start": "next start -p 3456",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/lib/git-parse.test.ts",
     "desktop": "electron .",
-    "desktop:build": "pnpm build && node desktop/stage-server.cjs && electron-builder --mac dir"
+    "desktop:build": "pnpm build && node desktop/stage-server.cjs && electron-builder --mac dir",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

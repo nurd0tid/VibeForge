@@ -36,6 +36,11 @@ export function ProjectHome({
   const [cloneUrl, setCloneUrl] = useState('');
   const [cloneError, setCloneError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [githubLogin, setGithubLogin] = useState('');
+  const [githubToken, setGithubToken] = useState('');
+  const [githubError, setGithubError] = useState('');
+  const [repoQuery, setRepoQuery] = useState('');
+  const [repos, setRepos] = useState<{ name: string; fullName: string; private: boolean; cloneUrl: string }[]>([]);
 
   async function loadBrowse(nextPath?: string) {
     setBrowseError('');
@@ -49,10 +54,24 @@ export function ProjectHome({
     setBrowse(data);
   }
 
+  async function loadGithub() {
+    const status = await fetch('/api/github').then((res) => res.json());
+    if (!status.connected) {
+      setGithubLogin('');
+      setRepos([]);
+      return;
+    }
+    setGithubLogin(status.login || '');
+    const repoRes = await fetch('/api/github/repos');
+    const repoData = await repoRes.json();
+    setRepos(repoData.repos || []);
+  }
+
   useEffect(() => {
     if (mode === 'browse' || mode === 'clone') {
       void loadBrowse(browse?.currentPath);
     }
+    if (mode === 'clone') void loadGithub();
     // Load once when the step opens. Further navigation calls loadBrowse directly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
@@ -195,6 +214,78 @@ export function ProjectHome({
 
             {mode === 'clone' && (
               <div className="mt-3 space-y-2">
+                {githubLogin ? (
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-[12px] text-[#8d8d8d]">
+                      <span>GitHub · {githubLogin}</span>
+                      <button
+                        type="button"
+                        className="hover:text-white"
+                        onClick={() => {
+                          void fetch('/api/github', { method: 'DELETE' }).then(() => {
+                            setGithubLogin('');
+                            setRepos([]);
+                          });
+                        }}
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                    <input
+                      value={repoQuery}
+                      onChange={(event) => setRepoQuery(event.target.value)}
+                      placeholder="Search your repositories"
+                      className="mb-1 w-full rounded-lg border border-white/10 bg-[#141414] px-3 py-2 text-[13px] outline-none placeholder:text-[#6a6a6a]"
+                    />
+                    <div className="max-h-36 overflow-y-auto rounded-lg border border-white/10">
+                      {repos.filter((repo) => repo.fullName.toLowerCase().includes(repoQuery.trim().toLowerCase())).map((repo) => (
+                        <button
+                          key={repo.fullName}
+                          type="button"
+                          onClick={() => setCloneUrl(repo.cloneUrl)}
+                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] hover:bg-white/[0.06]"
+                        >
+                          <span className="truncate">{repo.fullName}</span>
+                          <span className="shrink-0 text-[11px] text-[#8a8a8a]">{repo.private ? 'Private' : 'Public'}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-[12px] leading-5 text-[#8d8d8d]">Connect GitHub to list your repositories, including private ones. Create a token with repository access, then paste it here. It stays on this computer.</p>
+                    <input
+                      type="password"
+                      value={githubToken}
+                      onChange={(event) => setGithubToken(event.target.value)}
+                      placeholder="GitHub token"
+                      className="w-full rounded-lg border border-white/10 bg-[#141414] px-3 py-2 text-[13px] outline-none placeholder:text-[#6a6a6a]"
+                    />
+                    {githubError && <p className="text-[13px] text-[#f0a0a0]">{githubError}</p>}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGithubError('');
+                        void fetch('/api/github', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ token: githubToken }),
+                        }).then(async (res) => {
+                          const data = await res.json();
+                          if (!res.ok) {
+                            setGithubError(data.error || 'Could not connect GitHub.');
+                            return;
+                          }
+                          setGithubToken('');
+                          await loadGithub();
+                        });
+                      }}
+                      className="w-full rounded-lg border border-white/15 py-2 text-[13px] hover:bg-white/[0.06]"
+                    >
+                      Connect GitHub
+                    </button>
+                  </div>
+                )}
                 <input
                   value={cloneUrl}
                   onChange={(event) => setCloneUrl(event.target.value)}

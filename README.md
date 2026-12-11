@@ -26,7 +26,7 @@ You can open the app before any of that is configured. Connect a model when you 
 
 ![Workspace](./docs/readme/workspace.png)
 
-The workspace opens on a new agent. Connect a model from the composer, then ask it to plan or edit the selected folder.
+The first screen asks which project to open. Pick a folder on this computer, or clone a repository. Connect GitHub on that screen to see your own repos, including private ones.
 
 ![Projects](./docs/readme/projects.png)
 
@@ -113,9 +113,17 @@ VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **No
 - macOS: `VibeForge.dmg`
 - Windows: `VibeForge Setup.exe`
 
-The downloaded app contains the workspace. It does not need this repository or a separate `pnpm dev`. On each launch it checks GitHub for a newer version. When one exists, VibeForge asks to download it and restarts into that version. **VibeForge → Check for Updates** runs the same check.
+The downloaded app contains the workspace. It does not need this repository or a separate `pnpm dev`. On each launch it checks GitHub for a newer version. When one exists, the app shows **Restart to update** and **Later**. **VibeForge → Check for Updates** runs the same check.
 
-A release is published by pushing a version tag, for example `v0.1.0`. GitHub Actions builds the macOS and Windows installers and attaches them to that release.
+### Publishing an update
+
+Installed apps only notice an update after a GitHub Release exists, with a version higher than the one they have, and with a `.dmg` or `.exe` attached.
+
+1. Set the same higher version in `package.json` and `desktop/package.json`, for example `0.1.1`.
+2. Commit that change and push `main`.
+3. Run `pnpm release`. That command runs typecheck, lint, tests, and the production build. It creates the tag only if those pass.
+
+That creates and pushes the tag `v0.1.1`. GitHub Actions builds the Mac and Windows installers. When the release is finished, the next time someone opens the installed app they get the update card. A normal `git push` without `pnpm release` does not notify anyone. `pnpm dev` does not show the card either.
 
 ---
 

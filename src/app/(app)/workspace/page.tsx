@@ -18,111 +18,35 @@ import { WorkspaceTerminal } from './components/WorkspaceTerminal';
 import { GitDiffPanel } from './components/GitDiffPanel';
 import { FileTreeNode, FileTypeIcon } from './components/FileTreeNode';
 import type { FileNode } from './components/FileTreeNode';
-import { getLanguage, flattenTree, flattenTreePaths } from './components/FileTreeNode';
-import { AiMessageBubble } from './components/AiMessageBubble';
-import { ActiveTodoStrip } from './components/ActiveTodoStrip';
-import { InterruptedTaskBanner } from './components/InterruptedTaskBanner';
-import { ContextUsageBar } from './components/ContextUsageBar';
+import { getLanguage, flattenTree } from './components/FileTreeNode';
 import { WorkspaceTaskPanel } from './components/WorkspaceTaskPanel';
-import { ControlRequestCard } from './components/ControlRequestCard';
 import { ProjectHome } from './components/ProjectHome';
-
-// Animates the Monaco DiffEditor — streams content line-by-line into the diff view.
-function startLiveDiffAnimation(
-  path: string,
-  toolName: string,
-  args: Record<string, unknown>,
-  cancelRef: React.MutableRefObject<(() => void) | null>
-) {
-  if (cancelRef.current) { cancelRef.current(); cancelRef.current = null; }
-  const store = useWorkspaceStore.getState();
-  let cancelled = false;
-
-  if (toolName === 'edit_file') {
-    const oldStr = String(args.old_string || '');
-    const newStr = String(args.new_string || '');
-    const currentContent = store.openFiles.find(f => f.path === path)?.content || '';
-    if (!currentContent.includes(oldStr)) return;
-    const insertPos = currentContent.indexOf(oldStr);
-    const prefix = currentContent.substring(0, insertPos);
-    const suffix = currentContent.substring(insertPos + oldStr.length);
-    const finalModified = prefix + newStr + suffix;
-    const lines = newStr.split('\n');
-    let lineIdx = 0;
-    store.setPendingDiff(path, currentContent, prefix + suffix);
-    const tick = () => {
-      if (cancelled) return;
-      lineIdx = Math.min(lineIdx + 1, lines.length);
-      const partial = lines.slice(0, lineIdx).join('\n');
-      store.setPendingDiff(path, currentContent, prefix + partial + (lineIdx < lines.length ? '' : '') + suffix);
-      if (lineIdx < lines.length) {
-        setTimeout(tick, Math.max(20, Math.min(80, 800 / lines.length)));
-      } else {
-        store.setPendingDiff(path, currentContent, finalModified);
-        cancelRef.current = null;
-      }
-    };
-    setTimeout(tick, 50);
-    cancelRef.current = () => { cancelled = true; store.setPendingDiff(path, currentContent, finalModified); };
-  } else if (toolName === 'write_file') {
-    const content = String(args.content || '');
-    const lines = content.split('\n');
-    let lineIdx = 0;
-    store.setPendingDiff(path, '', '');
-    const tick = () => {
-      if (cancelled) return;
-      lineIdx = Math.min(lineIdx + 1, lines.length);
-      const partial = lines.slice(0, lineIdx).join('\n');
-      store.setPendingDiff(path, '', partial);
-      if (lineIdx < lines.length) {
-        setTimeout(tick, Math.max(15, Math.min(60, 600 / lines.length)));
-      } else {
-        cancelRef.current = null;
-      }
-    };
-    setTimeout(tick, 50);
-    cancelRef.current = () => { cancelled = true; store.setPendingDiff(path, '', content); };
-  }
-}
+import { startLiveDiffAnimation } from './agent/live-diff';
+import { WorkspaceComposer } from './components/WorkspaceComposer';
+import { WorkspaceChatPane } from './components/WorkspaceChatPane';
 import { toast } from 'sonner';
 import type { Provider, NocoDBListResponse } from '@/types';
 import type { AgentStep, ChatSession } from '@/stores/workspace.store';
 import { loadSessionsFromIDB } from '@/lib/session-storage';
 import Link from 'next/link';
 import {
-  Command,
-  CommandInput,
-  CommandList,
-  CommandEmpty,
-  CommandGroup,
-  CommandItem,
-} from '@/components/ui/command';
-import {
   Popover,
   PopoverTrigger,
   PopoverContent,
 } from '@/components/ui/popover';
-import { Switch } from '@/components/ui/switch';
 import {
   Files,
   Search,
   GitBranch,
   ListTodo,
   X,
-  ChevronDown,
   ChevronRight,
-  FileCode,
   Loader2,
   RefreshCw,
   Terminal,
-  CheckCircle2,
   ChevronsUpDown,
-  Settings,
   Menu,
-  PanelRight,
   Plus,
-  ArrowUp,
-  Square,
   Globe,
   RotateCw,
 } from 'lucide-react';
@@ -153,44 +77,6 @@ const BOTTOM_TABS = [
   { key: 'agent-logs' as const, label: 'Agent Logs' },
 ] as const;
 
-const AI_SKILLS = [
-  { id: 'planning', label: '@planning', description: 'Generate a task plan' },
-  { id: 'create-task', label: '@create-task', description: 'Create tasks in NocoDB from a file or plan' },
-  { id: 'schedule', label: '@schedule', description: 'Create schedule records in NocoDB from a file or plan' },
-  { id: 'review-code', label: '@review-code', description: 'Review code changes' },
-  { id: 'daily-log', label: '@daily-log', description: 'Append a session to the daily log' },
-  { id: 'audit', label: '@audit', description: 'Audit the project and list evidence' },
-  { id: 'security', label: '@security', description: 'Review auth, secrets, and input checks' },
-  { id: 'cicd', label: '@cicd', description: 'Check the build, test, and release path' },
-  { id: 'api', label: '@api', description: 'Write an API contract before the code' },
-  { id: 'next-action', label: '@next-action', description: 'Name the single next move' },
-  { id: 'update-context', label: '@update-context', description: 'Update project context' },
-  { id: 'context-engineering', label: '@context-engineering', description: 'Analyze and optimize project context' },
-  { id: 'frontend-ui-engineering', label: '@frontend-ui-engineering', description: 'Build UI components and pages' },
-  { id: 'structured-file-editing', label: '@structured-file-editing', description: 'Edit files with search & replace' },
-  { id: 'diff-viewer', label: '@diff-viewer', description: 'Review code diffs and changes' },
-  { id: 'task-play-workflow', label: '@task-play-workflow', description: 'Execute task play workflow' },
-  { id: 'nocodb-persistence', label: '@nocodb-persistence', description: 'Manage NocoDB data persistence' },
-  { id: 'update-memory-bank', label: '@update-memory-bank', description: 'Update project memory bank (UMB)' },
-  { id: 'mcp-tooling', label: '@mcp-tooling', description: 'Use MCP server tools' },
-  { id: 'debugging', label: '@debugging', description: 'Debug and fix errors' },
-  { id: 'regression-guard', label: '@regression-guard', description: 'Check for regressions before shipping' },
-  { id: 'documentation-update', label: '@documentation-update', description: 'Update project documentation' },
-  { id: 'definition-of-done', label: '@definition-of-done', description: 'Verify task meets done criteria' },
-];
-
-
-
-
-
-const COMMAND_ITEMS = [
-  { id: 'new', label: '/new', description: 'Start a new chat session' },
-  { id: 'sessions', label: '/sessions', description: 'Show saved sessions' },
-  { id: 'clear', label: '/clear', description: 'Clear current conversation' },
-  { id: 'compact', label: '/compact', description: 'Compress context to save tokens' },
-  { id: 'mcp-list', label: '/mcp-list', description: 'Show connected MCP servers' },
-  { id: 'init-memory', label: '/init-memory', description: 'Initialize memory bank for current project' },
-];
 
 export default function WorkspacePage() {
   const { activeProjectId, openedFolder, openFolder } = useUiStore();
@@ -231,7 +117,12 @@ export default function WorkspacePage() {
   const [aiInput, setAiInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
-  const [agentMode, setAgentMode] = useState<'agent' | 'plan' | 'ask'>('agent');
+  const [agentMode, setAgentMode] = useState<'agent' | 'plan' | 'ask' | 'debug'>('agent');
+  const [planDraft, setPlanDraft] = useState('');
+  const [activityFilesOpen, setActivityFilesOpen] = useState(false);
+  const [activityTermOpen, setActivityTermOpen] = useState(false);
+  const followUpRef = useRef('');
+  const sendFollowUpRef = useRef<(text: string) => void>(() => {});
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(true);
@@ -390,6 +281,22 @@ export default function WorkspacePage() {
     },
     enabled: !!projectPath,
   });
+
+  const { data: gitInfo } = useQuery<{ isRepo?: boolean; branch?: string; ahead?: number; behind?: number }>({
+    queryKey: ['git-status', projectPath],
+    queryFn: async () => {
+      const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`);
+      if (!res.ok) return { isRepo: false, branch: '' };
+      return res.json();
+    },
+    enabled: !!projectPath,
+    refetchInterval: 10000,
+  });
+  const gitBranch = !projectPath
+    ? ''
+    : gitInfo?.isRepo
+      ? [gitInfo.branch || 'git', gitInfo.ahead ? `↑${gitInfo.ahead}` : '', gitInfo.behind ? `↓${gitInfo.behind}` : ''].filter(Boolean).join(' ')
+      : 'no git';
 
   // Check for deleted files whenever the file tree refreshes
   useEffect(() => {
@@ -589,7 +496,7 @@ export default function WorkspacePage() {
     return () => window.removeEventListener('keydown', handler);
   }, [newChatSession]);
 
-  const runAiStream = async (messagesToRun: { role: string; content: string; model?: string; provider?: string; steps?: AgentStep[] }[], skill: string = '', mode: 'agent' | 'plan' | 'ask' = 'agent') => {
+  const runAiStream = async (messagesToRun: { role: string; content: string; model?: string; provider?: string; steps?: AgentStep[] }[], skill: string = '', mode: 'agent' | 'plan' | 'ask' | 'debug' = 'agent') => {
     setAgentRunning(true, 'Thinking...');
     globalAiAbortControllerRef.current = new AbortController();
     abortControllerRef.current = globalAiAbortControllerRef.current;
@@ -608,6 +515,7 @@ export default function WorkspacePage() {
           mode,
           projectPath,
           projectId: activeProjectId,
+          approval: useWorkspaceStore.getState().approvalMode,
         }),
         signal: globalAiAbortControllerRef.current.signal,
       });
@@ -662,14 +570,28 @@ export default function WorkspacePage() {
                       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') nextUrl = parsed.toString();
                     } catch { /* ask with the current address */ }
                   }
-                  setAgentStatusText('Waiting for browser control');
-                  setControlRequest({
-                    title: 'Unlocked browser',
-                    url: nextUrl,
-                    reason: nextUrl
-                      ? `The agent wants to open ${nextUrl} in the workspace browser. Run opens that preview. Skip leaves it closed. This stays inside VibeForge.`
-                      : 'The agent wants to open the workspace browser. Run opens the current address. Skip leaves it closed. This stays inside VibeForge.',
-                  });
+                  const autoOpen = useWorkspaceStore.getState().approvalMode === 'auto' && !!nextUrl;
+                  if (autoOpen) {
+                    setBrowserUrl(nextUrl);
+                    setBrowserDraft(nextUrl);
+                    setBrowserOpen(true);
+                    setWorkTab('browser');
+                    setEditorOpen(true);
+                    setAgentStatusText(`Opening ${nextUrl}`);
+                  } else {
+                    setAgentStatusText('Waiting for browser control');
+                    setControlRequest({
+                      title: 'Unlocked browser',
+                      url: nextUrl,
+                      reason: nextUrl
+                        ? `The agent wants to open ${nextUrl} in the workspace browser. Run opens that preview. Skip leaves it closed. This stays inside VibeForge.`
+                        : 'The agent wants to open the workspace browser. Run opens the current address. Skip leaves it closed. This stays inside VibeForge.',
+                    });
+                  }
+                }
+                if (data.name === 'run_command') {
+                  setTerminalOpen(true);
+                  setBottomTab('terminal');
                 }
                 if ((data.name === 'edit_file' || data.name === 'write_file') && data.args?.path) {
                   const rawFp = String(data.args.path);
@@ -693,7 +615,8 @@ export default function WorkspacePage() {
                 if (targetStep) {
                   targetStep.toolOutput = data.output;
                   targetStep.isError = data.isError;
-                  if (!data.isError && targetStep.toolArgs?.path) {
+                  targetStep.needsApproval = !!data.needsApproval;
+                  if (!data.isError && !data.needsApproval && targetStep.toolArgs?.path) {
                     const toolName = targetStep.toolName || '';
                     if (toolName === 'edit_file' || toolName === 'write_file') {
                       if (cancelDiffAnimationRef.current) { cancelDiffAnimationRef.current(); cancelDiffAnimationRef.current = null; }
@@ -756,9 +679,17 @@ export default function WorkspacePage() {
       if (estTokens > useWorkspaceStore.getState().contextUsedTokens) {
         setContextUsage(estTokens, contextLimit);
       }
+      if (mode === 'plan') {
+        const last = useWorkspaceStore.getState().aiMessages.filter((message) => message.role === 'assistant').pop();
+        const text = last?.content?.trim() || '';
+        if (text) setPlanDraft(text);
+      }
+      const followUp = followUpRef.current.trim();
+      followUpRef.current = '';
       setAgentRunning(false);
       globalAiAbortControllerRef.current = null;
       abortControllerRef.current = null;
+      if (followUp) sendFollowUpRef.current(followUp);
     }
   };
 
@@ -845,7 +776,7 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     clearTaskQueue();
   };
 
-  const handleSendAiMessage = async (override?: string, modeOverride?: 'agent' | 'plan' | 'ask') => {
+  const handleSendAiMessage = async (override?: string, modeOverride?: 'agent' | 'plan' | 'ask' | 'debug') => {
     const source = typeof override === 'string' ? override : aiInput;
     if (!source.trim()) return;
     const userMsg = source.trim();
@@ -1007,6 +938,7 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     }
     if (outboundMode === 'plan' && !skill) skill = 'planning';
     if (outboundMode === 'ask' && !skill) skill = 'ask';
+    if (outboundMode === 'debug' && !skill) skill = 'debugging';
 
     addAiMessage({ role: 'user', content: userMsg });
 
@@ -1017,6 +949,9 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     setShowInterruptedBanner(false);
     await runAiStream([...aiMessages, { role: 'user', content: userMsg }], skill, outboundMode);
   };
+  useEffect(() => {
+    sendFollowUpRef.current = (text) => { void handleSendAiMessage(text); };
+  }, [handleSendAiMessage]);
 
   const renderSidebarContent = () => {
     switch (activePanel) {
@@ -1174,308 +1109,98 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     }
   };
 
+  const activitySteps = [...visibleMessages].reverse().find((message) => message.role === 'assistant')?.steps || [];
+  const changedFiles = [...new Set(activitySteps.flatMap((step) => {
+    if (step.toolName !== 'edit_file' && step.toolName !== 'write_file') return [];
+    const raw = String(step.toolArgs?.path || '');
+    return raw ? [raw] : [];
+  }))];
+  const terminalSteps = activitySteps.filter((step) => step.toolName === 'run_command');
+  const showActivity = isAgentRunning || changedFiles.length > 0 || terminalSteps.length > 0;
+
+  const openReview = () => {
+    const raw = changedFiles[0];
+    if (!raw) return;
+    const absolute = /^[a-zA-Z]:[/\\]/.test(raw) || raw.startsWith('/');
+    const full = absolute ? raw : `${projectPath}/${raw}`.replace(/\\/g, '/');
+    const name = full.split(/[/\\]/).pop() || 'file';
+    setEditorOpen(true);
+    setWorkTab('code');
+    setIsSidebarOpen(true);
+    void handleFileClick(full, name);
+  };
+
+  const stopAgent = () => {
+    followUpRef.current = '';
+    globalAiAbortControllerRef.current?.abort();
+    globalAiAbortControllerRef.current = null;
+    abortControllerRef.current = null;
+    setAgentRunning(false);
+  };
+
   const startNewAgent = () => {
     newChatSession();
     setAiInput('');
     setTimeout(() => aiTextareaRef.current?.focus(), 30);
   };
 
-  const renderComposer = () => (
-    <div className="relative">
-      {commandMenuOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
-          {COMMAND_ITEMS.filter((c) =>
-            aiInput.match(/^\/([\w-]*)$/) ? c.id.startsWith(aiInput.match(/^\/([\w-]*)$/)![1]) : true
-          ).map((c) => (
-            <button
-              key={c.id}
-              className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-white/[0.06]"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                if (c.id === 'new') startNewAgent();
-                else if (c.id === 'sessions') setSessionsMenuOpen(true);
-                else if (c.id === 'clear') clearAiMessages();
-                if (c.id !== 'new') setAiInput('');
-                setCommandMenuOpen(false);
-                aiTextareaRef.current?.focus();
-              }}
-            >
-              <span className="font-mono text-[13px] text-[#e8e8e8]">{c.label}</span>
-              <span className="text-[12px] text-[#8a8a8a]">{c.description}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {sessionsMenuOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 flex max-h-60 flex-col overflow-hidden overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
-          <div className="sticky top-0 flex items-center justify-between border-b border-white/10 bg-[#1c1c1c] px-3 py-2">
-            <span className="text-[11px] uppercase tracking-wider text-[#8a8a8a]">Agents</span>
-            <button onClick={() => setSessionsMenuOpen(false)} className="text-[#8a8a8a] hover:text-white"><X className="size-3" /></button>
-          </div>
-          {chatSessions.length === 0 ? (
-            <div className="p-4 text-center text-[13px] text-[#8a8a8a]">No agents yet</div>
-          ) : chatSessions.map((session) => (
-            <button
-              key={session.id}
-              className="px-3 py-2 text-left hover:bg-white/[0.06]"
-              onClick={() => { loadChatSession(session.id); setSessionsMenuOpen(false); }}
-            >
-              <span className="block truncate text-[13px] text-[#e8e8e8]">{session.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {skillMenuOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 flex max-h-64 flex-col overflow-hidden overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
-          <div className="sticky top-0 bg-[#161616] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#8a8a8a]">Skills</div>
-          {AI_SKILLS.filter((s) => skillQuery ? s.id.toLowerCase().includes(skillQuery.toLowerCase()) : true).map((s) => (
-            <button
-              key={s.id}
-              className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-white/[0.06]"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setAiInput(aiInput.replace(/@[\w./\\-]*$/, `@${s.id} `));
-                setSkillMenuOpen(false);
-                aiTextareaRef.current?.focus();
-              }}
-            >
-              <span className="font-mono text-[13px] text-[#e8e8e8]">{s.label}</span>
-              <span className="text-[12px] text-[#8a8a8a]">{s.description}</span>
-            </button>
-          ))}
-          <div className="sticky top-0 border-t border-white/10 bg-[#161616] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#8a8a8a]">Files</div>
-          {flattenTreePaths(fileTree).filter((f) => skillQuery ? f.toLowerCase().includes(skillQuery.toLowerCase()) : true).slice(0, 20).map((f) => (
-            <button
-              key={f}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-white/[0.06]"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setAiInput(aiInput.replace(/@[\w./\\-]*$/, `@${f} `));
-                setSkillMenuOpen(false);
-                aiTextareaRef.current?.focus();
-              }}
-            >
-              <FileCode className="size-3.5 shrink-0 text-[#8a8a8a]" />
-              <span className="truncate font-mono text-[12px] text-[#d0d0d0]">{f}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {fileSearchOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-48 overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
-          {flattenTree(fileTree).filter((f) => fileSearchQuery ? f.name.toLowerCase().includes(fileSearchQuery.toLowerCase()) : true).slice(0, 10).map((f) => (
-            <button
-              key={f.path}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.06]"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setAiInput(aiInput.replace(/#[\w./\\-]*$/, `#${f.path} `));
-                setFileSearchOpen(false);
-                aiTextareaRef.current?.focus();
-              }}
-            >
-              <FileCode className="size-3.5 shrink-0 text-[#8a8a8a]" />
-              <span className="truncate text-[13px]">{f.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="rounded-2xl border border-white/10 bg-[#2a2a2a] shadow-[0_8px_30px_rgba(0,0,0,0.28)] focus-within:border-white/20">
-        <textarea
-          ref={aiTextareaRef}
-          value={aiInput}
-          onChange={(e) => {
-            const value = e.target.value;
-            setAiInput(value);
-            const beforeCursor = value.slice(0, e.target.selectionStart);
-            const slashMatch = value.match(/^\/([\w-]*)$/);
-            const lastAtMatch = beforeCursor.match(/@([\w./\\-]*)$/);
-            const lastHashMatch = beforeCursor.match(/#([\w./\\-]*)$/);
-            if (slashMatch) {
-              setCommandMenuOpen(true);
-              setSkillMenuOpen(false);
-              setFileSearchOpen(false);
-              setSessionsMenuOpen(false);
-            } else if (lastAtMatch) {
-              setSkillMenuOpen(true);
-              setSkillQuery(lastAtMatch[1]);
-              setFileSearchOpen(false);
-              setCommandMenuOpen(false);
-              setSessionsMenuOpen(false);
-            } else if (lastHashMatch) {
-              setFileSearchOpen(true);
-              setFileSearchQuery(lastHashMatch[1]);
-              setSkillMenuOpen(false);
-              setCommandMenuOpen(false);
-              setSessionsMenuOpen(false);
-            } else {
-              setSkillMenuOpen(false);
-              setFileSearchOpen(false);
-              setCommandMenuOpen(false);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setSkillMenuOpen(false);
-              setFileSearchOpen(false);
-              setCommandMenuOpen(false);
-              setSessionsMenuOpen(false);
-              return;
-            }
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              if (!isAgentRunning) handleSendAiMessage();
-            }
-          }}
-          placeholder={isAgentRunning ? 'Agent is working…' : agentMode === 'plan' ? 'Describe what to plan' : agentMode === 'ask' ? 'Ask about this project' : 'Plan, search, build anything'}
-          rows={1}
-          className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[14px] leading-relaxed text-[#f2f2f2] outline-none placeholder:text-[#7a7a7a]"
-          style={{ height: `${Math.min(180, Math.max(isEmptyChat ? 84 : 58, aiInput.split('\n').length * 22 + 36))}px` }}
-          disabled={isAgentRunning}
-        />
-        <div className="flex items-center gap-1 px-2 pb-2">
-          <Popover open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
-            <PopoverTrigger
-              render={
-                <button type="button" className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[12px] text-[#e8e8e8] hover:bg-white/[0.06]">
-                  <span className="text-[14px] leading-none">{agentMode === 'agent' ? '∞' : agentMode === 'plan' ? '≡' : '?'}</span>
-                  {agentMode === 'agent' ? 'Agent' : agentMode === 'plan' ? 'Plan' : 'Ask'}
-                  <ChevronDown className="size-3 text-[#777]" />
-                </button>
-              }
-            />
-            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-72 border border-white/10 bg-[#1f1f1f] p-1 text-[#e8e8e8] shadow-2xl">
-              {([
-                { id: 'agent' as const, label: 'Agent', glyph: '∞', hint: 'Edits files, runs commands, and ships the change.' },
-                { id: 'plan' as const, label: 'Plan', glyph: '≡', hint: 'Reads the project and writes a plan. Does not edit.' },
-                { id: 'ask' as const, label: 'Ask', glyph: '?', hint: 'Answers questions about the code. Does not edit.' },
-              ]).map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => { setAgentMode(mode.id); setModeMenuOpen(false); }}
-                  className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-white/[0.06] ${agentMode === mode.id ? 'bg-white/[0.05]' : ''}`}
-                >
-                  <span className="mt-0.5 w-4 text-[14px]">{mode.glyph}</span>
-                  <span>
-                    <span className="block text-[13px] text-[#f2f2f2]">{mode.label}</span>
-                    <span className="block text-[12px] text-[#8a8a8a]">{mode.hint}</span>
-                  </span>
-                  {agentMode === mode.id && <CheckCircle2 className="ml-auto mt-0.5 size-3.5 shrink-0 text-[#d0d0d0]" />}
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
-          <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
-            <PopoverTrigger
-              render={
-                <button className="inline-flex max-w-[200px] items-center gap-1 rounded-full px-2 py-1 text-[12px] text-[#bdbdbd] hover:bg-white/[0.06]">
-                  <span className="truncate">{modelLabel}</span>
-                  <ChevronDown className="size-3 shrink-0 text-[#777]" />
-                </button>
-              }
-            />
-            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-[320px] border border-white/10 bg-[#1f1f1f] p-0 text-[#e8e8e8] shadow-2xl">
-              {providers.length === 0 ? (
-                <div className="p-3">
-                  <p className="text-[13px] font-medium text-[#f2f2f2]">Connect a model</p>
-                  <p className="mt-1 text-[12px] leading-relaxed text-[#8a8a8a]">Add OpenAI, Anthropic, Gemini, OpenRouter, or a custom endpoint. The agent uses whichever model you pick here.</p>
-                  <Link href="/providers" className="mt-3 inline-flex rounded-full bg-white px-3 py-1 text-[12px] font-medium text-black">Connect model</Link>
-                </div>
-              ) : (
-              <Command className="bg-[#1c1c1c] text-[#e8e8e8]">
-                <CommandInput placeholder="Search models" className="text-[13px]" />
-                <CommandList className="max-h-64">
-                  <CommandEmpty className="py-4 text-center text-[12px] text-[#8a8a8a]">No models found.</CommandEmpty>
-                  {(activeProviders.length > 0 ? activeProviders : providers).map((p) => {
-                    const pName = getField(p as unknown as Record<string, unknown>, 'name', 'Name') || 'Provider';
-                    const pDefaultModel = getField(p as unknown as Record<string, unknown>, 'default_model', 'Default Model');
-                    const pModels: { id: string; name?: string }[] =
-                      p.Id?.toString() === effectiveProviderId && activeModels.length > 0
-                        ? activeModels
-                        : pDefaultModel
-                        ? [{ id: pDefaultModel, name: pDefaultModel }]
-                        : [{ id: '', name: 'Set a default model' }];
-                    return (
-                      <CommandGroup key={p.Id} heading={<span className="text-[11px] text-[#8a8a8a]">{pName}</span>}>
-                        {pModels.map((m) => {
-                          const isSelected = effectiveProviderId === p.Id?.toString() && effectiveModelId === m.id;
-                          return (
-                            <CommandItem
-                              key={`${p.Id}-${m.id || 'default'}`}
-                              value={`${pName} ${m.name || m.id}`}
-                              onSelect={() => {
-                                setSelectedProviderId(p.Id?.toString() || '');
-                                if (m.id) setSelectedModelId(m.id);
-                                setModelPopoverOpen(false);
-                              }}
-                              className="text-[13px]"
-                            >
-                              <span className="flex-1 truncate">{m.name || m.id}</span>
-                              {isSelected && <CheckCircle2 className="size-3.5 text-[#d0d0d0]" />}
-                            </CommandItem>
-                          );
-                        })}
-                      </CommandGroup>
-                    );
-                  })}
-                </CommandList>
-              </Command>
-              )}
-            </PopoverContent>
-          </Popover>
-          <button
-            type="button"
-            title="Add context"
-            className="rounded-full px-2 py-1 text-[13px] text-[#bdbdbd] hover:bg-white/[0.06]"
-            onClick={() => {
-              setAiInput((v) => `${v}${v.length && !v.endsWith(' ') ? ' ' : ''}@`);
-              setSkillMenuOpen(true);
-              setSkillQuery('');
-              aiTextareaRef.current?.focus();
-            }}
-          >
-            @
-          </button>
-          <div className="ml-auto">
-            {isAgentRunning ? (
-              <button
-                type="button"
-                onClick={() => {
-                  globalAiAbortControllerRef.current?.abort();
-                  globalAiAbortControllerRef.current = null;
-                  abortControllerRef.current = null;
-                  setAgentRunning(false);
-                }}
-                className="flex size-8 items-center justify-center rounded-full bg-white text-black"
-                title="Stop"
-              >
-                <Square className="size-3 fill-current" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleSendAiMessage()}
-                disabled={!aiInput.trim()}
-                className="flex size-8 items-center justify-center rounded-full bg-white text-black transition-opacity disabled:bg-white/15 disabled:text-white/40"
-                title="Send"
-              >
-                <ArrowUp className="size-4" />
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-      {!isEmptyChat && (
-        <ContextUsageBar usedTokens={contextUsedTokens} contextLimit={contextLimit} />
-      )}
-    </div>
+const composer = (
+    <WorkspaceComposer
+      commandMenuOpen={commandMenuOpen}
+      setCommandMenuOpen={setCommandMenuOpen}
+      aiInput={aiInput}
+      setAiInput={setAiInput}
+      startNewAgent={startNewAgent}
+      setSessionsMenuOpen={setSessionsMenuOpen}
+      clearAiMessages={clearAiMessages}
+      aiTextareaRef={aiTextareaRef}
+      sessionsMenuOpen={sessionsMenuOpen}
+      chatSessions={chatSessions}
+      loadChatSession={loadChatSession}
+      skillMenuOpen={skillMenuOpen}
+      setSkillMenuOpen={setSkillMenuOpen}
+      skillQuery={skillQuery}
+      setSkillQuery={setSkillQuery}
+      fileTree={fileTree}
+      fileSearchOpen={fileSearchOpen}
+      setFileSearchOpen={setFileSearchOpen}
+      fileSearchQuery={fileSearchQuery}
+      setFileSearchQuery={setFileSearchQuery}
+      isAgentRunning={isAgentRunning}
+      agentStatusText={agentStatusText}
+      planDraft={planDraft}
+      setPlanDraft={setPlanDraft}
+      setAgentMode={setAgentMode}
+      handleSendAiMessage={handleSendAiMessage}
+      showActivity={showActivity}
+      terminalSteps={terminalSteps}
+      setActivityTermOpen={setActivityTermOpen}
+      activityTermOpen={activityTermOpen}
+      changedFiles={changedFiles}
+      setActivityFilesOpen={setActivityFilesOpen}
+      activityFilesOpen={activityFilesOpen}
+      stopAgent={stopAgent}
+      openReview={openReview}
+      followUpRef={followUpRef}
+      globalAiAbortControllerRef={globalAiAbortControllerRef}
+      agentMode={agentMode}
+      isEmptyChat={isEmptyChat}
+      modeMenuOpen={modeMenuOpen}
+      setModeMenuOpen={setModeMenuOpen}
+      modelPopoverOpen={modelPopoverOpen}
+      setModelPopoverOpen={setModelPopoverOpen}
+      modelLabel={modelLabel}
+      providers={providers}
+      activeProviders={activeProviders}
+      effectiveProviderId={effectiveProviderId}
+      activeModels={activeModels}
+      effectiveModelId={effectiveModelId}
+      setSelectedProviderId={setSelectedProviderId}
+      setSelectedModelId={setSelectedModelId}
+      contextUsedTokens={contextUsedTokens}
+      contextLimit={contextLimit}
+    />
   );
-
   if (!projectPath || pickerOpen) {
     return (
       <ProjectHome
@@ -1730,147 +1455,44 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
                         <ResizableHandle className="w-px bg-white/10 transition-colors hover:bg-white/40" />
                       </>
                     )}
-                    <ResizablePanel id="agent-chat-pane-v2" defaultSize={showWorkSurface ? "38%" : "100%"} minSize="28%">
-                      <div className="relative h-full min-w-0 w-full overflow-hidden bg-[#1c1c1c]">
-                        <div className="absolute inset-0 flex flex-col">
-                          <div className="flex h-9 shrink-0 items-center gap-2 px-3">
-                            <span className="truncate text-[13px] text-[#ededed]">{isEmptyChat ? 'New Agent' : chatTitle}</span>
-                            {isAgentRunning && <Loader2 className="size-3.5 shrink-0 animate-spin text-[#9a9a9a]" />}
-                            <div className="ml-auto flex items-center">
-                              <button
-                                title="Files"
-                                onClick={() => toggleTool('explorer')}
-                                className="flex size-8 items-center justify-center rounded-md text-[#9a9a9a] hover:bg-white/[0.06] hover:text-white"
-                              >
-                                <Files className="size-4" />
-                              </button>
-                              <button
-                                title={showEditor ? 'Hide editor' : 'Show editor'}
-                                onClick={() => {
-                                  if (openFiles.length === 0) toggleTool('explorer');
-                                  else setEditorOpen((open) => !open);
-                                }}
-                                className={`flex size-8 items-center justify-center rounded-md hover:bg-white/[0.06] hover:text-white ${showEditor ? 'text-white' : 'text-[#9a9a9a]'}`}
-                              >
-                                <PanelRight className="size-4" />
-                              </button>
-                              <button
-                                title="Browser"
-                                onClick={() => { setBrowserOpen(true); setWorkTab('browser'); }}
-                                className={`flex size-8 items-center justify-center rounded-md hover:bg-white/[0.06] hover:text-white ${browserOpen && workTab === 'browser' ? 'text-white' : 'text-[#9a9a9a]'}`}
-                              >
-                                <Globe className="size-4" />
-                              </button>
-                              <button
-                                title="Terminal (⌘J)"
-                                onClick={() => setTerminalOpen((open) => !open)}
-                                className={`flex size-8 items-center justify-center rounded-md hover:bg-white/[0.06] hover:text-white ${terminalOpen ? 'text-white' : 'text-[#9a9a9a]'}`}
-                              >
-                                <Terminal className="size-4" />
-                              </button>
-                              <Popover>
-                                <PopoverTrigger
-                                  render={
-                                    <button title="Chat settings" className="flex size-8 items-center justify-center rounded-md text-[#9a9a9a] hover:bg-white/[0.06] hover:text-white">
-                                      <Settings className="size-4" />
-                                    </button>
-                                  }
-                                />
-                                <PopoverContent side="bottom" align="end" className="w-64 border border-white/10 bg-[#1c1c1c] p-3">
-                                  <div className="flex flex-col gap-3">
-                                    <div className="flex items-center justify-between gap-3">
-                                      <div>
-                                        <p className="text-[13px] text-[#f0f0f0]">Auto approve</p>
-                                        <p className="text-[11px] text-[#8a8a8a]">Apply edits without a prompt</p>
-                                      </div>
-                                      <Switch checked={approvalMode === 'auto'} onCheckedChange={(checked) => setApprovalMode(checked ? 'auto' : 'manual')} />
-                                    </div>
-                                    <div className="flex items-center justify-between gap-3">
-                                      <div>
-                                        <p className="text-[13px] text-[#f0f0f0]">Auto compact</p>
-                                        <p className="text-[11px] text-[#8a8a8a]">Compress context near the limit</p>
-                                      </div>
-                                      <Switch checked={isAutoCompactEnabled} onCheckedChange={setAutoCompactEnabled} />
-                                    </div>
-                                    <button onClick={clearAiMessages} className="text-left text-[12px] text-[#b0b0b0] hover:text-white">Clear conversation</button>
-                                    <Link href="/settings" className="text-left text-[12px] text-[#d0d0d0] hover:text-white">NocoDB, MCP, and app settings</Link>
-                                  </div>
-                                </PopoverContent>
-                              </Popover>
-                            </div>
-                          </div>
-
-                          {isEmptyChat ? (
-                            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-20">
-                              <p className="mb-1 text-[26px] font-medium tracking-tight text-[#f5f5f5]">{project?.name || 'VibeForge'}</p>
-                              <p className="mb-6 text-[14px] text-[#8d8d8d]">What should we work on?</p>
-                              <div className="w-full max-w-[680px]">{renderComposer()}</div>
-                            </div>
-                          ) : (
-                            <>
-                              <div ref={aiScrollContainerRef} className="min-h-0 flex-1 overflow-y-auto">
-                                <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-5 py-4">
-                                  {visibleMessages.map((msg, i) => (
-                                    <AiMessageBubble
-                                      key={i}
-                                      role={msg.role}
-                                      content={msg.content}
-                                      steps={msg.steps}
-                                      model={msg.model}
-                                      provider={msg.provider}
-                                      isLast={i === visibleMessages.length - 1 && isAgentRunning}
-                                      onBuildPlan={msg.role === 'assistant' && i === visibleMessages.length - 1 ? () => {
-                                        setAgentMode('agent');
-                                        void handleSendAiMessage('Implement the plan above. Edit the project files to match it, and leave correct code alone.', 'agent');
-                                      } : undefined}
-                                    />
-                                  ))}
-                                  <ActiveTodoStrip />
-                                  {isAgentRunning && (
-                                    <div className="flex items-center gap-2 text-[13px] text-[#9a9a9a]">
-                                      <Loader2 className="size-3.5 animate-spin" />
-                                      <span className="vibeforge-wave-text">{agentStatusText || 'Thinking…'}</span>
-                                    </div>
-                                  )}
-                                  <div ref={aiEndRef} />
-                                </div>
-                              </div>
-                              <div className="mx-auto w-full max-w-[760px] shrink-0 px-5 pb-4">
-                                {controlRequest && (
-                                  <ControlRequestCard
-                                    title={controlRequest.title}
-                                    reason={controlRequest.reason}
-                                    onSkip={() => setControlRequest(null)}
-                                    onRun={() => {
-                                      if (controlRequest.url) {
-                                        setBrowserUrl(controlRequest.url);
-                                        setBrowserDraft(controlRequest.url);
-                                      }
-                                      setBrowserOpen(true);
-                                      setWorkTab('browser');
-                                      setControlRequest(null);
-                                    }}
-                                  />
-                                )}
-                                {showInterruptedBanner && !isAgentRunning && (() => {
-                                  const userMsgs = aiMessages.filter((m) => m.role === 'user');
-                                  const lastUserMsg = userMsgs[userMsgs.length - 1]?.content || '';
-                                  if (!lastUserMsg) return null;
-                                  return (
-                                    <InterruptedTaskBanner
-                                      lastMessage={lastUserMsg}
-                                      onResume={handleResumeTask}
-                                      onDismiss={() => setShowInterruptedBanner(false)}
-                                    />
-                                  );
-                                })()}
-                                {renderComposer()}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </ResizablePanel>
+                    <WorkspaceChatPane
+                      showWorkSurface={showWorkSurface}
+                      isEmptyChat={isEmptyChat}
+                      chatTitle={chatTitle}
+                      isAgentRunning={isAgentRunning}
+                      toggleTool={toggleTool}
+                      showEditor={showEditor}
+                      openFiles={openFiles}
+                      setEditorOpen={setEditorOpen}
+                      browserOpen={browserOpen}
+                      setBrowserOpen={setBrowserOpen}
+                      setWorkTab={setWorkTab}
+                      workTab={workTab}
+                      terminalOpen={terminalOpen}
+                      setTerminalOpen={setTerminalOpen}
+                      approvalMode={approvalMode}
+                      setApprovalMode={setApprovalMode}
+                      isAutoCompactEnabled={isAutoCompactEnabled}
+                      setAutoCompactEnabled={setAutoCompactEnabled}
+                      clearAiMessages={clearAiMessages}
+                      projectName={project?.name || 'VibeForge'}
+                      composer={composer}
+                      aiScrollContainerRef={aiScrollContainerRef}
+                      visibleMessages={visibleMessages}
+                      setAgentMode={setAgentMode}
+                      planDraft={planDraft}
+                      handleSendAiMessage={handleSendAiMessage}
+                      agentStatusText={agentStatusText}
+                      aiEndRef={aiEndRef}
+                      controlRequest={controlRequest}
+                      setControlRequest={setControlRequest}
+                      setBrowserUrl={setBrowserUrl}
+                      setBrowserDraft={setBrowserDraft}
+                      aiMessages={aiMessages}
+                      showInterruptedBanner={showInterruptedBanner}
+                      handleResumeTask={handleResumeTask}
+                      setShowInterruptedBanner={setShowInterruptedBanner}
+                    />
 
                   </ResizablePanelGroup>
                 </div>
@@ -1978,8 +1600,8 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
       )}
 
       <div className="flex h-[22px] shrink-0 items-center bg-[#181818] px-1 text-[12px] text-[#858585]">
-        <span className="flex items-center gap-1 px-1.5 hover:bg-white/[0.06]"><GitBranch className="size-3" />{projectDefaultBranch}</span>
-        <span className="truncate px-1.5">{project?.name || 'No project'}</span>
+        <span className="truncate px-1.5">{gitBranch}</span>
+        <span className="truncate px-1.5">{openedFolder?.name || project?.name || 'No folder'}</span>
         {isAgentRunning && <span className="truncate px-1.5 text-[#cccccc]">{agentStatusText}</span>}
         <span className="ml-auto px-1.5">Spaces: 2</span>
         <span className="px-1.5">UTF-8</span>

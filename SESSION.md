@@ -14,6 +14,8 @@ This file tracks the current development phase, recent changes, and active block
 
 The workspace fills the window. Opening the app with no folder shows a project home: Open project, Clone repo, and recent folders. A newer GitHub release shows an in-app Restart / Later notice. List pages stay empty when NocoDB is not configured. The beginner guide is `docs/agent/VIBE_CODING.md`. Desktop installers are built with `pnpm desktop:build` and published from a `v*` tag.
 
+Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`, and `agent/live-diff.ts`. The agent stream stays in the workspace page so the running loop was not rewritten. `pnpm release` runs typecheck, lint, test, and build before tagging.
+
 ## Key Changes This Session
 
 ### Server-Side Autonomous Tool Loop

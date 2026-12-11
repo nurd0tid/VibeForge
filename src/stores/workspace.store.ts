@@ -20,6 +20,7 @@ export interface AgentStep {
   toolArgs?: Record<string, unknown>;
   toolOutput?: string;
   isError?: boolean;
+  needsApproval?: boolean;
 }
 
 export interface AiMessage {

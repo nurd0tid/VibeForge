@@ -1,51 +1,38 @@
 import { NextResponse } from 'next/server';
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import { parseAheadBehind, parseCommitLog, parsePorcelain } from '@/lib/git-parse';
 
 const execAsync = promisify(exec);
 
+async function git(command: string, cwd: string) {
+  const { stdout } = await execAsync(command, { cwd });
+  return stdout;
+}
+
 export async function GET(request: Request) {
+  const targetPath = new URL(request.url).searchParams.get('path');
+  if (!targetPath) return NextResponse.json({ error: 'Path is required' }, { status: 400 });
+
   try {
-    const { searchParams } = new URL(request.url);
-    const targetPath = searchParams.get('path');
-
-    if (!targetPath) {
-      return NextResponse.json({ error: 'Path is required' }, { status: 400 });
-    }
-
-    try {
-      const { stdout } = await execAsync('git status --porcelain', { cwd: targetPath });
-      const changes = stdout.split('\n').filter(Boolean).map(line => {
-        const status = line.substring(0, 2);
-        const file = line.substring(3);
-        return { status, file };
-      });
-
-      let branch = '';
-      try {
-        const { stdout: branchOut } = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: targetPath });
-        branch = branchOut.trim();
-      } catch {
-        // ignore
-      }
-
-      let ahead = 0;
-      let behind = 0;
-      try {
-        const { stdout: abOut } = await execAsync('git rev-list --left-right --count HEAD...@{u}', { cwd: targetPath });
-        const parts = abOut.trim().split(/\s+/);
-        ahead = parseInt(parts[0], 10) || 0;
-        behind = parseInt(parts[1], 10) || 0;
-      } catch {
-        // no upstream or error
-      }
-
-      return NextResponse.json({ branch, changes, ahead, behind });
-    } catch {
-      return NextResponse.json({ branch: '', changes: [], ahead: 0, behind: 0, error: 'Not a git repository or git not available' });
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    await git('git rev-parse --is-inside-work-tree', targetPath);
+  } catch {
+    return NextResponse.json({
+      isRepo: false,
+      branch: '',
+      remote: '',
+      changes: [],
+      ahead: 0,
+      behind: 0,
+      commits: [],
+    });
   }
+
+  const branch = await git('git rev-parse --abbrev-ref HEAD', targetPath).then((out) => out.trim()).catch(() => '');
+  const remote = await git('git remote get-url origin', targetPath).then((out) => out.trim()).catch(() => '');
+  const changes = await git('git status --porcelain', targetPath).then(parsePorcelain).catch(() => []);
+  const counts = await git('git rev-list --left-right --count HEAD...@{u}', targetPath).then(parseAheadBehind).catch(() => ({ ahead: 0, behind: 0 }));
+  const commits = await git('git log -n 18 --format=%h%x09%p%x09%s', targetPath).then(parseCommitLog).catch(() => []);
+
+  return NextResponse.json({ isRepo: true, branch, remote, changes, ...counts, commits });
 }

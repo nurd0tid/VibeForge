@@ -11,7 +11,6 @@ import {
   ArrowUp,
   ArrowUpDown,
   RefreshCw,
-  GitBranch,
   GitCommit,
   AlertTriangle,
   CheckCircle2,
@@ -22,16 +21,22 @@ interface GitChange {
   file: string;
 }
 
+interface GitCommit {
+  hash: string;
+  parents: string[];
+  subject: string;
+}
+
 export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: string; defaultBranch: string }) {
   const [commitMessage, setCommitMessage] = useState('');
   const [isActionRunning, setIsActionRunning] = useState(false);
   
-  const { data, isLoading, refetch } = useQuery<{ branch: string; changes: GitChange[]; error?: string; ahead?: number; behind?: number }>({
+  const { data, isLoading, refetch } = useQuery<{ isRepo?: boolean; branch: string; remote?: string; changes: GitChange[]; commits?: GitCommit[]; error?: string; ahead?: number; behind?: number }>({
     queryKey: ['git-status', projectPath],
     queryFn: async () => {
-      if (!projectPath) return { branch: defaultBranch, changes: [] };
+      if (!projectPath) return { isRepo: false, branch: defaultBranch, changes: [] };
       const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`);
-      if (!res.ok) return { branch: defaultBranch, changes: [] , error: 'Failed to fetch' };
+      if (!res.ok) return { isRepo: false, branch: defaultBranch, changes: [], error: 'Failed to fetch' };
       return res.json();
     },
     enabled: !!projectPath,
@@ -82,8 +87,10 @@ export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: 
     }
   };
 
-  const branch = data?.branch || defaultBranch;
+  const isRepo = !!data?.isRepo;
+  const branch = data?.branch || (isRepo ? defaultBranch : '');
   const changes = data?.changes || [];
+  const commits = data?.commits || [];
   const gitError = data?.error;
 
   const staged = changes.filter(c => {
@@ -137,16 +144,13 @@ export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: 
         </div>
       </div>
 
-      <div className="px-3 py-2 border-b border-[#1e1e1e] flex items-center gap-2">
-        <GitBranch className="size-3.5 text-[#75beff]" />
-        <span className="text-xs text-[#cccccc] font-mono">
-          {branch}
-          {(data?.ahead ?? 0) > 0 || (data?.behind ?? 0) > 0 ? (
-            <span className="ml-2 text-[#888]">
-              {data?.ahead ? `↑${data.ahead}` : ''} {data?.behind ? `↓${data.behind}` : ''}
-            </span>
-          ) : null}
-        </span>
+      <div className="border-b border-white/10 px-3 py-2">
+        <p className="text-[13px] text-[#e8e8e8]">{isRepo ? branch || 'git' : 'No git repository'}</p>
+        <p className="truncate text-[11px] text-[#8a8a8a]">
+          {isRepo
+            ? `${data?.remote ? data.remote.replace(/^https?:\/\//, '').replace(/\.git$/, '') : 'Local repository'}${(data?.ahead || data?.behind) ? `  ↑${data?.ahead || 0} ↓${data?.behind || 0}` : ''}`
+            : 'This folder is not connected to git.'}
+        </p>
       </div>
 
       <div className="px-2 py-2 border-b border-[#1e1e1e]">
@@ -165,7 +169,7 @@ export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: 
             onClick={() => runGitAction('commit')}
             disabled={isActionRunning || !commitMessage.trim()}
             title="Commit All"
-            className="bg-[#007acc] text-white text-[10px] px-2 py-1 rounded hover:bg-[#006bb3] transition-colors disabled:opacity-40 flex items-center gap-1 flex-shrink-0"
+            className="flex flex-shrink-0 items-center gap-1 rounded bg-white px-2 py-1 text-[10px] text-black transition-colors hover:bg-[#e8e8e8] disabled:opacity-40"
           >
             <GitCommit className="size-3" />
             Commit
@@ -177,6 +181,10 @@ export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: 
         {!projectPath ? (
           <div className="p-4 text-center">
             <p className="px-3 text-[13px] leading-5 text-[#9a9a9a]">Open a project with a local folder before using source control.</p>
+          </div>
+        ) : !isRepo ? (
+          <div className="p-4 text-center">
+            <p className="text-[13px] leading-5 text-[#9a9a9a]">Open a folder that contains a git repository to see changes and history.</p>
           </div>
         ) : gitError && changes.length === 0 ? (
           <div className="p-4 text-center">
@@ -236,6 +244,23 @@ export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: 
                 ))}
               </>
             )}
+          </div>
+        )}
+        {isRepo && commits.length > 0 && (
+          <div className="border-t border-white/10">
+            <div className="px-3 py-1.5 text-[10px] uppercase tracking-widest text-[#888]">Graph</div>
+            {commits.map((commit, index) => (
+              <div key={commit.hash} className="flex items-start gap-2 px-3 py-1">
+                <span className="flex w-3 flex-col items-center">
+                  <span className={`mt-1 size-2 rounded-full ${commit.parents.length > 1 ? 'bg-[#d2a8ff]' : 'bg-[#7ee787]'}`} />
+                  {index < commits.length - 1 && <span className="mt-1 h-4 w-px bg-white/15" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] text-[#d0d0d0]">{commit.subject}</span>
+                  <span className="font-mono text-[10px] text-[#6a6a6a]">{commit.hash}{commit.parents.length > 1 ? ' merge' : ''}</span>
+                </span>
+              </div>
+            ))}
           </div>
         )}
       </div>

@@ -9,7 +9,7 @@
     "start": "next start -p 3456",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/git-parse.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts",
     "desktop": "electron .",
     "desktop:build": "pnpm build && node desktop/stage-server.cjs && electron-builder --mac dir",
     "release": "node scripts/release.mjs"
@@ -110,9 +110,23 @@
       "category": "public.app-category.developer-tools",
       "icon": "public/icon.png",
       "identity": null,
+      "artifactName": "VibeForge-${version}-mac.${ext}",
       "target": [
-        "dir"
+        { "target": "dmg", "arch": ["universal"] },
+        { "target": "zip", "arch": ["universal"] },
+        { "target": "tar.gz", "arch": ["universal"] }
       ]
+    },
+    "win": {
+      "icon": "public/icon.png",
+      "artifactName": "VibeForge-${version}-windows.${ext}",
+      "target": ["nsis"]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "artifactName": "VibeForge-${version}-windows.${ext}"
     }
   }
 }

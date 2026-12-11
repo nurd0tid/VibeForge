@@ -9,15 +9,15 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build:
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
-            script: pnpm exec electron-builder --mac zip dmg --publish always
+            script: pnpm exec electron-builder --mac --universal
           - os: windows-latest
-            script: pnpm exec electron-builder --win nsis --publish always
+            script: pnpm exec electron-builder --win nsis
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -37,5 +37,43 @@ jobs:
       - run: pnpm install --ignore-workspace --dir desktop
       - run: ${{ matrix.script }}
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.tar.gz
+            release/*.exe
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: installers
+      - name: Publish the installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" installers/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$version" \
+            --latest \
+            --notes "$(cat <<EOF
+          Download the file for your computer. Leave the two Source code links alone.
+
+          - Mac: \`VibeForge-${version}-mac.dmg\`. Open it, then drag VibeForge to Applications.
+          - Windows: \`VibeForge-${version}-windows.exe\`. Open it and the app installs.
+
+          \`VibeForge-${version}-mac.zip\` and \`VibeForge-${version}-mac.tar.gz\` are the same Mac app.
+
+          The first time macOS says the app is from an unidentified developer, right-click VibeForge and choose Open.
+          EOF
+          )"

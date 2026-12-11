@@ -34,6 +34,7 @@ pnpm dev
 
 Before submitting a Pull Request, please ensure the following:
 
+- [ ] `pnpm test` passes.
 - [ ] `pnpm build` completes successfully.
 - [ ] `pnpm run typecheck` passes without errors.
 - [ ] `pnpm run lint` passes without errors.

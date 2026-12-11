@@ -6,6 +6,12 @@
 
 You can open the app before any of that is configured. Connect a model when you want the agent to run. Connect NocoDB when you want projects and tasks to be saved.
 
+## Who it is for
+
+VibeForge is for a person who wants the coding agent on their own computer, next to the files it is changing. A chat window can suggest a patch, then the person still has to copy it into the project. VibeForge opens the folder, lets the agent read and edit it, and can wait for approval before anything is written.
+
+It is not a hosted IDE. You bring your own model key. Task tracking in NocoDB is optional.
+
 ---
 
 ## 🌟 Key Features
@@ -108,16 +114,18 @@ VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **No
 
 ### Desktop app
 
-`pnpm dev` stays the way to work on VibeForge in a browser. People who only want to use it download the installer from [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases):
+`pnpm dev` stays the way to work on VibeForge in a browser. People who only want to use it open [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases) and download one file:
 
-- macOS: `VibeForge.dmg`
-- Windows: `VibeForge Setup.exe`
+- Mac: `VibeForge-<version>-mac.dmg`. Open it, then drag VibeForge to Applications.
+- Windows: `VibeForge-<version>-windows.exe`. Open it and the app installs.
 
-The downloaded app contains the workspace. It does not need this repository or a separate `pnpm dev`. On each launch it checks GitHub for a newer version. When one exists, the app shows **Restart to update** and **Later**. **VibeForge → Check for Updates** runs the same check.
+The same Mac app is also attached as `.zip` and `.tar.gz`. Leave the links named Source code alone. Those are the project files, not the app.
+
+The downloaded app contains the workspace. It does not need this repository or a separate `pnpm dev`. On each launch it checks GitHub for a newer version. When one exists, the app shows **Restart to update** and **Later**. **VibeForge → Check for Updates** runs the same check. The first time macOS says the app is from an unidentified developer, right-click VibeForge and choose Open.
 
 ### Publishing an update
 
-Installed apps only notice an update after a GitHub Release exists, with a version higher than the one they have, and with a `.dmg` or `.exe` attached.
+Installed apps only notice an update after a published GitHub Release exists, with a version higher than the one they have, and with the `.dmg` and `.exe` attached. A draft release does not notify anyone.
 
 1. Set the same higher version in `package.json` and `desktop/package.json`, for example `0.1.1`.
 2. Commit that change and push `main`.
@@ -199,6 +207,10 @@ All documentation is browsable directly inside the **Docs** page within the app.
 - UI/UX Standards
 - Database Schemas
 - Prompt Templates & Checklists
+
+## License
+
+VibeForge is released under the [MIT License](./LICENSE). You can use it, change it, and contribute to it.
 
 ## 🤝 Contributing
 

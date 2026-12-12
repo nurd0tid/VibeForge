@@ -41,6 +41,8 @@ export const PROVIDER_FIELD_MAP: Record<string, string> = {
   is_active: 'Is Active',
   supports_reasoning: 'Supports Reasoning',
   supports_tools: 'Supports Tools',
+  context_window: 'Context Window',
+  max_output_tokens: 'Max Output Tokens',
 };
 
 export const PROJECT_FIELD_MAP: Record<string, string> = {

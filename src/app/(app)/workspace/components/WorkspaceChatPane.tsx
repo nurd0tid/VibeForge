@@ -263,7 +263,7 @@ export function WorkspaceChatPane(props: {
                                     const lastAssistant = i === visibleMessages.length - 1 && msg.role === 'assistant';
                                     return (
                                     <AiMessageBubble
-                                      key={i}
+                                      key={msg.id || `${activeSessionId}-${i}`}
                                       role={msg.role}
                                       content={msg.content}
                                       steps={msg.steps}
@@ -280,7 +280,7 @@ export function WorkspaceChatPane(props: {
                                         setDontAsk(false);
                                         setRewindIndex(i);
                                       } : undefined}
-                                      onBuildPlan={msg.role === 'assistant' && i === visibleMessages.length - 1 ? () => {
+                                      onBuildPlan={msg.role === 'assistant' && i === visibleMessages.length - 1 && !isAgentRunning && !planDraft ? () => {
                                         setAgentMode('agent');
                                         const body = planDraft.trim() || msg.content;
                                         void handleSendAiMessage(`Implement this plan. Edit the project files to match it, and leave correct code alone.\n\n${body}`, 'agent');

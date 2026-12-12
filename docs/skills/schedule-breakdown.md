@@ -18,7 +18,7 @@ Takes approved plans and tasks, estimates durations based on task sizing, assign
 4. Check for scheduling conflicts or resource bottlenecks
 5. Create schedule records in NocoDB
 6. Update `ActiveTodoStrip` with dates
-7. Document the schedule in `SESSION.md`
+7. Document the schedule in `docs/agent/SESSION.md`
 8. Update memory bank with schedule overview
 
 # Rationalizations

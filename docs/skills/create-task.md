@@ -12,7 +12,7 @@ Parses an approved plan and creates atomic, well-defined tasks in NocoDB with co
 - User requests to create tasks from a list
 
 # Process
-1. Parse the plan from `NEXT_ACTION.md`
+1. Parse the plan from `docs/agent/NEXT_ACTION.md`
 2. Break down broad phases into specific, atomic tasks (max 4 hours each)
 3. For each task, define: Title, Description, Type (Feature/Bug/Chore), Priority, Status (Todo)
 4. Use `src/lib/nocodb-fields.ts` helpers to ensure correct NocoDB field mapping

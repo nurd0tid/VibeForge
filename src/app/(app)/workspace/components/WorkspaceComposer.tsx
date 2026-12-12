@@ -50,11 +50,11 @@ export function WorkspaceComposer(props: {
   setActivityFilesOpen: (value: boolean | ((open: boolean) => boolean)) => void;
   activityFilesOpen: boolean;
   stopAgent: () => void;
-  openReview: () => void;
+  openReview: (path?: string) => void;
   undoAll: () => void;
   keepAll: () => void;
-  followUpRef: { current: string };
-  globalAiAbortControllerRef: { current: AbortController | null };
+  isRestoringChanges: boolean;
+  interruptWithFollowUp: (text: string) => void;
   agentMode: AgentMode;
   isEmptyChat: boolean;
   modeMenuOpen: boolean;
@@ -73,7 +73,7 @@ export function WorkspaceComposer(props: {
   contextLimit: number;
 }) {
   const {
-    commandMenuOpen, setCommandMenuOpen, aiInput, setAiInput, startNewAgent, setSessionsMenuOpen, clearAiMessages, aiTextareaRef, sessionsMenuOpen, chatSessions, loadChatSession, skillMenuOpen, setSkillMenuOpen, skillQuery, setSkillQuery, fileTree, fileSearchOpen, setFileSearchOpen, fileSearchQuery, setFileSearchQuery, isAgentRunning, agentStatusText, planDraft, setPlanDraft, setAgentMode, handleSendAiMessage, showActivity, terminalSteps, setActivityTermOpen, activityTermOpen, changedFiles, setActivityFilesOpen, activityFilesOpen, stopAgent, openReview, undoAll, keepAll, followUpRef, globalAiAbortControllerRef, agentMode, isEmptyChat, modeMenuOpen, setModeMenuOpen, modelPopoverOpen, setModelPopoverOpen, modelLabel, providers, activeProviders, effectiveProviderId, activeModels, effectiveModelId, setSelectedProviderId, setSelectedModelId, contextUsedTokens, contextLimit,
+    commandMenuOpen, setCommandMenuOpen, aiInput, setAiInput, startNewAgent, setSessionsMenuOpen, clearAiMessages, aiTextareaRef, sessionsMenuOpen, chatSessions, loadChatSession, skillMenuOpen, setSkillMenuOpen, skillQuery, setSkillQuery, fileTree, fileSearchOpen, setFileSearchOpen, fileSearchQuery, setFileSearchQuery, isAgentRunning, agentStatusText, planDraft, setPlanDraft, setAgentMode, handleSendAiMessage, showActivity, terminalSteps, setActivityTermOpen, activityTermOpen, changedFiles, setActivityFilesOpen, activityFilesOpen, stopAgent, openReview, undoAll, keepAll, isRestoringChanges, interruptWithFollowUp, agentMode, isEmptyChat, modeMenuOpen, setModeMenuOpen, modelPopoverOpen, setModelPopoverOpen, modelLabel, providers, activeProviders, effectiveProviderId, activeModels, effectiveModelId, setSelectedProviderId, setSelectedModelId, contextUsedTokens, contextLimit,
   } = props;
 
   return (
@@ -194,14 +194,17 @@ export function WorkspaceComposer(props: {
                 type="button"
                 onClick={() => {
                   setAgentMode('agent');
+                  setPlanDraft('');
                   void handleSendAiMessage(`Implement this plan. Edit the project files to match it, and leave correct code alone.\n\n${planDraft}`, 'agent');
                 }}
-                className="rounded-md bg-white px-2 py-0.5 text-[12px] font-medium text-black"
+                disabled={isAgentRunning}
+                className="rounded-md bg-white px-2 py-0.5 text-[12px] font-medium text-black disabled:opacity-50"
               >
                 Build
               </button>
             </div>
             <textarea
+              aria-label="Plan draft"
               value={planDraft}
               onChange={(event) => setPlanDraft(event.target.value)}
               className="max-h-40 w-full resize-y bg-transparent text-[13px] leading-5 text-[#e8e8e8] outline-none"
@@ -232,15 +235,15 @@ export function WorkspaceComposer(props: {
                   <button type="button" onClick={stopAgent} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Stop</button>
                 ) : (
                   <>
-                    <button type="button" onClick={undoAll} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Undo All</button>
-                    <button type="button" onClick={keepAll} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Keep All</button>
+                    <button type="button" disabled={isRestoringChanges} onClick={undoAll} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10 disabled:opacity-50">Undo All</button>
+                    <button type="button" disabled={isRestoringChanges} onClick={keepAll} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10 disabled:opacity-50">Keep All</button>
                   </>
                 )}
-                <button type="button" onClick={openReview} className="rounded-md bg-[#3a3a3a] px-2.5 py-1 text-[12px] text-white hover:bg-[#4a4a4a]">Review</button>
+                <button type="button" onClick={() => openReview()} className="rounded-md bg-[#3a3a3a] px-2.5 py-1 text-[12px] text-white hover:bg-[#4a4a4a]">Review</button>
               </div>
             )}
             {activityFilesOpen && changedFiles.map((file) => (
-              <p key={file} className="truncate px-8 pb-1 font-mono text-[12px] text-[#9a9a9a]">{file.split(/[/\\]/).pop()}</p>
+              <button key={file} type="button" title={file} onClick={() => openReview(file)} className="block w-full truncate px-8 pb-1 text-left font-mono text-[12px] text-[#9a9a9a] hover:text-white">{file.split(/[/\\]/).pop()}</button>
             ))}
           </div>
         )}
@@ -290,9 +293,7 @@ export function WorkspaceComposer(props: {
               if (isAgentRunning) {
                 const text = aiInput.trim();
                 if (!text) return;
-                followUpRef.current = text;
-                setAiInput('');
-                globalAiAbortControllerRef.current?.abort();
+                interruptWithFollowUp(text);
                 return;
               }
               handleSendAiMessage();

@@ -37,11 +37,11 @@ Before submitting a Pull Request, please ensure the following:
 - [ ] All necessary UI states (loading, error, empty) are implemented.
 - [ ] No secrets or sensitive data are leaked in the code.
 - [ ] Documentation is updated if applicable.
-- [ ] Logs and context files (`SESSION.md`, `NEXT_ACTION.md`) are updated if the task was completed by an AI agent.
+- [ ] Logs and context files (`docs/agent/SESSION.md`, `docs/agent/NEXT_ACTION.md`) are updated if the task was completed by an AI agent.
 
 ## AI Agent Collaboration
 
 If you are using an AI Agent (like opencode, Devin, or Cline) to contribute:
-1. Ensure the agent reads `AGENTS.md` and `.clinerules`.
+1. Ensure the agent reads `AGENTS.md` and `docs/agent/IMPLEMENTATION_WORKFLOW.md`.
 2. Do not let the agent mark a task as done if there are blockers or failing checks.
 3. The agent must update the memory bank and NocoDB logs as per our workflow.

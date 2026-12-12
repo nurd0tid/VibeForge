@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   allowedDevOrigins: ["127.0.0.1"],
   outputFileTracingExcludes: {
-    "*": ["./release/**", "./desktop/server/**", "./.git/**"],
+    "*": ["./release/**", "./desktop/server/**", "./.git/**", "./.vibeforge/providers.local.json*"],
   },
   async redirects() {
     return [

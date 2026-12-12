@@ -11,7 +11,7 @@ VibeForge will be open source, so README must explain installation and usage, no
 ## Decision
 
 README.md is for human users/contributors.
-AI rules live in AGENTS.md, CLAUDE.md, .clinerules, and docs/ai.
+AI rules live in AGENTS.md, docs/agent/, and docs/ai.
 
 ## Consequences
 

@@ -4,14 +4,42 @@ import { promisify } from 'util';
 import fs from 'fs/promises';
 import path from 'path';
 import { replaceOnce, resolveInsideProject } from '@/lib/project-path';
+import { decideAgentApproval } from '@/lib/pending-agent-approval';
+import type { AgentFileChange } from '@/lib/agent-changes';
 
 const execAsync = promisify(exec);
 const ALLOWED = new Set(['edit_file', 'write_file', 'run_command']);
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
+  if (typeof body.approvalId === 'string' && typeof body.allow === 'boolean') {
+    return decideAgentApproval(body.approvalId, body.allow)
+      ? NextResponse.json({ ok: true })
+      : NextResponse.json({ error: 'This run is no longer waiting for approval.' }, { status: 409 });
+  }
   const name = String(body.name || '');
   const projectPath = String(body.projectPath || '');
+  if (name === 'revert_changes' && projectPath && Array.isArray(body.changes)) {
+    const restored: string[] = [];
+    const conflicts: string[] = [];
+    for (const change of body.changes as AgentFileChange[]) {
+      if (typeof change.path !== 'string' || typeof change.after !== 'string' ||
+          (change.before !== null && typeof change.before !== 'string')) continue;
+      try {
+        const target = resolveInsideProject(projectPath, change.path);
+        if (await fs.readFile(target, 'utf8') !== change.after) {
+          conflicts.push(change.path);
+          continue;
+        }
+        if (change.before === null) await fs.unlink(target);
+        else await fs.writeFile(target, change.before, 'utf8');
+        restored.push(change.path);
+      } catch {
+        conflicts.push(change.path);
+      }
+    }
+    return NextResponse.json({ restored, conflicts });
+  }
   const args = (body.args || {}) as Record<string, string>;
   if (!ALLOWED.has(name) || !projectPath) {
     return NextResponse.json({ error: 'That action cannot be approved from here.' }, { status: 400 });

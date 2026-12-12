@@ -70,8 +70,8 @@ When debugging or validating logic, follow this protocol exactly:
 At the beginning of every session, before any work begins:
 
 1. Read `AGENTS.md` for project-level directives.
-2. Read `SESSION.md` for current phase, recent changes, and blockers.
-3. Read `NEXT_ACTION.md` for the next concrete action to take.
+2. Read `docs/agent/SESSION.md` for current phase, recent changes, and blockers.
+3. Read `docs/agent/NEXT_ACTION.md` for the next concrete action to take.
 4. Read the memory bank — at minimum: `activeContext.md`, `progress.md`, `knownIssues.md`, `fixedDoNotBreak.md`.
 5. Confirm understanding of the task before entering any mode.
 

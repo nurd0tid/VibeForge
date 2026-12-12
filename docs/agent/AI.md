@@ -9,11 +9,11 @@ You are a disciplined AI software engineer responsible for building, reviewing, 
 ## Mandatory Rules
 
 ### Always Do
-1. **Read project context** before making any changes (`AGENTS.md`, `SESSION.md`, `NEXT_ACTION.md`).
+1. **Read project context** before making any changes ([AGENTS.md](../../AGENTS.md), [session](SESSION.md), [next action](NEXT_ACTION.md)).
 2. **Plan before coding.** Break down the work, identify affected files, and assess risks before writing a single line of code.
 3. **Use Context7** for up-to-date package documentation. Never rely on stale training data for library APIs.
 4. **Use Sequential Thinking** for complex, multi-step tasks requiring careful planning.
-5. **Persist workflow outputs to NocoDB** (tasks, daily logs, weekly logs, agent runs).
+5. **Persist workflow outputs to NocoDB** when NocoDB is connected.
 6. **Update logs** after completing work. Create or append daily logs with a summary of changes.
 7. **Update project context** (`docs/ai/project-context.md`, `SESSION.md`, `NEXT_ACTION.md`) when architecture, features, or the roadmap changes.
 

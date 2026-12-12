@@ -1,4 +1,4 @@
-# RECOVERY.md — Recovering From Context Loss
+# Recovering from context loss
 
 Use this document whenever the AI session resets or context has been lost. Follow these steps in order to restore full situational awareness before continuing work.
 
@@ -6,14 +6,12 @@ Use this document whenever the AI session resets or context has been lost. Follo
 
 1. Read `README.md` — Get a high-level understanding of the project.
 2. Read `AGENTS.md` — Reload all project rules, structure, and constraints.
-3. Read `CLAUDE.md` — Load agent-specific configuration.
-4. Read `.clinerules` — Load workflow rules and done criteria.
-5. Read `SESSION.md` — Understand the current phase, key changes, and active blockers.
-6. Read `NEXT_ACTION.md` — Identify the next concrete task to continue.
-7. Check latest **Daily Logs** in NocoDB — Understand what was accomplished most recently.
-8. Check latest **Task Status** in NocoDB — Identify pending/in-progress tasks.
-9. Read `docs/ai/project-context.md` — Understand the current architectural state.
-10. Continue from the newest unfinished task found in step 8.
+3. Read `docs/agent/IMPLEMENTATION_WORKFLOW.md` for workflow and done criteria.
+4. Read [the session notes](SESSION.md) for recent changes and blockers.
+5. Read [the backlog](NEXT_ACTION.md) when resuming queued work.
+6. Check recent daily logs and task status if NocoDB is connected.
+7. Read [the project context](../ai/project-context.md) for the current architecture.
+8. Resume the requested task from its most recent verified state.
 
 ## Verifying State Before Continuing
 
@@ -27,11 +25,11 @@ If the state of the project is unclear, always verify the following before claim
 | NocoDB Logs | Review the `daily_logs` and `agent_runs` tables |
 | Acceptance Criteria | Check the task description in `tasks` table |
 | UI State | Verify loading, error, and empty states exist |
-| Blockers | Check `SESSION.md` current blockers section |
+| Blockers | Check `docs/agent/SESSION.md` current blockers section |
 
 ## After Recovery
 
-Once context is restored, update `SESSION.md` with:
+Once context is restored, update `docs/agent/SESSION.md` with:
 - Current phase
 - Current active task
 - Any blockers discovered

@@ -46,7 +46,7 @@ The app is not signed. The first time macOS says it is from an unidentified deve
 - **Auto/Manual Diff Approval**: Toggle in Settings. Manual mode requires your explicit approval for code changes, while Auto mode applies them instantly.
 - **Context Management**: Visual token usage progress bar, automatic context compaction at 90% threshold, and manual `/compact` command.
 - **MCP Support**: Configure external Model Context Protocol (MCP) servers in Settings to extend the agent's capabilities (e.g., direct docs fetching via Context7).
-- **15 Built-in Agent Skills**: Structured workflows with anti-rationalization tables, verification checklists, and robust failure handling.
+- **23 Agent Skill Mentions**: Select workflow instructions and references from the chat's `@` menu.
 
 ## Preview
 
@@ -125,17 +125,17 @@ VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **No
 
 ### Desktop app
 
-`pnpm dev` stays the way to work on VibeForge in a browser. People who only want to use it follow [Try it](#try-it) and download the release. The downloaded app contains the workspace. It does not need this repository. On each launch it checks GitHub for a newer version. When one exists, the app shows **Restart to update** and **Later**. **VibeForge → Check for Updates** runs the same check.
+`pnpm dev` runs VibeForge in a browser. The desktop installer includes the workspace and checks GitHub for a newer release on launch. **Update** downloads the installer and opens it. **Later** dismisses the notice, and **VibeForge → Check for Updates** runs the check again.
 
 ### Publishing an update
 
 Installed apps only notice an update after a published GitHub Release exists, with a version higher than the one they have, and with the `.dmg` and `.exe` attached. A draft release does not notify anyone.
 
-1. Set the same higher version in `package.json` and `desktop/package.json`, for example `0.1.1`.
+1. Set the same higher version in `package.json` and `desktop/package.json`. For an upgrade from `0.1.13`, use `0.1.14`.
 2. Commit that change and push `main`.
 3. Run `pnpm release`. That command runs typecheck, lint, tests, and the production build. It creates the tag only if those pass.
 
-That creates and pushes the tag `v0.1.1`. GitHub Actions builds the Mac and Windows installers. When the release is finished, the next time someone opens the installed app they get the update card. A normal `git push` without `pnpm release` does not notify anyone. `pnpm dev` does not show the card either.
+That creates and pushes the matching tag, such as `v0.1.14`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
 
 ---
 
@@ -189,6 +189,17 @@ pnpm start
 | `@cicd` | Review the release and deploy path. |
 | `@api` | Review an API change for contracts and errors. |
 | `@next-action` | Write the single next move into the memory bank. |
+| `@daily-log` | Append a session to the daily log. |
+| `@update-context` | Update project context. |
+| `@context-engineering` | Review and optimize project context. |
+| `@frontend-ui-engineering` | Build UI components and pages. |
+| `@structured-file-editing` | Edit files with search and replace. |
+| `@diff-viewer` | Review code changes. |
+| `@nocodb-persistence` | Work with NocoDB records. |
+| `@mcp-tooling` | Work with MCP server tools. |
+| `@regression-guard` | Check for regressions. |
+| `@documentation-update` | Update project documentation. |
+| `@definition-of-done` | Verify the task's completion criteria. |
 
 ---
 

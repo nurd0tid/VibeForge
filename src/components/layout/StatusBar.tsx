@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useUiStore } from '@/stores/ui.store';
 import { useHasHydrated } from '@/hooks/useHasHydrated';
+import { useNocoDBStatus } from '@/hooks/useNocoDBStatus';
 import { Badge } from '@/components/ui/badge';
 import { Database, Cpu } from 'lucide-react';
 import { getField } from '@/lib/nocodb-fields';
@@ -33,14 +34,7 @@ export function StatusBar() {
     refetchInterval: 60_000,
   });
 
-  const { data: nocodb } = useQuery<{ configured?: boolean; reachable?: boolean }>({
-    queryKey: ['nocodb-status'],
-    queryFn: async () => {
-      const res = await fetch('/api/system/nocodb');
-      if (!res.ok) return { configured: false, reachable: false };
-      return res.json();
-    },
-  });
+  const { data: nocodb, isPending, isError } = useNocoDBStatus();
 
   const activeProvider = providersData?.list?.find((provider) => {
     const record = provider as unknown as Record<string, unknown>;
@@ -77,7 +71,7 @@ export function StatusBar() {
           <div className="flex items-center gap-1">
             <span>NocoDB</span>
             <Badge variant="outline" className={`h-4 rounded-sm px-1 py-0 text-[10px] ${nocodbOn ? 'border-green-500/20 bg-green-500/10 text-green-600' : 'text-muted-foreground'}`}>
-              {nocodbOn ? 'Sync' : 'Off'}
+              {isPending ? 'Checking' : isError || (nocodb?.configured && !nocodbOn) ? 'Offline' : nocodbOn ? 'Sync' : 'Off'}
             </Badge>
           </div>
         </div>

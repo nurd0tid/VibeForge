@@ -119,6 +119,9 @@ async function ensureServer() {
     HOSTNAME: '127.0.0.1',
     BROWSER: 'none',
     VIBEFORGE_ENV_FILE: envFilePath(),
+    ...(app.isPackaged && {
+      VIBEFORGE_PROVIDER_CONFIG_FILE: path.join(app.getPath('userData'), 'providers.local.json'),
+    }),
   };
 
   if (app.isPackaged) {

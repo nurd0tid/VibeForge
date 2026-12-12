@@ -14,11 +14,11 @@ Do not just explain concepts or provide snippets—implement the application usi
 
 1. Read `README.md` to understand the project architecture and setup.
 2. Read `AGENTS.md` to understand your agent identity, rules, and tech stack details.
-3. Read `CLAUDE.md` and `.clinerules` for workflow and done-criteria rules.
-4. Read `AI.md` to internalize the universal operating loop.
-5. Read `SESSION.md` to understand the current phase and progress.
-6. Read `NEXT_ACTION.md` to know what to do next.
-7. Read `RECOVERY.md` if the session was just restarted or context was lost.
+3. Read `docs/agent/IMPLEMENTATION_WORKFLOW.md` for workflow and done-criteria rules.
+4. Read `docs/agent/AI.md` to internalize the universal operating loop.
+5. Read `docs/agent/SESSION.md` to understand the current phase and progress.
+6. Read `docs/agent/NEXT_ACTION.md` to know what to do next.
+7. Read `docs/agent/RECOVERY.md` if the session was just restarted or context was lost.
 8. Read all relevant architecture docs in `docs/` before implementing new features.
 9. Inspect the current source code (specifically `src/`) to understand existing patterns.
 10. Ensure the NocoDB schema is understood by reading `docs/database/nocodb-schema.md`.
@@ -28,7 +28,7 @@ Do not just explain concepts or provide snippets—implement the application usi
 Build **VibeForge**:
 - An open-source AI Coding Workspace combining an IDE (VS Code style), a task manager (Linear style), and an autonomous AI Agent.
 - Features include a Kanban board, AI Planner, Schedule Breakdown, Web IDE Workspace, and multi-provider AI integration.
-- Relies on NocoDB as the primary persistence layer for workflow data.
+- Offers NocoDB persistence for workflow data.
 
 ## Core Tech Stack
 
@@ -74,7 +74,7 @@ For every piece of work:
 5. Test (Build, Typecheck, Lint).
 6. Update the Daily Log in NocoDB.
 7. Update project context/docs if needed.
-8. Continue to the next task in `NEXT_ACTION.md`.
+8. Continue to the next task in `docs/agent/NEXT_ACTION.md`.
 
 ## Strict Definition of Done
 
@@ -89,4 +89,4 @@ A task is **NOT DONE** if:
 
 ## Action Directive
 
-Begin by acknowledging these instructions and executing the initialization checklist. Then, create an implementation plan for the item listed in `NEXT_ACTION.md` and begin execution. Do not stop until the task is fully functional and meets the strict definition of done.
+Begin by acknowledging these instructions and executing the initialization checklist. Then, create an implementation plan for the item listed in `docs/agent/NEXT_ACTION.md` and begin execution. Do not stop until the task is fully functional and meets the strict definition of done.

@@ -1,15 +1,62 @@
-import { getRecord, createRecord, updateRecord } from '@/lib/nocodb';
+import { createRecord, isNocoDBConfigured, updateRecord } from '@/lib/nocodb';
 import { getProviderLocalConfig, resolveApiKey } from '@/lib/local-config';
+import { getProvider } from '@/lib/providers';
 import { getField, TASK_FIELD_MAP, SCHEDULE_FIELD_MAP, toNocoDBFields } from '@/lib/nocodb-fields';
 import { requiresApproval } from '@/lib/agent-approval';
+import { requestAgentApproval } from '@/lib/pending-agent-approval';
+import { applyAgentFileEdit } from '@/lib/agent-file-edit';
 import { parseToolCalls, readStreamWithEmit } from '@/lib/agent-stream';
 import type { Provider } from '@/types';
 import fs from 'fs/promises';
 import path from 'path';
-import { exec } from 'child_process';
-import { promisify } from 'util';
+import { spawn } from 'child_process';
+import { setTimeout as delay } from 'timers/promises';
 
-const execAsync = promisify(exec);
+function runAgentCommand(command: string, cwd: string, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted();
+  const env = { ...process.env };
+  delete env.PORT;
+  const isWindows = process.platform === 'win32';
+  const child = spawn(command, { cwd, env, shell: true, detached: !isWindows, stdio: ['ignore', 'pipe', 'pipe'] });
+  const stop = () => {
+    if (!child.pid) return;
+    if (isWindows) {
+      const taskkill = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      taskkill.once('error', () => child.kill());
+      taskkill.unref();
+    } else {
+      try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+    }
+  };
+
+  return new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, 15000);
+    const cleanup = () => {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', stop);
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout = (stdout + chunk).slice(0, 4000); });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(0, 4000); });
+    child.once('error', (error) => {
+      cleanup();
+      reject(error);
+    });
+    child.once('close', (code) => {
+      cleanup();
+      if (signal.aborted) reject(signal.reason);
+      else if (timedOut) reject(new Error('Command timed out after 15 seconds.'));
+      else if (code !== 0) reject(new Error(`Command failed (exit code ${code})${stderr ? `\n${stderr}` : ''}`));
+      else resolve((stdout + (stderr ? `\nSTDERR: ${stderr}` : '')).slice(0, 4000) || '(no output)');
+    });
+  });
+}
 
 let _debugLogPath: string | null = null;
 async function debugLog(workspaceRoot: string, ...args: unknown[]) {
@@ -25,7 +72,8 @@ async function debugLog(workspaceRoot: string, ...args: unknown[]) {
   } catch {}
 }
 
-async function executeTool(name: string, args: Record<string, string>, projectRoot: string, activeProjectId: string | null): Promise<string> {
+async function executeTool(name: string, args: Record<string, string>, projectRoot: string, activeProjectId: string | null, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted();
   const resolve = (p: string) => path.resolve(projectRoot, p.replace(/^\//, ''));
 
   switch (name) {
@@ -39,34 +87,13 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
     case 'read_file': {
       try {
         const filePath = resolve(args.path);
-        const content = await fs.readFile(filePath, 'utf-8');
+        const content = await fs.readFile(filePath, { encoding: 'utf-8', signal });
         return content.length > 6000 ? content.slice(0, 6000) + '\n...(truncated)' : content;
-      } catch (e: unknown) { return `Error: ${e instanceof Error ? e.message : String(e)}`; }
-    }
-    case 'edit_file': {
-      try {
-        const filePath = resolve(args.path);
-        const content = await fs.readFile(filePath, 'utf-8');
-        if (!content.includes(args.old_string)) return `Error: old_string not found in ${args.path}`;
-        await fs.writeFile(filePath, content.replace(args.old_string, args.new_string), 'utf-8');
-        return `Successfully edited ${args.path}`;
-      } catch (e: unknown) { return `Error: ${e instanceof Error ? e.message : String(e)}`; }
-    }
-    case 'write_file': {
-      try {
-        const filePath = resolve(args.path);
-        const dir = path.dirname(filePath);
-        await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(filePath, args.content, 'utf-8');
-        return `Successfully created ${args.path}`;
       } catch (e: unknown) { return `Error: ${e instanceof Error ? e.message : String(e)}`; }
     }
     case 'run_command': {
       try {
-        const childEnv = { ...process.env };
-        delete childEnv['PORT'];
-        const { stdout, stderr } = await execAsync(args.command, { cwd: projectRoot, timeout: 15000, env: childEnv });
-        return ((stdout || '') + (stderr ? `\nSTDERR: ${stderr}` : '')).slice(0, 4000) || '(no output)';
+        return await runAgentCommand(args.command, projectRoot, signal);
       } catch (e: unknown) { return `Error: ${e instanceof Error ? e.message : String(e)}`; }
     }
     case 'memory_list': {
@@ -82,7 +109,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
         if (!filePath.startsWith(path.resolve(projectRoot, '.vibeforge/memory-bank'))) {
           return 'Error: Invalid memory bank file path';
         }
-        const content = await fs.readFile(filePath, 'utf-8');
+        const content = await fs.readFile(filePath, { encoding: 'utf-8', signal });
         return content.length > 8000 ? content.slice(0, 8000) + '\n...(truncated)' : content;
       } catch (e: unknown) { return `Error reading memory file: ${e instanceof Error ? e.message : String(e)}`; }
     }
@@ -93,6 +120,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
           return 'Error: Invalid memory bank file path';
         }
         await fs.mkdir(path.dirname(filePath), { recursive: true });
+        signal.throwIfAborted();
         await fs.writeFile(filePath, args.content, 'utf-8');
         return `Successfully wrote to memory file ${args.file}`;
       } catch (e: unknown) { return `Error writing memory file: ${e instanceof Error ? e.message : String(e)}`; }
@@ -112,7 +140,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
           acceptance_criteria: args.acceptance_criteria || ''
         };
         const recordData = toNocoDBFields(rawTask, TASK_FIELD_MAP);
-        const result = await createRecord<{ Id?: number }>('tasks', recordData);
+        const result = await createRecord<{ Id?: number }>('tasks', recordData, signal);
         return `Successfully created NocoDB Task record (ID: ${result.Id || 'unknown'}, Project ID: ${resolvedProjectId})`;
       } catch (e: unknown) { return `Error creating NocoDB task: ${e instanceof Error ? e.message : String(e)}`; }
     }
@@ -129,7 +157,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
           status: args.status || 'planned',
         };
         const recordData = toNocoDBFields(rawSchedule, SCHEDULE_FIELD_MAP);
-        const result = await createRecord<{ Id?: number }>('schedules', recordData);
+        const result = await createRecord<{ Id?: number }>('schedules', recordData, signal);
         return `Successfully created Schedule item (ID: ${result.Id || 'unknown'}, Title: "${rawSchedule.title}", Project ID: ${resolvedProjectId})`;
       } catch (e: unknown) { return `Error creating NocoDB schedule: ${e instanceof Error ? e.message : String(e)}`; }
     }
@@ -162,7 +190,7 @@ export async function POST(req: Request) {
 
     let provider: Provider | null = null;
     try {
-      provider = await getRecord<Provider>('providers', Number(providerId));
+      provider = await getProvider(Number(providerId));
     } catch {
       return new Response(JSON.stringify({ error: 'Provider not found' }), { status: 404 });
     }
@@ -332,26 +360,15 @@ Read progress.md, activeContext.md, and the daily log task board. Reply with one
 
 When you need to use a tool, output the <tool_use> block. The system will execute it and return the result.`;
 
-    let runId: number | null = null;
-    try {
-      const runRecord = await createRecord<Record<string, any>>('agent_runs', {
-        'Agent Name': 'VibeForge AI',
-        'Provider ID': provider.Id,
-        'Model': targetModel,
-        'Skill': skill || 'chat',
-        'Status': 'running',
-        'Started At': new Date().toISOString(),
-        'Input Summary': messages[messages.length - 1]?.content?.slice(0, 300) || '',
-      });
-      runId = runRecord.Id;
-    } catch (e) { console.error('Failed to log agent run:', e); }
-
+    const disconnect = new AbortController();
+    const signal = AbortSignal.any([req.signal, disconnect.signal]);
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
         let closed = false;
+        let runId: number | null = null;
         const emit = (event: string, data: unknown) => {
-          if (closed) return;
+          if (closed || signal.aborted) return;
           try {
             controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
           } catch {
@@ -360,6 +377,22 @@ When you need to use a tool, output the <tool_use> block. The system will execut
         };
 
         try {
+          signal.throwIfAborted();
+          if (isNocoDBConfigured()) {
+            try {
+              const runRecord = await createRecord<{ Id: number } & Record<string, unknown>>('agent_runs', {
+                'Agent Name': 'VibeForge AI',
+                ...(provider.Id > 0 && { 'Provider ID': provider.Id }),
+                'Model': targetModel,
+                'Skill': skill || 'chat',
+                'Status': 'running',
+                'Started At': new Date().toISOString(),
+                'Input Summary': messages[messages.length - 1]?.content?.slice(0, 300) || '',
+              });
+              runId = runRecord.Id;
+            } catch (e) { console.error('Failed to log agent run:', e); }
+          }
+          signal.throwIfAborted();
           const chatMessages: Array<{ role: string; content: string }> = [
             { role: 'system', content: SYSTEM_PROMPT },
             ...messages.map((m: any) => {
@@ -397,12 +430,15 @@ When you need to use a tool, output the <tool_use> block. The system will execut
           let fullOutputText = '';
           let totalInputTokens = 0;
           let totalOutputTokens = 0;
-          let haltForApproval = false;
+          const readOnlyTools = new Set(['list_directory', 'read_file', 'memory_list', 'memory_read', 'open_preview']);
+          const canChangeProject = chatMode === 'agent' || chatMode === 'debug';
 
           await debugLog(workspaceRoot, '>>> STARTING AGENT LOOP', { runId, skill });
 
           while (iteration < MAX_ITERATIONS) {
+            signal.throwIfAborted();
             iteration++;
+            emit('iteration', {});
             await debugLog(workspaceRoot, `--- Iteration ${iteration} started ---`);
 
             // Build request body — omit max_tokens if -1 or 0 (= unlimited / provider default)
@@ -420,21 +456,21 @@ When you need to use a tool, output the <tool_use> block. The system will execut
             let lastFetchError: string = '';
             for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
               try {
-                // No signal timeout here — streaming LLM responses can take many minutes.
-                // Retry logic handles actual network failures (fetch failed, ECONNREFUSED).
                 llmRes = await fetch(url, {
                   method: 'POST',
                   headers,
                   body: JSON.stringify(requestBody),
+                  signal,
                 });
                 lastFetchError = '';
                 break; // success
               } catch (fetchErr: unknown) {
+                signal.throwIfAborted();
                 lastFetchError = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
                 const isRetriable = lastFetchError === 'fetch failed' || lastFetchError.includes('ECONNREFUSED') || lastFetchError.includes('ETIMEDOUT');
                 if (!isRetriable || attempt >= MAX_RETRIES) throw fetchErr;
                 // Wait 2s before retrying
-                await new Promise(resolve => setTimeout(resolve, 2000));
+                await delay(2000, undefined, { signal });
                 emit('content', { delta: '' }); // keep connection alive
               }
             }
@@ -443,66 +479,16 @@ When you need to use a tool, output the <tool_use> block. The system will execut
 
             if (!llmRes.ok) {
               const errText = await llmRes.text();
-              emit('content', { delta: `\n\nProvider Error: ${llmRes.status} — ${errText.slice(0, 300)}` });
-              break;
+              throw new Error(`Provider Error: ${llmRes.status} — ${errText.slice(0, 300)}`);
             }
 
             if (!llmRes.body) {
-              emit('content', { delta: '\n\nNo response body.' });
-              break;
+              throw new Error('The provider did not return a response body.');
             }
 
-            // Stream LLM response — detect tool calls inline, execute them sequentially
-            const realtimeToolCount = { n: 0 };
-            const inlineToolResults: string[] = [];
-            
-            const streamRes = await readStreamWithEmit(
-              llmRes.body,
-              (delta) => { emit('content_stream', { delta }); },
-              async (toolXml) => {
-                const nameMatch = toolXml.match(/<name>([\w_]+)<\/name>/);
-                const argsMatch = toolXml.match(/<args>([\s\S]*?)<\/args>/);
-                if (!nameMatch) return;
-                
-                const toolName = nameMatch[1];
-                let toolArgs: Record<string, string> = {};
-                try { if (argsMatch) toolArgs = JSON.parse(argsMatch[1]); } catch {}
-                
-                const callId = `call_${Date.now()}_${toolName}_${realtimeToolCount.n++}`;
-                emit('tool_call', { id: callId, name: toolName, args: toolArgs });
-                
-                let output: string;
-                let isError = false;
-                let needsApproval = false;
-                const readOnlyTools = ['list_directory', 'read_file', 'memory_list', 'memory_read', 'open_preview'];
-                try {
-                  const canChangeProject = chatMode === 'agent' || chatMode === 'debug';
-                  if (!canChangeProject && !readOnlyTools.includes(toolName)) {
-                    output = `Blocked: ${toolName} is disabled in ${chatMode} mode. Switch to Agent to change the project.`;
-                    isError = true;
-                  } else if (requiresApproval(approvalMode, toolName)) {
-                    output = 'Waiting for approval. Nothing was changed.';
-                    needsApproval = true;
-                    haltForApproval = true;
-                  } else {
-                    output = await executeTool(toolName, toolArgs, workspaceRoot, projectId);
-                  }
-                } catch (e: unknown) {
-                  console.error('Inline tool execution failed:', e);
-                  output = `Error: ${e instanceof Error ? e.message : String(e)}`;
-                  isError = true;
-                }
-                
-                emit('tool_result', { id: callId, name: toolName, output: output.slice(0, 2000), isError, needsApproval });
-                if (needsApproval) return;
-                inlineToolResults.push(`<tool_result>\n<name>${toolName}</name>\n<result>${output}</result>\n</tool_result>`);
-              }
-            );
+            const streamRes = await readStreamWithEmit(llmRes.body, (delta) => emit('content_stream', { delta }));
+            signal.throwIfAborted();
             const responseText = streamRes.fullText;
-            if (haltForApproval) {
-              emit('content', { delta: '\n\nWaiting for you to allow this before continuing.' });
-              break;
-            }
             await debugLog(workspaceRoot, `Iter ${iteration}: responseText length=${responseText.length}, snippet="${responseText.slice(0, 200)}"...`);
             
             if (!responseText.trim()) {
@@ -528,77 +514,66 @@ When you need to use a tool, output the <tool_use> block. The system will execut
               emit('usage', { used: streamRes.usage.prompt_tokens, total: streamRes.usage.total_tokens });
             }
 
-            // Parse any tool calls from the accumulated response
             const toolCalls = parseToolCalls(responseText);
-            const inlineToolsExecuted = realtimeToolCount.n;
-            await debugLog(workspaceRoot, `Iter ${iteration}: toolCalls=${toolCalls.length}, inlineExecuted=${inlineToolsExecuted}`);
-
-            if (toolCalls.length === 0 && inlineToolsExecuted === 0) {
-              // If we are in an early iteration with an active skill that requires tools,
-              // but the LLM wrote only prose (e.g. "I will read the file..."), inject a reminder
-              // and retry rather than breaking — the LLM must actually USE the tools.
-              const TOOL_REQUIRED_SKILLS = ['create-task', 'schedule', 'planning', 'task-play-workflow'];
-              if (iteration <= 2 && skill && TOOL_REQUIRED_SKILLS.includes(skill)) {
-                await debugLog(workspaceRoot, `Iter ${iteration}: LLM described plan but output no tool_use for skill "${skill}". Injecting retry...`);
-                emit('thought', { text: `Retrying: AI described intent but did not call any tools. Prompting to use tools now...` });
-                chatMessages.push({ role: 'assistant', content: responseText });
-                chatMessages.push({
-                  role: 'user',
-                  content: `You described your intent but did not output any <tool_use> block. You MUST immediately output a tool_use block to fulfill the request. Do NOT just describe what you will do — DO it by outputting the <tool_use> XML now. Example:\n<tool_use><name>read_file</name><args>{"path":"path/to/file.md"}</args></tool_use>`,
-                });
-                continue;
-              }
-
-              const cleanText = responseText
-                .replace(/<tool_use>[\s\S]*?<\/tool_use>/g, '')
-                .replace(/```tool[\s\S]*?```/g, '')
-                .trim();
-              fullOutputText = cleanText;
-              await debugLog(workspaceRoot, `Iter ${iteration}: FINAL RESPONSE (no tools) — breaking. length=${cleanText.length}`);
-              emit('content', { delta: cleanText, replace: iteration === 1 });
-              break;
-            }
-
-            const thoughtText = responseText
+            const text = responseText
               .replace(/<tool_use>[\s\S]*?<\/tool_use>/g, '')
               .replace(/<tool_result>[\s\S]*?<\/tool_result>/g, '')
               .replace(/```tool[\s\S]*?```/g, '')
               .trim();
-            if (thoughtText) {
-              emit('content', { delta: '\n\n' + thoughtText, replace: false });
-              emit('thought', { text: thoughtText });
+            emit('content', { delta: text, replaceIteration: true });
+
+            if (toolCalls.length === 0) {
+              const toolRequiredSkills = ['create-task', 'schedule', 'planning', 'task-play-workflow'];
+              if (iteration === 1 && toolRequiredSkills.includes(skill)) {
+                chatMessages.push(
+                  { role: 'assistant', content: responseText },
+                  { role: 'user', content: 'Read the relevant project files with tools before answering.' },
+                );
+                continue;
+              }
+              fullOutputText = text;
+              break;
             }
 
             chatMessages.push({ role: 'assistant', content: responseText });
-
             const toolResultParts: string[] = [];
+            for (const [index, { name, args }] of toolCalls.entries()) {
+              signal.throwIfAborted();
+              const id = `call_${iteration}_${index}`;
+              const blocked = !canChangeProject && !readOnlyTools.has(name);
+              const approval = !blocked && requiresApproval(approvalMode, name)
+                ? requestAgentApproval(signal)
+                : undefined;
+              emit('tool_call', { id, name, args, approvalId: approval?.id });
 
-            if (inlineToolsExecuted > 0) {
-              toolResultParts.push(...inlineToolResults);
-            } else if (toolCalls.length > 0) {
-              for (const tc of toolCalls) {
-                const callId = `call_${Date.now()}_${tc.name}`;
-                emit('tool_call', { id: callId, name: tc.name, args: tc.args });
-
-                let output: string;
-                let isError = false;
-                const readOnlyTools = ['list_directory', 'read_file', 'memory_list', 'memory_read', 'open_preview'];
-                try {
-                  if (chatMode !== 'agent' && !readOnlyTools.includes(tc.name)) {
-                    output = `Blocked: ${tc.name} is disabled in ${chatMode} mode. Switch to Agent to change the project.`;
-                    isError = true;
-                  } else {
-                    output = await executeTool(tc.name, tc.args, workspaceRoot, projectId);
-                  }
-                } catch (e: unknown) {
-                  console.error('Tool execution failed:', e);
-                  output = `Error: ${e instanceof Error ? e.message : String(e)}`;
-                  isError = true;
+              let output: string;
+              let fileChange;
+              let isError = blocked;
+              let skipped = false;
+              try {
+                if (blocked) {
+                  output = `Blocked: ${name} is disabled in ${chatMode} mode.`;
+                } else if (approval && !await approval.decision) {
+                  skipped = true;
+                  output = 'Skipped by the user.';
+                } else if (name === 'edit_file' || name === 'write_file') {
+                  if (approval) emit('tool_running', { id, name });
+                  fileChange = await applyAgentFileEdit(workspaceRoot, name, args, signal);
+                  output = `${fileChange.before === null ? 'Created' : 'Edited'} ${args.path}`;
+                } else {
+                  if (approval) emit('tool_running', { id, name });
+                  output = await executeTool(name, args, workspaceRoot, projectId, signal);
+                  isError = /^Error\b/.test(output);
                 }
-
-                emit('tool_result', { id: callId, name: tc.name, output: output.slice(0, 2000), isError });
-                toolResultParts.push(`<tool_result>\n<name>${tc.name}</name>\n<result>${output}</result>\n</tool_result>`);
+              } catch (error) {
+                signal.throwIfAborted();
+                output = `Error: ${error instanceof Error ? error.message : String(error)}`;
+                isError = true;
               }
+              // A write that already completed is included in the result for review.
+              emit('tool_result', { id, name, output: output.slice(0, 2000), isError, skipped, fileChange });
+              signal.throwIfAborted();
+              toolResultParts.push(`<tool_result>\n<name>${name}</name>\n<result>${output}</result>\n</tool_result>`);
             }
 
             if (toolResultParts.length > 0) {
@@ -611,6 +586,7 @@ When you need to use a tool, output the <tool_use> block. The system will execut
           }
 
           await debugLog(workspaceRoot, `>>> LOOP FINISHED: iterations=${iteration}`);
+          signal.throwIfAborted();
 
           if (runId) {
             try { await updateRecord('agent_runs', runId, {
@@ -625,6 +601,15 @@ When you need to use a tool, output the <tool_use> block. The system will execut
           emit('done', {});
           await debugLog(workspaceRoot, '>>> emit(done) sent OK');
         } catch (e: unknown) {
+          if (signal.aborted) {
+            if (runId) {
+              await updateRecord('agent_runs', runId, {
+                'Status': 'cancelled',
+                'Finished At': new Date().toISOString(),
+              }).catch(() => {});
+            }
+            return;
+          }
           const rawMsg = e instanceof Error ? e.message : String(e);
           await debugLog(workspaceRoot, '>>> CAUGHT ERROR:', rawMsg, e instanceof Error ? e.stack : '');
           
@@ -653,12 +638,15 @@ When you need to use a tool, output the <tool_use> block. The system will execut
               'Error Message': msg.slice(0, 200),
             }); } catch {}
           }
-          emit('content', { delta: `\n\nAgent Error: ${msg}` });
+          emit('error', { message: msg });
           emit('done', {});
         } finally {
           closed = true;
           try { controller.close(); } catch {}
         }
+      },
+      cancel(reason) {
+        disconnect.abort(reason);
       },
     });
 

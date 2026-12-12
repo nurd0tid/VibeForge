@@ -8,6 +8,11 @@ function envConfig() {
   };
 }
 
+export function isNocoDBConfigured() {
+  const { baseId, token } = envConfig();
+  return Boolean(baseId && token);
+}
+
 const TABLE_IDS: Record<string, string> = {
   projects: 'miu4xpf5wshy72e',
   tasks: 'm5cfiohztwypl8e',
@@ -57,7 +62,9 @@ async function nocodbFetch<T>(
 ): Promise<T> {
   const res = await fetch(url, {
     ...options,
-    signal: AbortSignal.timeout(15000), // 15 second timeout to prevent hanging
+    signal: options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
     headers: {
       'Content-Type': 'application/json',
       'xc-token': envConfig().token,
@@ -110,10 +117,12 @@ export async function getRecord<T>(
 export async function createRecord<T>(
   table: string,
   data: Partial<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   return nocodbFetch<T>(buildUrl(table), {
     method: 'POST',
     body: JSON.stringify(data),
+    signal,
   });
 }
 

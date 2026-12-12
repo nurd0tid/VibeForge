@@ -1,65 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listRecords, createRecord } from '@/lib/nocodb';
-import { EMPTY_LIST_RESPONSE, isQuietListError, apiError } from '@/lib/api-helpers';
-import { setProviderLocalConfig } from '@/lib/local-config';
-import type { Provider } from '@/types';
-
-const TABLE = 'providers';
+import { apiError } from '@/lib/api-helpers';
+import { createProvider, listProviders } from '@/lib/providers';
+import type { ProviderInput } from '@/lib/providers';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = request.nextUrl;
-    const limit = searchParams.get('limit') ? Number(searchParams.get('limit')) : 25;
-    const offset = searchParams.get('offset') ? Number(searchParams.get('offset')) : 0;
-    const data = await listRecords<Provider>(TABLE, { limit, offset });
-    return NextResponse.json(data);
+    const limit = Number(searchParams.get('limit') ?? 25);
+    const offset = Number(searchParams.get('offset') ?? 0);
+    if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(offset) || offset < 0) {
+      return apiError('Provider pagination requires a positive limit and a nonnegative offset.', 400);
+    }
+    return NextResponse.json(await listProviders(limit, offset));
   } catch (error) {
-    if (isQuietListError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<Provider>());
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return apiError(message);
+    return apiError(error instanceof Error ? error.message : 'Unknown error');
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-
-    const { apiKeyMode, apiKeyEnvName, directApiKey, presetId, ...rest } = body;
-
-    const nocoData: Record<string, any> = {
-      name: rest.name,
-      type: rest.type,
-      // NocoDB Title Case mapping
-      'Base URL': rest.base_url,
-      'Default Model': rest.default_model,
-      'Is Active': rest.is_active ?? true,
-      'Supports Reasoning': rest.supports_reasoning ?? false,
-      'Supports Tools': rest.supports_tools ?? false,
-      'Context Window': rest.context_window,
-      'Max Output Tokens': rest.max_output_tokens,
-      // Fallbacks
-      base_url: rest.base_url,
-      default_model: rest.default_model,
-      is_active: rest.is_active ?? true,
-      supports_reasoning: rest.supports_reasoning ?? false,
-      supports_tools: rest.supports_tools ?? false,
-      context_window: rest.context_window,
-      max_output_tokens: rest.max_output_tokens,
-    };
-
-    const record = await createRecord<Provider>(TABLE, nocoData as Partial<Provider>);
-
-    const providerId = record.Id || 'new';
-    setProviderLocalConfig(providerId, {
-      directApiKey: apiKeyMode === 'direct-local' ? directApiKey : undefined,
-      apiKeyMode,
-      apiKeyEnvName,
-      presetId,
-    });
-
+    const body: ProviderInput = await request.json();
+    if (typeof body?.name !== 'string' || !body.name.trim() || typeof body.type !== 'string' || !body.type.trim()) {
+      return apiError('Provider name and type are required.', 400);
+    }
+    const record = await createProvider({ ...body, name: body.name.trim(), type: body.type.trim() });
     return NextResponse.json(record, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return apiError(message);
+    return apiError(error instanceof Error ? error.message : 'Unknown error');
   }
 }

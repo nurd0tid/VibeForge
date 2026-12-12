@@ -17,7 +17,7 @@ Reads all project context files, identifies what has changed since the last upda
 3. Update memory bank files to reflect the exact current state
 4. Write log entry in `updateLog.md`
 5. Document any new constraints or environment setup details
-6. Sync the updates with `SESSION.md` and `NEXT_ACTION.md`
+6. Sync the updates with `docs/agent/SESSION.md` and `docs/agent/NEXT_ACTION.md`
 
 # Rationalizations
 | Excuse | Rebuttal |
@@ -31,11 +31,11 @@ Reads all project context files, identifies what has changed since the last upda
 - Context files contradict current codebase state
 - Session started without reading context files first
 - `updateLog.md` not updated after significant changes
-- `SESSION.md` and `NEXT_ACTION.md` out of sync with memory bank
+- `docs/agent/SESSION.md` and `docs/agent/NEXT_ACTION.md` out of sync with memory bank
 
 # Verification
 - [ ] Memory bank files match the actual state of the project
 - [ ] All changes are documented in `updateLog.md`
 - [ ] Build passes
 - [ ] No undefined/null errors in context links
-- [ ] `SESSION.md` and `NEXT_ACTION.md` synced with memory bank
+- [ ] `docs/agent/SESSION.md` and `docs/agent/NEXT_ACTION.md` synced with memory bank

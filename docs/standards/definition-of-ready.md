@@ -32,7 +32,7 @@ Before an agent begins work on a task, it must verify the task meets the Definit
 
 Before starting execution, the agent must perform these steps:
 - Run `pnpm run typecheck` and `pnpm run lint` on the baseline codebase to ensure the starting point is healthy.
-- Ensure the project context (`README.md`, `CLAUDE.md`, `.clinerules`) has been read.
+- Ensure the project context (`README.md` and `AGENTS.md`) has been read.
 - Read the `.vibeforge/memory-bank.md`.
 
 If the starting point fails checks or the task is incomplete, stop. Do not guess. Request clarification.

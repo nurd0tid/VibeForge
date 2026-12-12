@@ -40,3 +40,15 @@ test('tool calls in a fenced block are parsed too', () => {
   assert.equal(calls[0].name, 'edit_file');
   assert.equal(calls[0].args.path, 'a.ts');
 });
+
+test('mixed tool formats are hidden from the transcript and parsed in response order', async () => {
+  const fenced = '```tool\n{"name":"read_file","args":{"path":"first.ts"}}\n```';
+  const xml = '<tool_use><name>read_file</name><args>{"path":"second.ts"}</args></tool_use>';
+  const emitted: string[] = [];
+  const result = await readStreamWithEmit(
+    streamFrom([sse('Start '), sse(fenced.slice(0, 5)), sse(fenced.slice(5)), sse(xml), sse('finish.')]),
+    (delta) => emitted.push(delta),
+  );
+  assert.equal(emitted.join(''), 'Start finish.');
+  assert.deepEqual(parseToolCalls(result.fullText).map((call) => call.args.path), ['first.ts', 'second.ts']);
+});

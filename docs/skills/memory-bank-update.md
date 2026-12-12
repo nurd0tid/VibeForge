@@ -18,7 +18,7 @@ Updates active context, progress tracking, decision logs, and project context fi
 4. Update `progress.md` with completed features and new tasks
 5. Document any architectural or critical code design decisions in `decisionLog.md`
 6. Write a detailed entry to `updateLog.md` summarizing what changed
-7. Sync changes with local context files `SESSION.md` and `NEXT_ACTION.md`
+7. Sync changes with local context files `docs/agent/SESSION.md` and `docs/agent/NEXT_ACTION.md`
 
 # Rationalizations
 | Excuse | Rebuttal |

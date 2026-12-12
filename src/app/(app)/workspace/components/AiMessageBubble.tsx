@@ -1,10 +1,9 @@
 'use client';
 
-import { memo, useState, useEffect, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { useWorkspaceStore } from '@/stores/workspace.store';
 import { useUiStore } from '@/stores/ui.store';
 import type { AgentStep } from '@/stores/workspace.store';
 import {
@@ -14,7 +13,6 @@ import {
   Pencil,
   FilePlus,
   XCircle,
-  CheckCircle2,
   FileCode,
   FolderOpen,
   Folder,
@@ -23,153 +21,100 @@ import {
   CornerUpLeft,
 } from 'lucide-react';
 
-export function InlineDiffViewer({ oldStr, newStr }: { oldStr: string; newStr: string }) {
-  const oldLines = (oldStr || '').split('\n');
-  const newLines = (newStr || '').split('\n');
-  
-  return (
-    <div className="font-mono text-[10px] overflow-x-auto">
-      {oldLines.map((line, i) => (
-        <div key={`old-${i}`} className="flex">
-          <span className="w-4 text-center text-[#c74e39] flex-shrink-0">-</span>
-          <span className="text-[#c74e39] bg-[#c74e39]/10 flex-1 whitespace-pre-wrap break-all px-1">{line}</span>
-        </div>
-      ))}
-      {newLines.map((line, i) => (
-        <div key={`new-${i}`} className="flex">
-          <span className="w-4 text-center text-[#4ec9b0] flex-shrink-0">+</span>
-          <span className="text-[#4ec9b0] bg-[#4ec9b0]/10 flex-1 whitespace-pre-wrap break-all px-1">{line}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function ToolCallStep({ step }: { step: AgentStep }) {
+export function ToolCallStep({ step, active }: { step: AgentStep; active?: boolean }) {
   const [expanded, setExpanded] = useState(false);
-  const [editStatus, setEditStatus] = useState<'applied' | 'rejected' | null>(null);
-  const isFinished = !!step.toolOutput;
+  const [submitting, setSubmitting] = useState(false);
+  const [decided, setDecided] = useState(false);
+  const isFinished = step.toolOutput !== undefined;
   const isEditFile = step.toolName === 'edit_file';
   const isWriteFile = step.toolName === 'write_file';
-  const { approvalMode, clearPendingDiff } = useWorkspaceStore();
   const projectPath = useUiStore((state) => state.openedFolder?.path) || '';
-  const waiting = !!step.needsApproval && !editStatus;
+  const waiting = !!step.needsApproval && !decided && (active || !step.approvalId);
 
-  const allowChange = async () => {
-    const res = await fetch('/api/workspace/apply-tool', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: step.toolName, projectPath, args: step.toolArgs || {} }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      toast.error(data.error || 'Could not apply that change.');
+  const choose = async (allow: boolean) => {
+    if (submitting || decided) return;
+    if (!step.approvalId && !allow) {
+      setDecided(true);
       return;
     }
-    setEditStatus('applied');
-    toast.success(step.toolName === 'run_command' ? 'Command finished' : 'Change applied');
-  };
-
-  useEffect(() => {
-    if (isFinished && (isEditFile || isWriteFile) && !step.isError && approvalMode === 'auto') {
-      const path = String(step.toolArgs?.path || '');
-      if (path) {
-        const timer = setTimeout(() => {
-          useWorkspaceStore.getState().markFileTag(path, null);
-          useWorkspaceStore.getState().clearPendingDiff(path);
-        }, 4000);
-        return () => clearTimeout(timer);
-      }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFinished, isEditFile, isWriteFile, step.isError, approvalMode]);
-
-  const handleAccept = () => {
-    setEditStatus('applied');
-    const path = String(step.toolArgs?.path || '');
-    if (path) { clearPendingDiff(path); useWorkspaceStore.getState().markFileTag(path, null); }
-  };
-
-  const handleReject = async () => {
-    if (!step.toolArgs?.path || !step.toolArgs?.old_string || !step.toolArgs?.new_string) return;
+    setSubmitting(true);
     try {
-      const readRes = await fetch(`/api/workspace/file?path=${encodeURIComponent(String(step.toolArgs.path))}`);
-      if (!readRes.ok) throw new Error('Failed');
-      const { content } = await readRes.json();
-      const reverted = content.replace(String(step.toolArgs.new_string), String(step.toolArgs.old_string));
-      await fetch('/api/workspace/file', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: String(step.toolArgs.path), content: reverted }) });
-      setEditStatus('rejected');
-      clearPendingDiff(String(step.toolArgs.path));
-      useWorkspaceStore.getState().updateFileContent(String(step.toolArgs.path), reverted);
-      useWorkspaceStore.getState().markFileTag(String(step.toolArgs.path), null);
-      toast.info('Reverted');
-    } catch { toast.error('Failed to revert'); }
+      const body = step.approvalId
+        ? { approvalId: step.approvalId, allow }
+        : { name: step.toolName, projectPath, args: step.toolArgs || {} };
+      const res = await fetch('/api/workspace/apply-tool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not record approval.');
+      setDecided(true);
+      if (!step.approvalId) toast.success('Change applied');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not record approval.');
+    } finally {
+      setSubmitting(false);
+    }
   };
-
+  const approvalButtons = waiting && (
+    <div className="flex items-center gap-2 px-3 py-2">
+      <button type="button" disabled={submitting} onClick={() => void choose(true)} className="rounded-md bg-white px-2 py-1 text-[12px] font-medium text-black disabled:opacity-50">Allow</button>
+      <button type="button" disabled={submitting} onClick={() => void choose(false)} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10 disabled:opacity-50">Skip</button>
+    </div>
+  );
   const filePath = String(step.toolArgs?.path || step.toolArgs?.file || '');
   const fileName = filePath.split(/[/\\]/).pop() || filePath;
   const command = String(step.toolArgs?.command || '');
-  const isRunning = !isFinished;
+  const isRunning = Boolean(active && !isFinished && !waiting);
 
   if (isEditFile || isWriteFile) {
     const actionIcon = isEditFile ? <Pencil className="size-3.5 text-[#a3a3a3] shrink-0" /> : <FilePlus className="size-3.5 text-[#a3a3a3] shrink-0" />;
-    const actionLabel = isRunning
-      ? (isEditFile ? 'Editing' : 'Creating')
-      : (isEditFile ? 'Edited' : 'Created');
-    const newLines = String(step.toolArgs?.new_string || step.toolArgs?.content || '').split('\n').length;
-
-    const added = isWriteFile ? newLines : String(step.toolArgs?.new_string || '').split('\n').filter((line) => line.length > 0).length;
-    const removed = isEditFile ? String(step.toolArgs?.old_string || '').split('\n').filter((line) => line.length > 0).length : 0;
-    const previewLimit = expanded ? 40 : 8;
-    const removedLines = isEditFile ? String(step.toolArgs?.old_string || '').split('\n').slice(0, previewLimit) : [];
-    const addedLines = String(step.toolArgs?.new_string || step.toolArgs?.content || '').split('\n').slice(0, previewLimit);
+    const actionLabel = waiting ? 'Awaiting approval'
+      : step.skipped ? 'Skipped'
+      : step.isError ? (step.toolOutput?.startsWith('Blocked:') ? 'Blocked' : 'Failed')
+      : isRunning ? (isEditFile ? 'Editing' : 'Creating')
+      : !isFinished ? 'Stopped'
+      : step.reviewStatus === 'reverted' ? 'Reverted'
+      : isWriteFile && step.fileChange?.before == null ? 'Created' : 'Edited';
+    const oldText = isEditFile ? step.toolArgs?.old_string : step.fileChange?.before;
+    const newText = isEditFile ? step.toolArgs?.new_string : step.toolArgs?.content;
+    const removedLines = !step.isError && oldText ? String(oldText).replace(/\r?\n$/, '').split('\n') : [];
+    const addedLines = !step.isError && newText ? String(newText).replace(/\r?\n$/, '').split('\n') : [];
+    const previewLimit = expanded ? undefined : 8;
 
     return (
       <div className="overflow-hidden rounded-xl border border-white/10 bg-[#161616]">
-        <button type="button" onClick={() => setExpanded((v) => !v)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.03]">
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.03]">
           {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : step.isError ? <XCircle className="size-3.5 text-[#f85149] shrink-0" /> : actionIcon}
           <FileCode className="size-3.5 shrink-0 text-[#8a8a8a]" />
           <span className="truncate font-mono text-[12px] text-[#e6e6e6]">{fileName}</span>
-          <span className={`text-[12px] ${isRunning ? 'vibeforge-wave-text' : 'text-[#8a8a8a]'}`}>{isRunning ? actionLabel : ''}</span>
+          <span className={`text-[12px] ${isRunning ? 'vibeforge-wave-text' : 'text-[#8a8a8a]'}`}>{actionLabel}</span>
           <span className="ml-auto flex items-center gap-2 font-mono text-[12px]">
-            {added > 0 && <span className="text-[#3fb950]">+{added}</span>}
-            {removed > 0 && <span className="text-[#f85149]">−{removed}</span>}
+            {addedLines.length > 0 && <span className="text-[#3fb950]">+{addedLines.length}</span>}
+            {removedLines.length > 0 && <span className="text-[#f85149]">−{removedLines.length}</span>}
           </span>
         </button>
-        {(isFinished || isRunning) && (removedLines.length > 0 || addedLines.length > 0) && (
-          <div className="border-t border-white/10 font-mono text-[12px] leading-5">
-            {removedLines.map((line, i) => (
+        {(removedLines.length > 0 || addedLines.length > 0) && (
+          <div className="max-h-64 overflow-auto border-t border-white/10 font-mono text-[12px] leading-5">
+            {removedLines.slice(0, previewLimit).map((line, i) => (
               <div key={`old-${i}`} className="flex bg-[#f85149]/10 px-3">
                 <span className="w-4 shrink-0 text-[#f85149]">-</span>
-                <span className="truncate text-[#ffb4ab]">{line || ' '}</span>
+                <span className="whitespace-pre text-[#ffb4ab]">{line || ' '}</span>
               </div>
             ))}
-            {addedLines.map((line, i) => (
+            {addedLines.slice(0, previewLimit).map((line, i) => (
               <div key={`new-${i}`} className="flex bg-[#3fb950]/10 px-3">
                 <span className="w-4 shrink-0 text-[#3fb950]">+</span>
-                <span className="truncate text-[#b4f0c4]">{line || ' '}</span>
+                <span className="whitespace-pre text-[#b4f0c4]">{line || ' '}</span>
               </div>
             ))}
           </div>
         )}
         {filePath && expanded && <div className="truncate px-3 py-1 font-mono text-[11px] text-[#6a6a6a]">{filePath}</div>}
 
-        {waiting && (
-          <div className="flex items-center gap-2 px-3 py-2">
-            <button type="button" onClick={() => void allowChange()} className="rounded-md bg-white px-2 py-1 text-[12px] font-medium text-black">Allow</button>
-            <button type="button" onClick={() => setEditStatus('rejected')} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Skip</button>
-          </div>
-        )}
-        {isFinished && !step.isError && !editStatus && !step.needsApproval && approvalMode !== 'auto' && (
-          <div className="flex items-center gap-2 ml-5 mt-1">
-            <button onClick={handleAccept} className="text-[9px] px-2 py-0.5 rounded bg-[#4ec9b0]/15 text-[#4ec9b0] hover:bg-[#4ec9b0]/25 border border-[#4ec9b0]/30 flex items-center gap-1 transition-colors">
-              <CheckCircle2 className="size-2.5" />Approve
-            </button>
-            <button onClick={handleReject} className="text-[9px] px-2 py-0.5 rounded bg-[#c74e39]/15 text-[#c74e39] hover:bg-[#c74e39]/25 border border-[#c74e39]/30 flex items-center gap-1 transition-colors">
-              <XCircle className="size-2.5" />Reject
-            </button>
-          </div>
-        )}
+        {step.isError && <p className="px-3 py-2 text-[12px] text-[#ffb4ab]">{step.toolOutput}</p>}
+        {approvalButtons}
       </div>
     );
   }
@@ -228,12 +173,12 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
 
   if (step.toolName === 'run_command') {
     const statusColor = step.isError ? '#c74e39' : isFinished ? '#4ec9b0' : '#e2c08d';
-    const statusLabel = step.isError ? 'failed' : isFinished ? 'completed' : 'running';
+    const statusLabel = waiting ? 'awaiting approval' : step.skipped ? 'skipped' : step.isError ? 'failed' : isFinished ? 'completed' : isRunning ? 'running' : 'stopped';
     return (
       <div className="text-[13px]">
         <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-white/[0.04]">
           {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : <Terminal className="size-3.5 text-[#a3a3a3] shrink-0" />}
-          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{isRunning ? 'Running' : step.isError ? 'Failed' : 'Ran'}</span>
+          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{waiting ? 'Awaiting approval' : step.skipped ? 'Skipped' : isRunning ? 'Running' : step.isError ? 'Failed' : isFinished ? 'Ran' : 'Stopped'}</span>
           <span className="truncate font-mono text-[12px] text-[#8d8d8d]">{command}</span>
           <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[#666] transition-transform ${expanded ? 'rotate-90' : ''}`} />
         </button>
@@ -253,12 +198,7 @@ export function ToolCallStep({ step }: { step: AgentStep }) {
           )}
         </div>
         )}
-        {waiting && (
-          <div className="mt-1 flex items-center gap-2 px-1">
-            <button type="button" onClick={() => void allowChange()} className="rounded-md bg-white px-2 py-1 text-[12px] font-medium text-black">Allow</button>
-            <button type="button" onClick={() => setEditStatus('rejected')} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10">Skip</button>
-          </div>
-        )}
+        {approvalButtons}
       </div>
     );
   }
@@ -323,7 +263,7 @@ function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void 
   if (!match) return null;
   let data: { objective?: string; phases?: { name?: string; tasks?: { title?: string; estimate_hours?: number }[] }[]; estimated_effort?: string; risks?: string };
   try { data = JSON.parse(match[1]); } catch { return null; }
-  if (!data?.phases?.length) return null;
+  if (!Array.isArray(data?.phases) || !data.phases.length) return null;
   return (
     <div className="mb-4 overflow-hidden rounded-xl border border-white/10 bg-[#161616]">
       <div className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2">
@@ -402,15 +342,13 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
               explore = [];
             };
             steps.forEach((step, idx) => {
-              const stillRunning = !!isLast && !step.toolOutput && step.type === 'tool_call';
               if (step.type === 'thought') return;
-              if (step.type === 'tool_call' && !step.needsApproval && !stillRunning) return;
               if (step.type === 'tool_call' && EXPLORE_TOOLS.has(step.toolName || '')) {
                 explore.push(step);
                 return;
               }
               flush(`explore-${idx}`);
-              if (step.type === 'tool_call') nodes.push(<ToolCallStep key={`tool-${idx}`} step={step} />);
+              if (step.type === 'tool_call') nodes.push(<ToolCallStep key={`tool-${idx}`} step={step} active={isLast} />);
             });
             flush('explore-end');
             return nodes;

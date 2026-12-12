@@ -13,15 +13,15 @@ Read these documents in order before making any code changes:
 | Priority | Document | Purpose |
 |----------|----------|---------|
 | 1 | `README.md` | Project overview, setup, and tech stack |
-| 2 | `CLAUDE.md` | Agent-specific entry point |
-| 3 | `AI.md` | Universal AI behavior rules and operating loop |
-| 4 | `.clinerules` | Workflow rules and done criteria |
-| 5 | `MASTER_PROMPT.md` | Full development prompt for new sessions |
-| 6 | `SESSION.md` | Current phase, recent changes, and blockers |
-| 7 | `NEXT_ACTION.md` | Next concrete action to take |
-| 8 | `docs/agent/HOW_VIBEFORGE_WORKS.md` | System architecture overview |
-| 9 | `docs/agent/DONE_CRITERIA.md` | Strict definition of done |
-| 10 | `docs/agent/REGRESSION_GUARD.md` | Rules to prevent regressions |
+| 2 | [AI.md](docs/agent/AI.md) | Operating rules |
+| 3 | [IMPLEMENTATION_WORKFLOW.md](docs/agent/IMPLEMENTATION_WORKFLOW.md) | Implementation workflow |
+| 4 | [SESSION.md](docs/agent/SESSION.md) | Current phase, recent changes, and blockers |
+| 5 | [NEXT_ACTION.md](docs/agent/NEXT_ACTION.md) | Project backlog |
+| 6 | [HOW_VIBEFORGE_WORKS.md](docs/agent/HOW_VIBEFORGE_WORKS.md) | System architecture |
+| 7 | [DONE_CRITERIA.md](docs/agent/DONE_CRITERIA.md) | Definition of done |
+| 8 | [REGRESSION_GUARD.md](docs/agent/REGRESSION_GUARD.md) | Regression checks |
+
+Use [MASTER_PROMPT.md](docs/agent/MASTER_PROMPT.md) to bootstrap another agent and [RECOVERY.md](docs/agent/RECOVERY.md) to recover a session.
 
 ## Project Structure & Key Tech Details
 
@@ -35,7 +35,7 @@ Read these documents in order before making any code changes:
 | Validation | Zod v4 with `@hookform/resolvers` requires `as any` cast |
 | Database | NocoDB REST API v1 — uses column **Title** as JSON keys (not `column_name`) |
 | MCP Config | Stored locally in `.vibeforge/mcp.json` |
-| Provider Config | Stored locally in `.vibeforge/providers.json` |
+| Provider Config | `providers.local.json` in desktop user data or `.vibeforge/providers.local.json` in development |
 
 ## Agent Features & Rules
 

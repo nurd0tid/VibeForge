@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { AgentTodoList, TodoStatus, Task } from '@/types';
 import { saveSessionsToIDB, deleteSessionFromIDB } from '@/lib/session-storage';
+import type { AgentFileChange } from '@/lib/agent-changes';
 
 interface OpenFile {
   path: string;
@@ -21,9 +22,16 @@ export interface AgentStep {
   toolOutput?: string;
   isError?: boolean;
   needsApproval?: boolean;
+  approvalId?: string;
+  skipped?: boolean;
+  fileChange?: AgentFileChange;
+  reviewStatus?: 'kept' | 'reverted';
 }
 
 export interface AiMessage {
+  id?: string;
+  mode?: 'agent' | 'plan' | 'ask' | 'debug';
+  status?: 'running' | 'stopped' | 'completed' | 'failed';
   role: 'user' | 'assistant' | 'system';
   content: string;
   steps?: AgentStep[];
@@ -58,7 +66,6 @@ interface WorkspaceState {
   contextLimit: number;
   isAutoCompactEnabled: boolean;
   isAiPanelOpen: boolean;
-  pendingDiffs: Record<string, { original: string; modified: string }>;
   expandedFolders: Record<string, boolean>;
 
   taskQueue: Task[];
@@ -77,8 +84,8 @@ interface WorkspaceState {
   setBottomTab: (tab: BottomTab) => void;
   setAiPanelOpen: (isOpen: boolean) => void;
   addAiMessage: (msg: AiMessage) => void;
-  updateLastAiMessage: (content: string) => void;
-  updateLastAiMessageSteps: (steps: AgentStep[], content: string) => void;
+  updateAiMessage: (id: string, update: Partial<Pick<AiMessage, 'content' | 'steps' | 'status'>>) => void;
+  markAgentChanges: (sessionId: string | null, changes: Set<AgentFileChange>, status: 'kept' | 'reverted') => void;
   clearAiMessages: () => void;
   triggerCollapseAll: () => void;
   saveChatSession: () => void;
@@ -93,8 +100,6 @@ interface WorkspaceState {
   setApprovalMode: (mode: 'manual' | 'auto') => void;
   setContextUsage: (used: number, limit: number) => void;
   setAutoCompactEnabled: (enabled: boolean) => void;
-  setPendingDiff: (path: string, original: string, modified: string) => void;
-  clearPendingDiff: (path: string) => void;
   toggleFolder: (path: string, expanded: boolean) => void;
   collapseAllFolders: () => void;
   setTaskQueue: (tasks: Task[]) => void;
@@ -126,7 +131,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       contextLimit: 128000,
       isAutoCompactEnabled: false,
       isAiPanelOpen: true,
-      pendingDiffs: {},
       expandedFolders: {},
       taskQueue: [],
       playingTaskId: null,
@@ -214,23 +218,30 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           aiMessages: [...state.aiMessages, msg],
         }));
       },
-      updateLastAiMessage: (content) => {
+      updateAiMessage: (id, update) => {
         set((state) => {
-          const msgs = [...state.aiMessages];
-          if (msgs.length > 0) {
-            msgs[msgs.length - 1] = { ...msgs[msgs.length - 1], content };
-          }
-          return { aiMessages: msgs };
+          const index = state.aiMessages.findIndex((message) => message.id === id);
+          if (index === -1) return state;
+          const aiMessages = [...state.aiMessages];
+          aiMessages[index] = { ...aiMessages[index], ...update };
+          return { aiMessages };
         });
       },
-      updateLastAiMessageSteps: (steps, content) => {
-        set((state) => {
-          const msgs = [...state.aiMessages];
-          if (msgs.length > 0) {
-            msgs[msgs.length - 1] = { ...msgs[msgs.length - 1], steps, content };
-          }
-          return { aiMessages: msgs };
-        });
+      markAgentChanges: (sessionId, changes, status) => {
+        const update = (messages: AiMessage[]) => messages.map((message) => ({
+          ...message,
+          steps: message.steps?.map((step) => step.fileChange && changes.has(step.fileChange)
+            ? { ...step, reviewStatus: status }
+            : step),
+        }));
+        const state = get();
+        const active = state.activeChatSessionId === sessionId;
+        const aiMessages = active ? update(state.aiMessages) : state.aiMessages;
+        const chatSessions = state.chatSessions.map((session) => session.id === sessionId
+          ? { ...session, messages: active ? aiMessages : update(session.messages) }
+          : session);
+        set({ aiMessages, chatSessions });
+        void saveSessionsToIDB(chatSessions);
       },
       clearAiMessages: () => {
         set({
@@ -265,10 +276,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             createdAt: new Date().toISOString(),
           };
           const newSessions = [newSession, ...chatSessions];
-          set((state) => ({
+          set({
             chatSessions: newSessions,
             activeChatSessionId: newSession.id,
-          }));
+          });
           saveSessionsToIDB(newSessions);
         }
       },
@@ -362,19 +373,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setAutoCompactEnabled: (enabled) => set({ isAutoCompactEnabled: enabled }),
 
-      setPendingDiff: (path, original, modified) => {
-        set((state) => ({
-          pendingDiffs: { ...state.pendingDiffs, [path]: { original, modified } },
-        }));
-      },
-
-      clearPendingDiff: (path) => {
-        set((state) => {
-          const next = { ...state.pendingDiffs };
-          delete next[path];
-          return { pendingDiffs: next };
-        });
-      },
 
       toggleFolder: (path, expanded) => {
         set((state) => ({
@@ -402,7 +400,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       name: 'vibeforge-workspace',
       partialize: (state) => ({
         activeChatSessionId: state.activeChatSessionId,
-        aiMessages: state.aiMessages,
+        // Full file snapshots live in IndexedDB with the saved chat session.
+        aiMessages: state.aiMessages.map((message) => ({
+          ...message,
+          steps: message.steps?.map((step) => step.fileChange ? { ...step, fileChange: undefined } : step),
+        })),
         approvalMode: state.approvalMode,
         contextLimit: state.contextLimit,
         contextUsedTokens: state.contextUsedTokens,

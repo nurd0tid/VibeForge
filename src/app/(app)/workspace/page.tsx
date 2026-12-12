@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUiStore } from '@/stores/ui.store';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import { useProject } from '@/features/projects/hooks';
+import { useNocoDBStatus } from '@/hooks/useNocoDBStatus';
 import { getField, getFieldBool } from '@/lib/nocodb-fields';
 import {
   ResizableHandle,
@@ -21,7 +22,8 @@ import type { FileNode } from './components/FileTreeNode';
 import { getLanguage, flattenTree } from './components/FileTreeNode';
 import { WorkspaceTaskPanel } from './components/WorkspaceTaskPanel';
 import { ProjectHome } from './components/ProjectHome';
-import { startLiveDiffAnimation } from './agent/live-diff';
+import { collectAgentChanges } from '@/lib/agent-changes';
+import type { AgentFileChange } from '@/lib/agent-changes';
 import { WorkspaceComposer } from './components/WorkspaceComposer';
 import { WorkspaceChatPane } from './components/WorkspaceChatPane';
 import { WorkspaceBrowser } from './components/WorkspaceBrowser';
@@ -94,13 +96,15 @@ export default function WorkspacePage() {
   const router = useRouter();
   const { activeProjectId, openedFolder, openFolder, recentFolders } = useUiStore();
   const { data: project } = useProject(activeProjectId);
+  const { data: nocodb, isPending: isNocoDBPending, isError: isNocoDBError } = useNocoDBStatus();
+  const nocodbLabel = isNocoDBPending ? 'Checking' : isNocoDBError ? 'Offline'
+    : !nocodb?.configured ? 'Off' : nocodb.reachable ? 'Sync' : 'Offline';
   const savedPath = project?.local_path || (project as unknown as Record<string, string>)?.['Local Path'] || '';
   const projectPath = openedFolder?.path || savedPath || '';
   const [pickerOpen, setPickerOpen] = useState(false);
   const projectDefaultBranch = project?.default_branch || (project as unknown as Record<string, string>)?.['Default Branch'] || 'main';
   const openFiles = useWorkspaceStore(s => s.openFiles);
   const activeFilePath = useWorkspaceStore(s => s.activeFilePath);
-  const pendingDiffs = useWorkspaceStore(s => s.pendingDiffs);
 
   // Panel state
   const activePanel = useWorkspaceStore(s => s.activePanel);
@@ -121,7 +125,7 @@ export default function WorkspacePage() {
   const {
     openFile, closeFile, closeAllFiles, closeOtherFiles, setActiveFile,
     updateFileContent, markFileSaved, markFileDeleted, setActivePanel, setBottomTab,
-    addAiMessage, updateLastAiMessage, updateLastAiMessageSteps, clearAiMessages,
+    addAiMessage, updateAiMessage, clearAiMessages,
     triggerCollapseAll, loadChatSession, deleteChatSession, newChatSession, saveChatSession,
     setAgentRunning, setAgentStatusText, setApprovalMode, setContextUsage,
     setAutoCompactEnabled
@@ -146,10 +150,7 @@ export default function WorkspacePage() {
   const [browserDraft, setBrowserDraft] = useState('');
   const [workTab, setWorkTab] = useState<'code' | 'browser'>('code');
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [reviewSettled, setReviewSettled] = useState(false);
-  useEffect(() => {
-    if (isAgentRunning) setReviewSettled(false);
-  }, [isAgentRunning]);
+  const [isRestoringChanges, setIsRestoringChanges] = useState(false);
   const [panelSearch, setPanelSearch] = useState('');
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [skillQuery, setSkillQuery] = useState('');
@@ -165,11 +166,9 @@ export default function WorkspacePage() {
   const aiEndRef = useRef<HTMLDivElement>(null);
   const aiScrollContainerRef = useRef<HTMLDivElement>(null);
   const aiTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const globalAiAbortControllerRef = useRef<AbortController | null>(null);
-  const cancelDiffAnimationRef = useRef<(() => void) | null>(null);
+  const activeRunRef = useRef<AbortController | null>(null);
+  const commandRef = useRef<(command: { action?: string; path?: string; name?: string }) => void>(() => {});
   const editorInstRef = useRef<any>(null);
-  const diffEditorInstRef = useRef<any>(null);
   const monacoRef = useRef<any>(null);
   const decorationsRef = useRef<any>(null);
 
@@ -178,27 +177,46 @@ export default function WorkspacePage() {
 
   const activeFile = openFiles.find((f) => f.path === activeFilePath);
 
+  const cancelAgentRun = useCallback(() => {
+    const store = useWorkspaceStore.getState();
+    if (store.playingTaskId !== null) store.clearTaskQueue();
+    const controller = activeRunRef.current;
+    if (!controller) return false;
+    activeRunRef.current = null;
+    followUpRef.current = '';
+    controller.abort();
+    const reply = store.aiMessages.findLast((message) => message.status === 'running');
+    if (reply?.id) store.updateAiMessage(reply.id, { status: 'stopped' });
+    store.setAgentRunning(false);
+    store.saveChatSession();
+    return true;
+  }, []);
+
+  useEffect(() => () => { cancelAgentRun(); }, [cancelAgentRun, projectPath]);
+
   useEffect(() => {
     loadSessionsFromIDB().then((sessions) => {
       if (sessions && sessions.length > 0) {
-        useWorkspaceStore.setState({ chatSessions: sessions as ChatSession[] });
+        const chatSessions = sessions as ChatSession[];
+        useWorkspaceStore.setState((state) => {
+          const saved = chatSessions.find((session) => session.id === state.activeChatSessionId);
+          if (!saved) return { chatSessions };
+          const aiMessages = state.aiMessages.map((message) => {
+            const previous = message.id && saved.messages.find((candidate) => candidate.id === message.id);
+            if (!previous || !message.steps) return message;
+            return {
+              ...message,
+              steps: message.steps.map((step) => {
+                const change = previous.steps?.find((candidate) => candidate.toolId === step.toolId)?.fileChange;
+                return step.fileChange || !change ? step : { ...step, fileChange: change };
+              }),
+            };
+          });
+          return { aiMessages, chatSessions };
+        });
       }
     });
   }, []);
-
-  // Auto-scroll Monaco when streaming diff changes
-  useEffect(() => {
-    if (!activeFile) return;
-    const diff = pendingDiffs[activeFile.path];
-    if (diff && isAgentRunning && diffEditorInstRef.current) {
-      // get the modified editor instance from diff editor
-      const modifiedEditor = diffEditorInstRef.current.getModifiedEditor();
-      if (modifiedEditor) {
-        const lineCount = modifiedEditor.getModel()?.getLineCount() || 1;
-        modifiedEditor.revealLine(lineCount, 0); // 0 = Smooth scroll
-      }
-    }
-  }, [pendingDiffs, activeFile, isAgentRunning]);
 
   // Auto scroll AI chat panel to bottom on update
   useEffect(() => {
@@ -211,7 +229,9 @@ export default function WorkspacePage() {
     if (msgs.length < 2) return;
     const lastMsg = msgs[msgs.length - 1];
     const secondLast = msgs[msgs.length - 2];
-    const isInterrupted = lastMsg.role === 'assistant' && lastMsg.content === '' && secondLast.role === 'user';
+    const isInterrupted = lastMsg.role === 'assistant' && secondLast.role === 'user'
+      && (lastMsg.status === 'running' || (!lastMsg.status && lastMsg.content === ''))
+      && !lastMsg.steps?.some((step) => step.type === 'tool_call');
     if (isInterrupted && !useWorkspaceStore.getState().isAgentRunning) {
       setTimeout(() => setShowInterruptedBanner(true), 300);
     }
@@ -437,7 +457,7 @@ export default function WorkspacePage() {
   }, [contextUsedTokens, contextLimit, isAutoCompactEnabled, isAgentRunning, addAiMessage, setContextUsage]);
 
   const handleFileClick = useCallback(
-    async (filePath: string, fileName: string) => {
+    async (filePath: string, fileName: string, signal?: AbortSignal) => {
       setEditorOpen(true);
       setWorkTab('code');
       setActivePanel('explorer');
@@ -449,11 +469,12 @@ export default function WorkspacePage() {
       }
       try {
         const res = await fetch(
-          `/api/workspace/file?path=${encodeURIComponent(filePath)}`
+          `/api/workspace/file?path=${encodeURIComponent(filePath)}`,
+          { signal }
         );
         if (!res.ok) return;
         const data = await res.json();
-        openFile(filePath, fileName, data.content || '');
+        if (!signal?.aborted) openFile(filePath, fileName, data.content || '');
       } catch {
       }
     },
@@ -494,14 +515,46 @@ export default function WorkspacePage() {
     return () => window.removeEventListener('keydown', handler);
   }, [handleSave]);
 
+  const resetChatControls = () => {
+    cancelAgentRun();
+    setAiInput('');
+    setPlanDraft('');
+    setControlRequest(null);
+    setShowInterruptedBanner(false);
+  };
+
+  const startNewAgent = () => {
+    resetChatControls();
+    newChatSession();
+    setChatOpen(true);
+    setTimeout(() => aiTextareaRef.current?.focus(), 30);
+  };
+
+  const selectChatSession = (id: string) => {
+    if (useWorkspaceStore.getState().activeChatSessionId !== id) {
+      resetChatControls();
+      saveChatSession();
+      loadChatSession(id);
+    }
+    setChatOpen(true);
+  };
+
+  const clearActiveChat = () => {
+    resetChatControls();
+    clearAiMessages();
+  };
+
+  const closeChatSession = (id: string) => {
+    if (useWorkspaceStore.getState().activeChatSessionId === id) resetChatControls();
+    deleteChatSession(id);
+  };
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && key === 'n' && !e.shiftKey) {
         e.preventDefault();
-        newChatSession();
-        setAiInput('');
-        setTimeout(() => aiTextareaRef.current?.focus(), 30);
+        commandRef.current({ action: 'new-agent' });
       }
       if ((e.metaKey || e.ctrlKey) && key === 'j') {
         e.preventDefault();
@@ -510,14 +563,24 @@ export default function WorkspacePage() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [newChatSession]);
+  }, []);
 
   const runAiStream = async (messagesToRun: { role: string; content: string; model?: string; provider?: string; steps?: AgentStep[] }[], skill: string = '', mode: 'agent' | 'plan' | 'ask' | 'debug' = 'agent') => {
+    if (activeRunRef.current) return false;
+    const controller = new AbortController();
+    activeRunRef.current = controller;
+    const replyId = crypto.randomUUID();
     setAgentRunning(true, 'Thinking...');
-    globalAiAbortControllerRef.current = new AbortController();
-    abortControllerRef.current = globalAiAbortControllerRef.current;
+    addAiMessage({ id: replyId, mode, status: 'running', role: 'assistant', content: '', model: effectiveModelId, provider: effectiveProviderName });
+    saveChatSession();
+    const sessionId = useWorkspaceStore.getState().activeChatSessionId;
+    const ownsRun = () => activeRunRef.current === controller && useWorkspaceStore.getState().activeChatSessionId === sessionId;
+    const canUpdate = () => ownsRun() && !controller.signal.aborted;
 
-    addAiMessage({ role: 'assistant', content: '', model: effectiveModelId, provider: effectiveProviderName });
+    const currentSteps: AgentStep[] = [];
+    let fullContent = '';
+    let iterationStart = 0;
+    let runStatus: 'completed' | 'stopped' | 'failed' = 'failed';
 
     try {
       const response = await fetch('/api/ai/chat', {
@@ -533,28 +596,32 @@ export default function WorkspacePage() {
           projectId: activeProjectId,
           approval: useWorkspaceStore.getState().approvalMode,
         }),
-        signal: globalAiAbortControllerRef.current.signal,
+        signal: controller.signal,
       });
 
-      if (!response.ok) throw new Error('Failed to start chat streaming');
+      if (!response.ok) {
+        const { error } = await response.json().catch(() => ({}));
+        throw new Error(error || 'Failed to start chat streaming');
+      }
       if (!response.body) throw new Error('No response body from chat API');
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let done = false;
       let accumulated = '';
-      const currentSteps: AgentStep[] = [];
-      let fullContent = '';
-
-      while (!done) {
+      let finished = false;
+      let failed = false;
+      while (!finished) {
         const { value, done: doneReading } = await reader.read();
-        done = doneReading;
+        if (!canUpdate()) return false;
+        if (doneReading) break;
         if (value) {
-          const chunk = decoder.decode(value, { stream: !done });
+          const chunk = decoder.decode(value, { stream: true });
           accumulated += chunk;
           const parts = accumulated.split('\n\n');
           accumulated = parts.pop() || '';
+          let appliedFileChange = false;
           for (const part of parts) {
+            if (!canUpdate()) return false;
             if (!part.trim()) continue;
             const lines = part.split('\n').map(l => l.trim()).filter(Boolean);
             const eventLine = lines.find(l => l.startsWith('event:'));
@@ -565,18 +632,25 @@ export default function WorkspacePage() {
             const dataStr = dataLine.replace(/^data:\s*/, '').trim();
 
             if (eventType === 'done') {
-              done = true;
+              finished = true;
               break;
             }
             try {
               const data = JSON.parse(dataStr);
-              if (eventType === 'thought') {
+              if (eventType === 'iteration') {
+                if (fullContent && !fullContent.endsWith('\n\n')) fullContent += '\n\n';
+                iterationStart = fullContent.length;
+                setAgentStatusText('Thinking...');
+              } else if (eventType === 'thought') {
                 currentSteps.push({ type: 'thought', text: data.text });
                 setAgentStatusText(`Thinking: ${(data.text || '').slice(0, 60)}...`);
               } else if (eventType === 'tool_call') {
-                currentSteps.push({ type: 'tool_call', toolId: data.id, toolName: data.name, toolArgs: data.args });
+                currentSteps.push({
+                  type: 'tool_call', toolId: data.id, toolName: data.name, toolArgs: data.args,
+                  approvalId: data.approvalId, needsApproval: Boolean(data.approvalId),
+                });
                 const argHint = data.args?.path || data.args?.command || data.args?.url || '';
-                setAgentStatusText(`Running: ${data.name}${argHint ? ' ' + argHint : ''}`.slice(0, 80));
+                setAgentStatusText(data.approvalId ? 'Waiting for approval' : `Running: ${data.name}${argHint ? ' ' + argHint : ''}`.slice(0, 80));
                 if (data.name === 'open_preview') {
                   let nextUrl = '';
                   const rawUrl = String(data.args?.url || '').trim();
@@ -609,67 +683,51 @@ export default function WorkspacePage() {
                   setTerminalOpen(true);
                   setBottomTab('terminal');
                 }
-                if ((data.name === 'edit_file' || data.name === 'write_file') && data.args?.path) {
-                  const rawFp = String(data.args.path);
-                  const isAbs = /^[a-zA-Z]:[/\\]/.test(rawFp) || rawFp.startsWith('/');
-                  const _fp = isAbs ? rawFp : `${projectPath}/${rawFp}`.replace(/\\/g, '/');
-                  const _fn = _fp.split(/[/\\]/).pop() || 'file';
-                  if (data.name === 'write_file') {
-                    useWorkspaceStore.getState().openFile(_fp, _fn, '');
-                  } else {
-                    await handleFileClick(_fp, _fn);
-                  }
-                  useWorkspaceStore.getState().markFileTag(_fp, data.name === 'write_file' ? 'created' : 'edited');
-                  setEditorOpen(true);
-                  setWorkTab('code');
-                  setActivePanel('explorer');
-                  setIsSidebarOpen(true);
-                  startLiveDiffAnimation(_fp, data.name, data.args, cancelDiffAnimationRef);
-                }
+              } else if (eventType === 'tool_running') {
+                const index = currentSteps.findIndex((step) => step.toolId === data.id);
+                if (index !== -1) currentSteps[index] = { ...currentSteps[index], needsApproval: false };
+                setAgentStatusText(`Running: ${data.name}`);
               } else if (eventType === 'tool_result') {
-                const targetStep = currentSteps.find(s => s.type === 'tool_call' && s.toolId === data.id);
-                if (targetStep) {
-                  targetStep.toolOutput = data.output;
-                  targetStep.isError = data.isError;
-                  targetStep.needsApproval = !!data.needsApproval;
-                  if (!data.isError && !data.needsApproval && targetStep.toolArgs?.path) {
-                    const toolName = targetStep.toolName || '';
-                    if (toolName === 'edit_file' || toolName === 'write_file') {
-                      if (cancelDiffAnimationRef.current) { cancelDiffAnimationRef.current(); cancelDiffAnimationRef.current = null; }
-                      const rawPath = String(targetStep.toolArgs.path);
-                      const isAbsolute = /^[a-zA-Z]:[/\\]/.test(rawPath) || rawPath.startsWith('/');
-                      const fp = isAbsolute ? rawPath : `${projectPath}/${rawPath}`.replace(/\\/g, '/');
-                      const fn = fp.split(/[/\\]/).pop() || 'file';
-                      try {
-                        const res = await fetch(`/api/workspace/file?path=${encodeURIComponent(fp)}`);
-                        if (res.ok) {
-                          const fileData = await res.json();
-                          const newContent = fileData.content || '';
-                          const store = useWorkspaceStore.getState();
-                          const existing = store.openFiles.find(f => f.path === fp);
-                          if (existing) {
-                            store.updateFileContent(fp, newContent);
-                            store.markFileSaved(fp);
-                          } else {
-                            store.openFile(fp, fn, newContent);
-                          }
-                          store.markFileTag(fp, toolName === 'write_file' ? 'created' : 'edited');
-                          store.setActiveFile(fp);
-                        }
-                      } catch {}
-                      if (toolName === 'write_file') refetchTree();
+                const index = currentSteps.findIndex((step) => step.toolId === data.id);
+                if (index !== -1) {
+                  const fileChange: AgentFileChange | undefined = data.fileChange;
+                  currentSteps[index] = {
+                    ...currentSteps[index],
+                    toolOutput: data.output,
+                    isError: data.isError,
+                    needsApproval: false,
+                    skipped: data.skipped,
+                    fileChange,
+                  };
+                  if (fileChange) {
+                    appliedFileChange = true;
+                    const store = useWorkspaceStore.getState();
+                    const existing = store.openFiles.find((file) => file.path === fileChange.path);
+                    if (!existing?.isDirty) {
+                      const name = fileChange.path.split(/[/\\]/).pop() || 'file';
+                      store.openFile(fileChange.path, name, fileChange.after);
+                      if (existing) {
+                        store.updateFileContent(fileChange.path, fileChange.after);
+                        store.markFileSaved(fileChange.path);
+                      }
+                      store.markFileTag(fileChange.path, fileChange.before === null ? 'created' : 'edited');
+                      setEditorOpen(true);
+                      setWorkTab('code');
+                      setActivePanel('explorer');
+                      setIsSidebarOpen(true);
                     }
+                    void refetchTree();
+                    void queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
                   }
                 }
               } else if (eventType === 'content_stream') {
-                const delta = (data.delta || '').replace(/<tool_use>[\s\S]*?<\/tool_use>/g, '').replace(/<[^>]*$/g, '');
-                if (delta.trim()) fullContent += delta;
+                fullContent += data.delta || '';
               } else if (eventType === 'content') {
-                if (data.replace) {
-                  fullContent = data.delta || '';
-                } else {
-                  fullContent += data.delta || '';
-                }
+                if (data.replaceIteration) fullContent = fullContent.slice(0, iterationStart) + (data.delta || '');
+                else fullContent += data.delta || '';
+              } else if (eventType === 'error') {
+                failed = true;
+                fullContent += `\n\n${data.message || 'The agent run failed.'}`;
               } else if (eventType === 'usage') {
                 if (data.total) setContextUsage(data.total, contextLimit);
               }
@@ -677,38 +735,46 @@ export default function WorkspacePage() {
               console.error('Failed to parse SSE JSON', e, dataStr);
             }
           }
-          updateLastAiMessageSteps([...currentSteps], fullContent);
+          if (canUpdate()) {
+            updateAiMessage(replyId, { steps: [...currentSteps], content: fullContent });
+            if (appliedFileChange) saveChatSession();
+          }
         }
       }
-    } catch (err: any) {
-      if (err.name === 'AbortError') {
+      if (!finished) throw new Error('Chat stream ended before the agent finished.');
+      runStatus = failed ? 'failed' : 'completed';
+      return !failed;
+    } catch (error) {
+      if (!ownsRun()) return false;
+      if (controller.signal.aborted) {
+        runStatus = 'stopped';
         toast.info('Generation stopped');
       } else {
-        toast.error(err.message || 'Error occurred during streaming');
-        updateLastAiMessage('An error occurred while communicating with the AI.');
+        const message = error instanceof Error ? error.message : 'Error occurred during streaming';
+        toast.error(message);
+        updateAiMessage(replyId, { content: fullContent || message, steps: [...currentSteps] });
       }
+      return false;
     } finally {
-      const msgs = useWorkspaceStore.getState().aiMessages;
-      const totalChars = msgs.reduce((sum, m) => sum + (m.content?.length || 0) + (m.steps?.reduce((s, st) => s + (st.text?.length || 0) + (st.toolOutput?.length || 0), 0) || 0), 0);
-      const estTokens = Math.round(totalChars / 4);
-      if (estTokens > useWorkspaceStore.getState().contextUsedTokens) {
-        setContextUsage(estTokens, contextLimit);
+      if (ownsRun()) {
+        updateAiMessage(replyId, { status: controller.signal.aborted ? 'stopped' : runStatus });
+        const msgs = useWorkspaceStore.getState().aiMessages;
+        const totalChars = msgs.reduce((sum, m) => sum + (m.content?.length || 0) + (m.steps?.reduce((s, st) => s + (st.text?.length || 0) + (st.toolOutput?.length || 0), 0) || 0), 0);
+        const estTokens = Math.round(totalChars / 4);
+        if (estTokens > useWorkspaceStore.getState().contextUsedTokens) setContextUsage(estTokens, contextLimit);
+        if (mode === 'plan' && runStatus === 'completed' && fullContent.trim()) setPlanDraft(fullContent.trim());
+        const followUp = followUpRef.current.trim();
+        followUpRef.current = '';
+        activeRunRef.current = null;
+        setAgentRunning(false);
+        saveChatSession();
+        if (followUp) sendFollowUpRef.current(followUp);
       }
-      if (mode === 'plan') {
-        const last = useWorkspaceStore.getState().aiMessages.filter((message) => message.role === 'assistant').pop();
-        const text = last?.content?.trim() || '';
-        if (text) setPlanDraft(text);
-      }
-      const followUp = followUpRef.current.trim();
-      followUpRef.current = '';
-      setAgentRunning(false);
-      globalAiAbortControllerRef.current = null;
-      abortControllerRef.current = null;
-      if (followUp) sendFollowUpRef.current(followUp);
     }
   };
 
   const handleResumeTask = async () => {
+    if (activeRunRef.current) return;
     const msgs = useWorkspaceStore.getState().aiMessages;
     if (msgs.length < 2) return;
     const lastMsg = msgs[msgs.length - 1];
@@ -717,7 +783,9 @@ export default function WorkspacePage() {
     let messagesToRun = [...msgs];
     let skill = '';
 
-    if (lastMsg.role === 'assistant' && !lastMsg.content && secondLast.role === 'user') {
+    const interrupted = lastMsg.status === 'running' || (!lastMsg.status && !lastMsg.content);
+    const usedTools = lastMsg.steps?.some((step) => step.type === 'tool_call');
+    if (lastMsg.role === 'assistant' && interrupted && !usedTools && secondLast.role === 'user') {
       messagesToRun = msgs.slice(0, -1);
       const lcMsg = secondLast.content.toLowerCase().trim();
       if (lcMsg === 'umb' || lcMsg === 'update memory' || lcMsg === 'sync memory' || lcMsg === 'update memory bank') {
@@ -732,10 +800,13 @@ export default function WorkspacePage() {
 
     useWorkspaceStore.setState({ aiMessages: messagesToRun });
     setShowInterruptedBanner(false);
-    await runAiStream(messagesToRun, skill);
+    const mode = lastMsg.mode || agentMode;
+    setAgentMode(mode);
+    await runAiStream(messagesToRun, skill, mode);
   };
 
   const handlePlayTask = async (task: import('@/types').Task) => {
+    if (activeRunRef.current) return;
     const { setPlayingTaskId, dequeueTask, addAiMessage } = useWorkspaceStore.getState();
     setPlayingTaskId(task.Id);
 
@@ -757,43 +828,41 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     addAiMessage({ role: 'user', content: prompt });
 
     try {
-      await runAiStream(newMsgs, 'task-play-workflow');
-      await fetch(`/api/tasks/${task.Id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ Status: 'done' }),
-      }).catch(() => {});
+      if (await runAiStream(newMsgs, 'task-play-workflow')) {
+        await fetch(`/api/tasks/${task.Id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ Status: 'done' }),
+        }).catch(() => {});
+      }
     } finally {
-      dequeueTask(task.Id);
-      setPlayingTaskId(null);
-      const { taskQueue: remaining } = useWorkspaceStore.getState();
-      if (remaining.length > 0) {
-        const nextTask = remaining[0];
-        await handlePlayTask(nextTask);
+      if (useWorkspaceStore.getState().playingTaskId === task.Id) {
+        dequeueTask(task.Id);
+        setPlayingTaskId(null);
+        const { taskQueue: remaining } = useWorkspaceStore.getState();
+        if (remaining.length > 0) await handlePlayTask(remaining[0]);
       }
     }
   };
 
   const handlePlayAll = async (tasks: import('@/types').Task[]) => {
-    if (tasks.length === 0) return;
+    if (tasks.length === 0 || activeRunRef.current) return;
     const { setTaskQueue, setPlayingTaskId } = useWorkspaceStore.getState();
     setTaskQueue(tasks.slice(1));
     setPlayingTaskId(tasks[0].Id);
     await handlePlayTask(tasks[0]);
   };
 
-  const handleStopTask = () => {
-    const { clearTaskQueue, setPlayingTaskId } = useWorkspaceStore.getState();
-    if (globalAiAbortControllerRef.current) {
-      globalAiAbortControllerRef.current.abort();
+  const stopAgent = () => {
+    if (cancelAgentRun()) {
+      setControlRequest(null);
+      toast.info('Generation stopped');
     }
-    setPlayingTaskId(null);
-    clearTaskQueue();
   };
 
   const handleSendAiMessage = async (override?: string, modeOverride?: 'agent' | 'plan' | 'ask' | 'debug') => {
     const source = typeof override === 'string' ? override : aiInput;
-    if (!source.trim()) return;
+    if (!source.trim() || activeRunRef.current) return;
     const userMsg = source.trim();
     const outboundMode = modeOverride || agentMode;
     setAiInput('');
@@ -802,11 +871,11 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
 
     // Handle slash commands locally
     if (userMsg === '/new') {
-      newChatSession();
+      startNewAgent();
       return;
     }
     if (userMsg === '/clear') {
-      clearAiMessages();
+      clearActiveChat();
       return;
     }
     if (userMsg === '/mcp-list') {
@@ -957,12 +1026,8 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
 
     addAiMessage({ role: 'user', content: userMsg });
 
-    if (!activeChatSessionId) {
-      setTimeout(() => saveChatSession(), 0);
-    }
-
     setShowInterruptedBanner(false);
-    await runAiStream([...aiMessages, { role: 'user', content: userMsg }], skill, outboundMode);
+    await runAiStream(useWorkspaceStore.getState().aiMessages, skill, outboundMode);
   };
   useEffect(() => {
     sendFollowUpRef.current = (text) => { void handleSendAiMessage(text); };
@@ -1076,7 +1141,7 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
           <WorkspaceTaskPanel 
             onPlayTask={handlePlayTask}
             onPlayAll={handlePlayAll}
-            onStop={handleStopTask}
+            onStop={stopAgent}
           />
         );
     }
@@ -1100,102 +1165,111 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
   };
 
   const activitySteps = [...visibleMessages].reverse().find((message) => message.role === 'assistant')?.steps || [];
-  const changedFiles = [...new Set(activitySteps.flatMap((step) => {
-    if (step.toolName !== 'edit_file' && step.toolName !== 'write_file') return [];
-    const raw = String(step.toolArgs?.path || '');
-    return raw ? [raw] : [];
-  }))];
   const terminalSteps = activitySteps.filter((step) => step.toolName === 'run_command');
-  const reviewFiles = reviewSettled ? [] : changedFiles;
+  const changesInChat = visibleMessages.flatMap((message) => message.steps?.flatMap((step) =>
+    step.fileChange && !step.reviewStatus ? [step.fileChange] : []
+  ) ?? []);
+  const pendingDiffs = collectAgentChanges(changesInChat);
+  const reviewFiles = Array.from(pendingDiffs.keys());
+  const activeDiff = activeFile && pendingDiffs.get(activeFile.path);
   const showActivity = isAgentRunning || reviewFiles.length > 0 || terminalSteps.length > 0;
 
-  const openReview = () => {
-    const raw = changedFiles[0];
-    if (!raw) return;
-    const absolute = /^[a-zA-Z]:[/\\]/.test(raw) || raw.startsWith('/');
-    const full = absolute ? raw : `${projectPath}/${raw}`.replace(/\\/g, '/');
-    const name = full.split(/[/\\]/).pop() || 'file';
+  const openReview = (path = reviewFiles[0]) => {
+    const change = pendingDiffs.get(path);
+    if (!change) return;
+    const store = useWorkspaceStore.getState();
+    if (store.openFiles.some((file) => file.path === path)) store.setActiveFile(path);
+    else store.openFile(path, path.split(/[/\\]/).pop() || 'file', change.after);
     setEditorOpen(true);
     setWorkTab('code');
     setIsSidebarOpen(true);
-    void handleFileClick(full, name);
   };
 
-  function resolveChangedPath(raw: string) {
-    const absolute = /^[a-zA-Z]:[/\\]/.test(raw) || raw.startsWith('/');
-    return (absolute ? raw : `${projectPath}/${raw}`).replace(/\\/g, '/');
-  }
-
-  async function undoAllEdits() {
+  async function revertChanges(changes: AgentFileChange[]) {
     const store = useWorkspaceStore.getState();
-    let restored = 0;
-    for (const raw of changedFiles) {
-      const full = resolveChangedPath(raw);
-      const diff = store.pendingDiffs[full];
-      const open = store.openFiles.find((file) => file.path === full);
-      if (open?.tag === 'created') {
-        await fetch(`/api/workspace/file?path=${encodeURIComponent(full)}`, { method: 'DELETE' });
-        store.closeFile(full);
-        store.clearPendingDiff(full);
-        restored += 1;
-        continue;
-      }
-      if (!diff) continue;
-      await fetch('/api/workspace/file', {
-        method: 'PUT',
+    const sessionId = store.activeChatSessionId;
+    const candidates = Array.from(collectAgentChanges(changes).values());
+    const reversible = candidates.filter((change) => !change.conflicted &&
+      !store.openFiles.some((file) => file.path === change.path && file.isDirty));
+    if (!candidates.length) return true;
+    if (isRestoringChanges) return false;
+
+    setIsRestoringChanges(true);
+    try {
+      const res = await fetch('/api/workspace/apply-tool', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: full, content: diff.original }),
+        body: JSON.stringify({ name: 'revert_changes', projectPath, changes: reversible }),
       });
-      store.updateFileContent(full, diff.original);
-      store.markFileSaved(full);
-      store.clearPendingDiff(full);
-      restored += 1;
+      if (!res.ok) throw new Error('Could not undo the selected changes.');
+      const { restored }: { restored: string[] } = await res.json();
+      const restoredPaths = new Set(restored);
+      for (const change of reversible) {
+        if (!restoredPaths.has(change.path)) continue;
+        const open = useWorkspaceStore.getState().openFiles.find((file) => file.path === change.path);
+        if (!open || open.isDirty) continue;
+        if (change.before === null) store.closeFile(change.path);
+        else {
+          store.updateFileContent(change.path, change.before);
+          store.markFileSaved(change.path);
+        }
+      }
+      store.markAgentChanges(sessionId, new Set(changes.filter((change) => restoredPaths.has(change.path))), 'reverted');
+      if (restored.length) {
+        toast.success(restored.length === 1 ? 'Undid 1 file.' : `Undid ${restored.length} files.`);
+        void refetchTree();
+        void queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
+      }
+      const skipped = candidates.length - restored.length;
+      if (skipped) toast.error(`Could not undo ${skipped} file${skipped === 1 ? '' : 's'} with other changes.`);
+      return skipped === 0 && useWorkspaceStore.getState().activeChatSessionId === sessionId;
+    } catch {
+      toast.error('Could not undo the selected changes.');
+      return false;
+    } finally {
+      setIsRestoringChanges(false);
     }
-    if (restored === 0) toast.error('These edits are already in the files, so there is nothing left to undo.');
-    else toast.success(restored === 1 ? 'Undid 1 file.' : `Undid ${restored} files.`);
-    setReviewSettled(true);
-    void refetchTree();
   }
 
   function keepAllEdits() {
     const store = useWorkspaceStore.getState();
-    for (const raw of changedFiles) store.clearPendingDiff(resolveChangedPath(raw));
-    setReviewSettled(true);
+    store.markAgentChanges(store.activeChatSessionId, new Set(changesInChat), 'kept');
+    for (const path of reviewFiles) store.markFileTag(path, null);
   }
 
-  function rewindChat(index: number, mode: 'keep' | 'revert') {
+  async function rewindChat(index: number, mode: 'keep' | 'revert') {
+    resetChatControls();
+    if (mode === 'revert') {
+      const changes = visibleMessages.slice(index + 1).flatMap((message) => message.steps?.flatMap((step) =>
+        step.fileChange && step.reviewStatus !== 'reverted' ? [step.fileChange] : []
+      ) ?? []);
+      if (!await revertChanges(changes)) return;
+    }
     const kept = visibleMessages.slice(0, index + 1);
-    const text = kept[kept.length - 1]?.role === 'user' ? kept[kept.length - 1].content : '';
+    const text = kept.at(-1)?.role === 'user' ? kept.at(-1)?.content || '' : '';
     useWorkspaceStore.setState({ aiMessages: kept });
     setAiInput(text);
-    if (mode === 'revert') void undoAllEdits();
-    else keepAllEdits();
-    setTimeout(() => saveChatSession(), 0);
+    saveChatSession();
     setTimeout(() => aiTextareaRef.current?.focus(), 40);
   }
 
-  const stopAgent = () => {
-    followUpRef.current = '';
-    globalAiAbortControllerRef.current?.abort();
-    globalAiAbortControllerRef.current = null;
-    abortControllerRef.current = null;
-    setAgentRunning(false);
-  };
-
-  const startNewAgent = () => {
-    newChatSession();
+  const interruptWithFollowUp = (text: string) => {
+    if (!activeRunRef.current) return;
+    followUpRef.current = text;
     setAiInput('');
-    setChatOpen(true);
-    setTimeout(() => aiTextareaRef.current?.focus(), 30);
+    activeRunRef.current.abort();
   };
 
-  const commandRef = useRef<(command: { action?: string; path?: string; name?: string }) => void>(() => {});
   useEffect(() => {
     commandRef.current = (command) => {
       const action = command?.action;
       if (action === 'new-agent') startNewAgent();
-      if (action === 'open-folder') setPickerOpen(true);
+      if (action === 'open-folder') {
+        cancelAgentRun();
+        setPickerOpen(true);
+      }
       if (action === 'open-path' && command.path) {
+        cancelAgentRun();
         openFolder({ path: command.path, name: command.name || command.path.split(/[/\\]/).filter(Boolean).pop() || command.path });
         setPickerOpen(false);
       }
@@ -1257,11 +1331,11 @@ const composer = (
       setAiInput={setAiInput}
       startNewAgent={startNewAgent}
       setSessionsMenuOpen={setSessionsMenuOpen}
-      clearAiMessages={clearAiMessages}
+      clearAiMessages={clearActiveChat}
       aiTextareaRef={aiTextareaRef}
       sessionsMenuOpen={sessionsMenuOpen}
       chatSessions={chatSessions}
-      loadChatSession={loadChatSession}
+      loadChatSession={selectChatSession}
       skillMenuOpen={skillMenuOpen}
       setSkillMenuOpen={setSkillMenuOpen}
       skillQuery={skillQuery}
@@ -1286,10 +1360,10 @@ const composer = (
       activityFilesOpen={activityFilesOpen}
       stopAgent={stopAgent}
       openReview={openReview}
-      undoAll={() => { void undoAllEdits(); }}
+      undoAll={() => { void revertChanges(changesInChat); }}
+      isRestoringChanges={isRestoringChanges}
       keepAll={keepAllEdits}
-      followUpRef={followUpRef}
-      globalAiAbortControllerRef={globalAiAbortControllerRef}
+      interruptWithFollowUp={interruptWithFollowUp}
       agentMode={agentMode}
       isEmptyChat={isEmptyChat}
       modeMenuOpen={modeMenuOpen}
@@ -1438,7 +1512,7 @@ const composer = (
                               <div className="flex h-[35px] shrink-0 overflow-x-auto bg-[#181818] scrollbar-none">
                   {openFiles.map((file) => {
                                   const isTabActive = workTab === 'code' && file.path === activeFilePath;
-                    const hasDiff = !!pendingDiffs[file.path];
+                    const hasDiff = pendingDiffs.has(file.path);
                                   const marked = file.isDirty || hasDiff;
                     return (
                       <div
@@ -1511,22 +1585,21 @@ const composer = (
                                       <span className={`truncate text-[12px] ${i === arr.length - 1 ? 'text-[#d6d6d6]' : 'text-[#8a8a8a]'}`}>{part}</span>
                     </span>
                                   ))}
-                    {activeFile.isDirty && !pendingDiffs[activeFile.path] && (
+                    {activeFile.isDirty && !activeDiff && (
                                     <span className="ml-auto shrink-0 text-[11px] text-[#c8a15a]">{isSaving ? 'Saving…' : 'M'}</span>
                     )}
                   </div>
                 )}
                               <div className="relative min-h-0 flex-1">
                   {activeFile ? (
-                    pendingDiffs[activeFile.path] ? (
+                    activeDiff ? (
                       <MonacoDiffEditor
                         height="100%"
                         language={getLanguage(activeFile.name)}
                         theme="vs-dark"
-                        original={pendingDiffs[activeFile.path].original}
-                        modified={pendingDiffs[activeFile.path].modified}
-                                      onMount={(editor) => { diffEditorInstRef.current = editor; }}
-                                      options={{ readOnly: true, minimap: { enabled: true }, fontSize: 13, fontFamily: "'JetBrains Mono', 'Geist Mono', Menlo, monospace", renderSideBySide: false, scrollBeyondLastLine: false, automaticLayout: true, lineHeight: 20 }}
+                        original={activeDiff.before ?? ''}
+                        modified={activeDiff.after}
+                                      options={{ readOnly: true, minimap: { enabled: true }, fontSize: 13, fontFamily: "'JetBrains Mono', 'Geist Mono', Menlo, monospace", renderSideBySide: true, useInlineViewWhenSpaceIsLimited: false, scrollBeyondLastLine: false, automaticLayout: true, lineHeight: 20 }}
                       />
                     ) : (
                       <MonacoEditor
@@ -1577,7 +1650,7 @@ const composer = (
                       setApprovalMode={setApprovalMode}
                       isAutoCompactEnabled={isAutoCompactEnabled}
                       setAutoCompactEnabled={setAutoCompactEnabled}
-                      clearAiMessages={clearAiMessages}
+                      clearAiMessages={clearActiveChat}
                       projectName={project?.name || 'VibeForge'}
                       composer={composer}
                       aiScrollContainerRef={aiScrollContainerRef}
@@ -1598,8 +1671,8 @@ const composer = (
                       onClose={() => setChatOpen(false)}
                       sessions={chatSessions}
                       activeSessionId={activeChatSessionId}
-                      onSelectSession={(id) => { loadChatSession(id); setChatOpen(true); }}
-                      onCloseSession={(id) => deleteChatSession(id)}
+                      onSelectSession={selectChatSession}
+                      onCloseSession={closeChatSession}
                       onNewAgent={startNewAgent}
                       onRewind={rewindChat}
                     />}
@@ -1744,6 +1817,7 @@ const composer = (
         <span className="px-1.5">LF</span>
         {activeFile && <span className="px-1.5">{getLanguage(activeFile.name)}</span>}
         <span className="max-w-[240px] truncate px-1.5">{effectiveProviderName} · {modelLabel}</span>
+        <Link href="/settings" className="px-1.5 hover:bg-white/15" title="NocoDB settings">NocoDB {nocodbLabel}</Link>
         {branchMenuOpen && gitInfo?.isRepo && (
           <div className="absolute bottom-6 left-1 z-50 max-h-64 w-56 overflow-y-auto rounded-md border border-black/20 bg-[#1c1c1c] py-1 text-[#e8e8e8] shadow-xl">
             {(gitInfo.branches?.length ? gitInfo.branches : [gitInfo.branch || 'main']).map((name) => (

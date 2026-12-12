@@ -27,10 +27,9 @@ AI agent instructions must **never** live in `README.md`. They belong in the fol
 | File | Purpose |
 |------|---------|
 | `AGENTS.md` | Primary agent constitution — read first |
-| `CLAUDE.md` | Claude-specific entry point and overrides |
-| `AI.md` | Universal AI behavior rules and operating loop |
-| `.clinerules` | Workflow rules and done criteria for Cline-based agents |
-| `MASTER_PROMPT.md` | Full development prompt for new agent sessions |
+| `docs/agent/AI.md` | Universal AI behavior rules and operating loop |
+| `docs/agent/IMPLEMENTATION_WORKFLOW.md` | Workflow rules and done criteria |
+| `docs/agent/MASTER_PROMPT.md` | Full development prompt for new agent sessions |
 | `docs/ai/` | Detailed AI rules (this folder) |
 
 ---

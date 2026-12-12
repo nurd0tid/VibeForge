@@ -12,14 +12,14 @@ Reads context and source files, defines in-scope and out-of-scope boundaries, br
 - Before writing any code for a non-trivial change
 
 # Process
-1. Read AGENTS.md, memory bank files, `docs/agent/HOW_VIBEFORGE_WORKS.md`, `SESSION.md`, and `NEXT_ACTION.md`
+1. Read AGENTS.md, memory bank files, `docs/agent/HOW_VIBEFORGE_WORKS.md`, `docs/agent/SESSION.md`, and `docs/agent/NEXT_ACTION.md`
 2. Clarify scope: what is in and what is out
 3. Identify affected modules and files by searching the codebase
 4. Break work into phases (e.g., Phase 1: Data layer, Phase 2: UI, Phase 3: Tests)
 5. Break each phase into atomic tasks (max 2-4 hours each)
 6. Estimate effort per task (S/M/L)
 7. Identify dependencies and blockers
-8. Write plan to `NEXT_ACTION.md` and surface in chat
+8. Write plan to `docs/agent/NEXT_ACTION.md` and surface in chat
 9. Update memory bank with new plan context
 
 # Rationalizations
@@ -40,5 +40,5 @@ Reads context and source files, defines in-scope and out-of-scope boundaries, br
 - [ ] Plan is written and visible in chat
 - [ ] Every task is ≤ one logical unit of work
 - [ ] Dependencies and blockers are explicitly listed
-- [ ] `NEXT_ACTION.md` is updated with phases and tasks
+- [ ] `docs/agent/NEXT_ACTION.md` is updated with phases and tasks
 - [ ] Memory bank updated with new scope context

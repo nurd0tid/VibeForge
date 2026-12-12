@@ -11,7 +11,7 @@ This document defines the phased development plan for VibeForge, from initial br
 - Remove all KarsaDesk branding (including code, comments, config, and metadata).
 - Rename the project to VibeForge across all files (package.json, README, titles, favicons).
 - Delete any invalid or non-functional old dashboard structure.
-- Set up all AI rules and documentation files (AGENTS.md, CLAUDE.md, AI.md, .clinerules, MASTER_PROMPT.md, docs/).
+- Set up all AI rules and documentation files (AGENTS.md and docs/agent/).
 - Prepare an open-source-friendly README.md with setup instructions, tech stack, and contribution guidelines.
 
 ---

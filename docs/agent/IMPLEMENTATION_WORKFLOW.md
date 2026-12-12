@@ -1,25 +1,12 @@
-# VibeForge — .clinerules
+# VibeForge implementation workflow
 
-These rules govern all AI agent behavior when working on the VibeForge codebase. They are loaded automatically by Cline, Roo Code, and compatible agents.
+Use this workflow when implementing changes in VibeForge.
 
 ---
 
 ## Required Reading
 
-Before making any code changes, read the following documents in order:
-
-| Priority | Document | Purpose |
-|----------|----------|---------|
-| 1 | `AGENTS.md` | Agent constitution and project rules |
-| 2 | `CLAUDE.md` | Agent entry point (references AGENTS.md) |
-| 3 | `AI.md` | Universal operating loop and behavioral rules |
-| 4 | `SESSION.md` | Current phase, recent changes, blockers |
-| 5 | `NEXT_ACTION.md` | Next concrete action to take |
-| 6 | `docs/ai/project-context.md` | Current architectural state |
-| 7 | `docs/standards/definition-of-done.md` | Strict definition of done |
-| 8 | `docs/workflow/development-workflow.md` | Standard development workflow |
-| 9 | `docs/ui-ux/ui-ux-standard.md` | UI/UX design philosophy |
-| 10 | `docs/database/nocodb-schema.md` | NocoDB table schema |
+Follow the reading order in [AGENTS.md](../../AGENTS.md). Use the [development workflow](../workflow/development-workflow.md), [UI standards](../ui-ux/ui-ux-standard.md), and [NocoDB schema](../database/nocodb-schema.md) for changes in those areas.
 
 ---
 
@@ -32,7 +19,7 @@ A task is **NOT** done if any of the following are true:
 - `pnpm run typecheck` fails.
 - `pnpm run lint` has errors in modified files.
 - Acceptance criteria are incomplete.
-- NocoDB sync is missing (tasks, logs, agent runs).
+- Required NocoDB sync is missing for a connected workspace (tasks, logs, agent runs).
 - Daily log has not been created.
 - Project context update is needed but not done.
 - UI states (loading, empty, error) are missing.
@@ -46,9 +33,9 @@ If a task cannot be completed, use one of these statuses: `blocked`, `in_progres
 
 Do not only report progress in chat. All progress **must** be persisted to:
 
-- **NocoDB** — daily logs, task status updates, agent run records.
+- **NocoDB** — daily logs, task status updates, and agent run records when connected.
 - **Memory Bank** — `.vibeforge/memory-bank/` files (`activeContext.md`, `progress.md`, `decisionLog.md`).
-- **Session Files** — `SESSION.md` and `NEXT_ACTION.md`.
+- **Session Files** — `docs/agent/SESSION.md` and `docs/agent/NEXT_ACTION.md`.
 
 ---
 
@@ -56,13 +43,11 @@ Do not only report progress in chat. All progress **must** be persisted to:
 
 After completing any task:
 
-1. Update the task status in NocoDB.
-2. Create a daily log entry summarizing the work.
+1. Update task status and daily logs in a connected NocoDB workspace.
+2. Record changes and verification in the session notes.
 3. Update project context files if architecture, features, or roadmap changed.
-4. Update `SESSION.md` and `NEXT_ACTION.md`.
-5. Pick the next pending task and continue.
-
-Do not stop after one task unless explicitly told to.
+4. Update `docs/agent/SESSION.md` and `docs/agent/NEXT_ACTION.md`.
+5. Continue with pending work covered by the current request.
 
 ---
 

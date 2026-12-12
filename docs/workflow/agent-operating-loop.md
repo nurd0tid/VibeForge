@@ -5,7 +5,7 @@ Agents operating within VibeForge must strictly adhere to the following executio
 ## The 14-Step Loop
 
 1. **Context Initialization & Verification:** 
-   Locate and ingest the core documents (`README.md`, `CLAUDE.md`, `AI.md`, `.clinerules`, `NEXT_ACTION.md`, and `.vibeforge/memory-bank.md`). Validate that the current platform, dependencies, and environment are fully loaded.
+   Locate and ingest the core documents (`README.md`, `AGENTS.md`, `docs/agent/AI.md`, `docs/agent/NEXT_ACTION.md`, and `.vibeforge/memory-bank.md`). Validate that the current platform, dependencies, and environment are fully loaded.
 2. **Task Identification:** 
    Query the NocoDB `tasks` table to pull the current active ticket (`in-progress`). Identify its scope and constraints.
 3. **Acceptance Criteria Verification:** 

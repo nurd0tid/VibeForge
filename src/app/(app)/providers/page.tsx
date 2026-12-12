@@ -64,7 +64,10 @@ function useCreateProvider() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('Failed to create provider');
+      if (!res.ok) {
+        const { error } = await res.json().catch(() => ({}));
+        throw new Error(error || 'Failed to create provider');
+      }
       return res.json() as Promise<Provider>;
     },
     onSuccess: () => {
@@ -96,7 +99,10 @@ function useUpdateProvider() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('Failed to update provider');
+      if (!res.ok) {
+        const { error } = await res.json().catch(() => ({}));
+        throw new Error(error || 'Failed to update provider');
+      }
       return res.json() as Promise<Provider>;
     },
     onSuccess: () => {
@@ -186,6 +192,7 @@ export default function ProvidersPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          providerId: editProviderId,
           type: currentPreset.type,
           baseUrl: watch('base_url'),
           apiKeyMode: watch('apiKeyMode'),
@@ -218,6 +225,7 @@ export default function ProvidersPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          providerId: editProviderId,
           type: currentPreset.type,
           baseUrl: watch('base_url'),
           apiKeyMode: watch('apiKeyMode'),
@@ -330,9 +338,11 @@ export default function ProvidersPage() {
       setValue('is_active', getFieldBool(rec, 'is_active', 'Is Active'));
       setValue('supports_reasoning', getFieldBool(rec, 'supports_reasoning', 'Supports Reasoning'));
       setValue('supports_tools', getFieldBool(rec, 'supports_tools', 'Supports Tools'));
-      setValue('apiKeyMode', localConfig.apiKeyMode || 'env');
+      setValue('context_window', Number(getField(rec, 'context_window', 'Context Window') || 128000));
+      setValue('max_output_tokens', Number(getField(rec, 'max_output_tokens', 'Max Output Tokens') || -1));
+      setValue('apiKeyMode', localConfig.apiKeyMode || (localConfig.hasDirectApiKey ? 'direct-local' : 'env'));
       setValue('apiKeyEnvName', localConfig.apiKeyEnvName || '');
-      setValue('directApiKey', localConfig.directApiKey || '');
+      setValue('directApiKey', '');
 
       setIsDialogOpen(true);
     } catch (err: any) {
@@ -343,21 +353,15 @@ export default function ProvidersPage() {
   const handleInlineTest = async (provider: Provider) => {
     setIsInlineTestingId(provider.Id);
     try {
-      const res = await fetch(`/api/providers/${provider.Id}`);
-      if (!res.ok) throw new Error('Failed to fetch provider details');
-      const detail = await res.json();
-      const localConfig = detail.localConfig || {};
       const rec = provider as unknown as Record<string, unknown>;
 
       const testRes = await fetch('/api/providers/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          providerId: provider.Id,
           type: provider.type,
           baseUrl: getField(rec, 'base_url', 'Base URL'),
-          apiKeyMode: localConfig.apiKeyMode || 'env',
-          apiKeyEnvName: localConfig.apiKeyEnvName,
-          directApiKey: localConfig.directApiKey,
         }),
       });
       const data = await testRes.json();
@@ -523,7 +527,7 @@ export default function ProvidersPage() {
                             id="provider-direct-key" 
                             type={showKey ? 'text' : 'password'} 
                             {...register('directApiKey')} 
-                            placeholder="sk-..." 
+                            placeholder={editProviderId ? 'Leave blank to keep the saved key' : 'sk-...'}
                           />
                           <Button 
                             type="button" 
@@ -535,7 +539,7 @@ export default function ProvidersPage() {
                             {showKey ? 'Hide' : 'Show'}
                           </Button>
                         </div>
-                        <p className="text-xs text-muted-foreground">Stored locally in .vibeforge/providers.local.json. Not synced to cloud.</p>
+                        <p className="text-xs text-muted-foreground">The key is saved on this device.</p>
                       </div>
                     )}
 

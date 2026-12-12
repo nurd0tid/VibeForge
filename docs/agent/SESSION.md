@@ -1,0 +1,97 @@
+# SESSION.md — Current Project Session
+
+This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
+
+---
+
+## Current Goal
+
+**VibeForge MVP** — Build a fully functional AI Coding Workspace with autonomous tool execution, visual agent activity timeline, and full provider management.
+
+## Current Phase
+
+**Desktop app and first-run workspace**
+
+The workspace fills the window. Opening the app with no folder shows a project home: Open project, Clone repo, and recent folders. A newer GitHub release shows an in-app Restart / Later notice. List pages stay empty when NocoDB is not configured. The beginner guide is `docs/agent/VIBE_CODING.md`. Desktop installers are built with `pnpm desktop:build` and published from a `v*` tag.
+
+Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`, and `agent/live-diff.ts`. The agent stream stays in the workspace page so the running loop was not rewritten. `pnpm release` runs typecheck, lint, test, and build before tagging.
+
+## Key Changes This Session
+
+### Repository cleanup and desktop agent E2E — 2026-12-12
+
+Root agent instructions now start at [AGENTS.md](../../AGENTS.md). The implementation workflow, bootstrap prompt, recovery steps, session notes, and backlog live under `docs/agent/`. Claude and Cursor use short pointers. The README lists all 23 mentions from the workspace menu and documents the desktop release flow.
+
+The packaged app was tested on an Intel Mac with an isolated profile, a temporary Git project, an OpenAI-compatible fixture, and NocoDB off.
+
+| Scenario | Verified behavior |
+|---|---|
+| Provider setup | Test Connection and Save Provider succeeded while NocoDB was off. The provider remained available after restarting. |
+| Plan and Build | Plan read the project and refused a file creation. Build received the edited plan and switched to Agent mode. |
+| Ask | Ask read the file and blocked both an edit and a shell command. The disk and Git checks confirmed no changes. |
+| Debug | The chat displayed the expanded shell error with exit code 7. Debug applied a patch and displayed its inline diff. Keep All preserved a patch, and Revert Files restored it. |
+| Agent review | The chat retained the old and new code for an edit and a new file. Monaco displayed both panes. Undo All restored the existing file and removed the new file. |
+| Manual approval | The proposed change appeared before it touched disk. Allow applied the first edit, Skip omitted the second, and the same run delivered its final answer. Stop cancelled a waiting approval before it wrote. |
+| Recovery | Undo restored a pending change after restarting. A separate conflict check preserved an intervening edit on disk. Stopping a run no longer prompted resume after restart. |
+| Failure and cancellation | Chat displayed a provider 429 and an edit that could not find its original text. Stop and switching chats disconnected the slow provider within about 1.4 and 1.1 seconds respectively. |
+| Onboarding and navigation | The workspace footer displayed the project and NocoDB state. Projects, Tasks, Schedule, Logs, and Agents showed content or empty states. The loading boundary was added for route transitions. |
+
+Run the fixture with `node scripts/desktop-agent-fixture.mjs`. Its base URL is `http://127.0.0.1:39875/v1` and the model is `desktop-agent-fixture`. Use a disposable folder with a `fixture.ts` that contains `export const greeting = 'before';`. The fixture logs each selected mode, tool result, edited plan, and cancellation. The UI prompts and exact scenarios are documented in the fixture source.
+
+The desktop build, typecheck, and 11 tests passed. Lint reported 0 errors and 65 warnings. Paid provider behavior and desktop packaging for other platforms require separate verification.
+
+Changes in this pass
+
+- Instructions and references — `AGENTS.md`, `.claude/CLAUDE.md`, `.cursor/rules/vibeforge.mdc`, `README.md`, `CONTRIBUTING.md`, `INDEX.md`, the moved agent documents, and their references in `docs/`.
+- Agent runtime — `src/app/api/ai/chat/route.ts`, `src/app/api/workspace/apply-tool/route.ts`, `src/lib/agent-file-edit.ts`, `src/lib/agent-changes.ts`, `src/lib/agent-stream.ts`, and `src/lib/pending-agent-approval.ts`.
+- Workspace UI — `src/app/(app)/workspace/page.tsx`, `AiMessageBubble.tsx`, `WorkspaceChatPane.tsx`, `WorkspaceComposer.tsx`, and `src/stores/workspace.store.ts`. Removed the old live diff animation that inferred file snapshots from the editor.
+- Onboarding and status — `src/app/(app)/layout.tsx`, `src/app/(app)/loading.tsx`, `src/components/layout/StatusBar.tsx`, and `src/hooks/useNocoDBStatus.ts`.
+- Tests — `scripts/desktop-agent-fixture.mjs`, `src/lib/agent-changes.test.ts`, and `src/lib/agent-stream.test.ts`.
+
+### Desktop provider setup and chat cancellation — 2026-12-12
+
+- Provider setup works without NocoDB. Desktop builds save local provider settings and keys to Electron user data. Existing NocoDB provider records remain available when connected.
+- Stop cancels the provider stream and shell command. Starting or selecting another chat cancels the active run and saves its partial response in the original session.
+- Mac Intel desktop E2E covered local provider save and chat, Stop, switching to a new or existing chat, and stopping a running command. The local OpenAI-compatible endpoint used a fixture key.
+- Provider settings survived a desktop restart. The packaged build excluded a synthetic provider config from the app bundle. A separate local NocoDB fixture verified legacy provider CRUD, key migration, and cancelled run status.
+- Desktop packaging, TypeScript, and all seven tests passed. ESLint reported zero errors and 67 warnings.
+
+Changed files
+
+- Desktop and build — `desktop/main.cjs`, `next.config.ts`, `tsconfig.json`
+- Provider storage and API — `src/lib/local-config.ts`, `src/lib/nocodb.ts`, `src/lib/nocodb-fields.ts`, `src/lib/providers.ts`, `src/app/api/providers/route.ts`, `src/app/api/providers/[id]/route.ts`
+- Provider and chat UI — `src/app/(app)/providers/page.tsx`, `src/app/(app)/workspace/page.tsx`, `src/app/(app)/workspace/components/WorkspaceComposer.tsx`, `src/stores/workspace.store.ts`
+- Agent execution — `src/app/api/ai/chat/route.ts`
+- Project notes — `SESSION.md`, `NEXT_ACTION.md`, `docs/ai/project-context.md`
+
+### Server-Side Autonomous Tool Loop
+- Completely rewrote `/api/ai/chat/route.ts` to implement a real server-side agent loop (max 10 iterations).
+- Integrated actual tool execution:
+  - `list_directory` — Reads directory contents on the server.
+  - `read_file` — Reads text files locally.
+  - `edit_file` — Applies precise search-and-replace modifications to local files.
+  - `run_command` — Runs commands in the project's working directory.
+- Tool outputs are fed recursively back to the LLM to form a logical chain of thought.
+
+### Devin/Cline-Style Visual Chat Timeline
+- **Thought** steps render as collapsible "Thinking: [reasoning]" blocks.
+- **Tool calls** render as specific action cards (e.g., "Reading: path" or "Editing: path") with a loading spinner while in progress.
+- **Tool results** display a checkmark (success) or error icon (failure) upon completion, with a collapsible output panel.
+
+### Edit Provider Dialog & Inline Testing
+- Added an **Edit** (pencil icon) button to provider rows on the `/providers` page.
+- Pre-populates all NocoDB Title Case fields and retrieves local key configs securely.
+- On save, updates both the NocoDB table and the local config in `.vibeforge/providers.local.json`.
+- Added a **Test Connection** (zap icon) inline button next to each provider row for instant connectivity verification.
+
+### Schedule Weekly Header Fix
+- Changed static header navigation to show actual week range dates (e.g., `Jun 30 - Jul 06, 2026`).
+- Navigation buttons now display `Prev Week` and `Next Week` labels instead of ambiguous icons.
+
+## Current Blockers
+
+None.
+
+## Next Action
+
+Read [NEXT_ACTION.md](NEXT_ACTION.md).

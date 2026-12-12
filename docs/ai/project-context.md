@@ -110,12 +110,15 @@ Do not attempt to import or use `@monaco-editor/react` in a synchronous module c
 
 ## 4. Provider Local Configuration
 
-AI provider configuration follows a hybrid model:
+Provider setup works before NocoDB is connected.
 
 | What | Where Stored |
 |------|-------------|
-| Provider name, type, base URL, default model | NocoDB (`providers` table) |
-| API keys and sensitive secrets | `.vibeforge/providers.json` (local, gitignored) |
+| Local provider settings | `providers.local.json` in desktop user data or `.vibeforge/providers.local.json` for the browser development server |
+| Providers saved with NocoDB connected | NocoDB (`providers` table) |
+| API keys | Local provider configuration file |
+
+Local providers use negative IDs and NocoDB providers use positive IDs. The provider list combines both sources after a user connects NocoDB.
 
 **API Key Resolution** — always use the `resolveApiKey()` function from `src/lib/local-config.ts`:
 
@@ -126,7 +129,7 @@ resolveApiKey(providerId, mode, envName, directKey)
 | Mode | Behavior |
 |------|---------|
 | `env` | Reads from `process.env[envName]` |
-| `direct` | Reads from `.vibeforge/providers.json` |
+| `direct-local` | Uses the key entered for a connection test or the saved local key |
 | `none` | No key needed (e.g., self-hosted Ollama) |
 
 ---
@@ -145,8 +148,10 @@ resolveApiKey(providerId, mode, envName, directKey)
 The agentic execution loop is implemented in `/api/ai/chat/route.ts`:
 
 - Runs as a **Server-Sent Events (SSE)** stream.
-- Executes up to **10 agentic iterations** per request.
-- SSE event types: `thought`, `tool_call`, `tool_result`, `content`, `done`.
+- Executes up to **8 agentic iterations** per request.
+- SSE event types include `iteration`, `tool_call`, `tool_running`, `tool_result`, `content_stream`, `content`, `error`, and `done`.
+- Closing the chat stream cancels the provider request, retry delays, and agent shell commands.
+- Plan and Ask allow project reads. Agent and Debug can run mutating tools. In manual mode, file edits and shell commands wait for a decision within the current stream.
 
 Available agent tools:
 
@@ -157,14 +162,16 @@ Available agent tools:
 | `edit_file` | Write or overwrite a file |
 | `run_command` | Execute a shell command and capture output |
 
-Agent state (`isAgentRunning`, `agentStatusText`) is stored in Zustand so it persists across page/tab switches without re-mounting.
+The workspace writes each run's events to the assistant message created for that run. Switching to another chat cancels the active run and saves any partial response in the original chat.
 
 ---
 
 ## 7. Chat Session Management
 
 - Sessions auto-save on the first user message in a new conversation.
-- `saveChatSession()` in `workspace.store.ts` creates or updates the persisted session in NocoDB.
+- `saveChatSession()` in `workspace.store.ts` creates or updates the session in IndexedDB.
+- Applied file changes include before and after snapshots. The chat shows the proposed patch, and Review opens the actual file diff. Undo compares the current file with the last applied snapshot and preserves intervening edits.
+- Full snapshots are stored with the session in IndexedDB so a desktop restart can restore pending Review. Chat streaming keeps its text and step metadata in local storage.
 - Slash commands available in the AI input: `/new`, `/sessions`, `/clear`.
 - `@skill` prefix triggers skill-specific system prompts.
 - `#file` prefix triggers the file search flow.

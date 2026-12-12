@@ -29,7 +29,7 @@ Project Context Ready
 ```
 
 ## 1. Project Context & Setup
-Before writing code, agents must consume the project context, checking the `README.md`, `CLAUDE.md`, and any `AI.md` file. Understanding the base Next.js 16 (App Router), Tailwind v4, and NocoDB stack is mandatory.
+Before writing code, agents must consume the project context, checking the `README.md`, `AGENTS.md`, and `docs/agent/AI.md`. Understanding the base Next.js 16 (App Router), Tailwind v4, and NocoDB stack is mandatory.
 
 ## 2. Planning (task_plans)
 Agents must outline an execution strategy detailing components, data flow, API endpoints, and potential edge cases. This is stored in NocoDB under the `task_plans` table using the **Title** column keys. 

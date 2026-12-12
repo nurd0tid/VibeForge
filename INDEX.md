@@ -13,20 +13,19 @@ A structured index of all documentation in this repository, organized by audienc
 
 ---
 
-## For AI Agents (Root Configuration)
+## Agent configuration and session notes
 
 These files must be read by any AI agent before making changes:
 
 | Document | Purpose |
 |----------|---------|
 | `AGENTS.md` | AI Agent Constitution — the primary rules document |
-| `CLAUDE.md` | Agent-specific entry point (points to AGENTS.md) |
-| `AI.md` | Universal operating loop and behavioral rules |
-| `.clinerules` | Workflow rules and strict done criteria |
-| `MASTER_PROMPT.md` | Full onboarding prompt for new development sessions |
-| `SESSION.md` | Current session phase, recent changes, active blockers |
-| `NEXT_ACTION.md` | The next concrete action to take |
-| `RECOVERY.md` | Protocol for recovering from context/session loss |
+| `docs/agent/AI.md` | Universal operating loop and behavioral rules |
+| `docs/agent/IMPLEMENTATION_WORKFLOW.md` | Workflow rules and done criteria |
+| `docs/agent/MASTER_PROMPT.md` | Full onboarding prompt for new development sessions |
+| `docs/agent/SESSION.md` | Current session phase, recent changes, active blockers |
+| `docs/agent/NEXT_ACTION.md` | The next concrete action to take |
+| `docs/agent/RECOVERY.md` | Protocol for recovering from context/session loss |
 
 ---
 

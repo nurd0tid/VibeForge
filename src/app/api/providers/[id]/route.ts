@@ -1,86 +1,66 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRecord, updateRecord, deleteRecord } from '@/lib/nocodb';
+import { apiError } from '@/lib/api-helpers';
+import { deleteRecord, NocoDBError, updateRecord } from '@/lib/nocodb';
 import { getProviderLocalConfig, setProviderLocalConfig, deleteProviderLocalConfig } from '@/lib/local-config';
+import { cloudProviderFields, getProvider, providerCredentials, providerFields } from '@/lib/providers';
+import type { ProviderInput } from '@/lib/providers';
 import type { Provider } from '@/types';
 
-const TABLE = 'providers';
+type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+function providerError(error: unknown) {
+  const message = error instanceof Error ? error.message : 'Unknown error';
+  return apiError(message, error instanceof NocoDBError && error.status === 404 ? 404 : 500);
+}
+
+export async function GET(_request: NextRequest, { params }: RouteContext) {
   try {
-    const { id } = await params;
-    const record = await getRecord<Provider>(TABLE, Number(id));
-    const localConfig = getProviderLocalConfig(id);
+    const id = Number((await params).id);
+    const record = await getProvider(id);
+    const config = getProviderLocalConfig(id);
+    const localConfig = {
+      apiKeyMode: config?.apiKeyMode,
+      apiKeyEnvName: config?.apiKeyEnvName,
+      presetId: config?.presetId,
+      hasDirectApiKey: Boolean(config?.directApiKey),
+    };
     return NextResponse.json({ ...record, localConfig });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return providerError(error);
   }
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
-    const { id } = await params;
-    const body = await request.json();
-    
-    const { apiKeyMode, apiKeyEnvName, directApiKey, presetId, ...rest } = body;
-    
-    const nocoData: Record<string, any> = {
-      name: rest.name,
-      type: rest.type,
-      // NocoDB Title Case mapping
-      'Base URL': rest.base_url,
-      'Default Model': rest.default_model,
-      'Is Active': rest.is_active ?? true,
-      'Supports Reasoning': rest.supports_reasoning ?? false,
-      'Supports Tools': rest.supports_tools ?? false,
-      'Context Window': rest.context_window,
-      'Max Output Tokens': rest.max_output_tokens,
-      // Fallbacks
-      base_url: rest.base_url,
-      default_model: rest.default_model,
-      is_active: rest.is_active ?? true,
-      supports_reasoning: rest.supports_reasoning ?? false,
-      supports_tools: rest.supports_tools ?? false,
-      context_window: rest.context_window,
-      max_output_tokens: rest.max_output_tokens,
-    };
-    
-    const record = await updateRecord<Provider>(TABLE, Number(id), nocoData);
-    
-    if (apiKeyMode) {
-      setProviderLocalConfig(id, {
-        directApiKey: apiKeyMode === 'direct-local' ? directApiKey : undefined,
-        apiKeyMode,
-        apiKeyEnvName,
-        presetId,
-      });
+    const id = Number((await params).id);
+    const body: ProviderInput = await request.json();
+    const fields = providerFields(body);
+    const previous = getProviderLocalConfig(id);
+    const credentials = providerCredentials(body, previous);
+
+    if (id > 0) {
+      const record = await updateRecord<Provider>('providers', id, cloudProviderFields(fields));
+      if (body.apiKeyMode) setProviderLocalConfig(id, credentials);
+      return NextResponse.json(record);
     }
-    
+
+    if (!previous?.provider) return apiError('Provider not found.', 404);
+    const record = { ...previous.provider, ...fields, UpdatedAt: new Date().toISOString() };
+    setProviderLocalConfig(id, { ...credentials, provider: record });
     return NextResponse.json(record);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return providerError(error);
   }
 }
 
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function DELETE(_request: NextRequest, { params }: RouteContext) {
   try {
-    const { id } = await params;
-    const numericId = Number(id);
-    await deleteRecord(TABLE, numericId);
-    deleteProviderLocalConfig(numericId);
+    const id = Number((await params).id);
+    if (id > 0) await deleteRecord('providers', id);
+    else if (!getProviderLocalConfig(id)?.provider) return apiError('Provider not found.', 404);
+    deleteProviderLocalConfig(id);
     return new NextResponse(null, { status: 204 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return providerError(error);
   }
 }

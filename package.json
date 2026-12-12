@@ -1,6 +1,6 @@
 {
   "name": "vibeforge",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "author": "nurd0tid",
   "main": "desktop/main.cjs",

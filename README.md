@@ -20,8 +20,8 @@ A folder on your computer is enough to open the workspace. A model key is the ne
 
 Open the [latest release](https://github.com/nurd0tid/VibeForge/releases/latest). Leave the two Source code links alone.
 
-- Mac, Intel or Apple Silicon: `VibeForge-0.1.14-mac.dmg`. Open it, then drag VibeForge to Applications. The `.zip` and `.tar.gz` beside it are the same app.
-- Windows: `VibeForge-0.1.14-windows.exe`. Open it and the app installs.
+- Mac, Intel or Apple Silicon: `VibeForge-0.1.16-mac.dmg`. Open it, then drag VibeForge to Applications. The `.zip` and `.tar.gz` beside it are the same app.
+- Windows: `VibeForge-0.1.16-windows.exe`. Open it and the app installs.
 - Linux is not in this release. Clone the repository and run the commands below.
 
 The app is not signed. The first time macOS says it is from an unidentified developer, right-click VibeForge and choose Open.
@@ -145,11 +145,11 @@ Database profiles accept host and port, connection URIs, and local Unix sockets.
 
 Installed apps only notice an update after a published GitHub Release exists, with a version higher than the one they have, and with the `.dmg` and `.exe` attached. A draft release does not notify anyone.
 
-1. Set the same higher version in `package.json` and `desktop/package.json`. For an upgrade from `0.1.14`, use `0.1.15`.
+1. Set the same higher version in `package.json` and `desktop/package.json`. For an upgrade from `0.1.16`, use `0.1.16`.
 2. Commit that change and push `main`.
 3. Run `pnpm release`. That command runs typecheck, lint, tests, and the production build. It creates the tag only if those pass.
 
-That creates and pushes the matching tag, such as `v0.1.15`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
+That creates and pushes the matching tag, such as `v0.1.16`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
 
 ---
 

@@ -20,7 +20,7 @@ Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`,
 
 ### Mac universal package links — 2026-12-13
 
-`desktop/stage-server.cjs` now copies the traced `mysql2`, `pg`, `ssh2`, and `node-pty` folders into the desktop server instead of leaving links back to `.next/standalone`. Those links made the Intel and Apple Silicon file lists disagree, so the universal Mac build stopped before publish. The `v0.1.15` tag was already pushed and its Mac job failed.
+`desktop/stage-server.cjs` now copies the traced `mysql2`, `pg`, `ssh2`, and `node-pty` folders into the desktop server instead of leaving links back to `.next/standalone`. Those links made the Intel and Apple Silicon file lists disagree, so the universal Mac build stopped before publish. The `v0.1.16` tag was already pushed and its Mac job failed.
 
 ### Saved VPS and database reconnect — 2026-12-13
 

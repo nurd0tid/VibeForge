@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import type { SearchAddon } from '@xterm/addon-search';
 import { workbenchHeaders, workbenchRequest } from '@/features/remote/client';
@@ -14,6 +14,8 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
+  const [phase, setPhase] = useState<'connecting' | 'open' | 'failed'>('connecting');
+  const [failure, setFailure] = useState('');
   const term = query.trim().split(/\s+/).find((part) => part && !part.startsWith('!'))?.replace(/\\/g, '') ?? '';
 
   useEffect(() => {
@@ -34,6 +36,8 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
       }).catch(() => {});
     };
     async function start(root: HTMLDivElement) {
+      setPhase('connecting');
+      setFailure('');
       const [{ Terminal }, { FitAddon }, { SearchAddon }] = await Promise.all([
         import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-search'),
       ]);
@@ -86,16 +90,15 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
       };
       if (spec.agentProject) {
         unsubscribe = subscribeAgentTerminal(spec.agentProject, (data) => terminal.write(data));
+        setPhase('open');
         return;
       }
-      terminal.writeln('Connecting…');
       const session = await workbenchRequest<{ id: string }>(endpoint, {
         action: 'open', cwd: spec.cwd, vpsId: spec.vpsId, cols: terminal.cols, rows: terminal.rows,
       });
       if (controller.signal.aborted) { close(session.id); return; }
       id = session.id;
-      terminal.clear();
-      terminal.write('\x1b[2J\x1b[H');
+      setPhase('open');
       const response = await fetch(`${endpoint}?id=${id}`, { headers: workbenchHeaders, signal: controller.signal });
       if (!response.ok || !response.body) throw new Error('Terminal output could not be opened.');
       if (spec.startup) send({ action: 'write', data: spec.startup + '\r' });
@@ -117,7 +120,11 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
       }
     }
     void start(element).catch((error: unknown) => {
-      if (!controller.signal.aborted) instance.current?.writeln(`\r\n${error instanceof Error ? error.message : 'Terminal connection failed.'}`);
+      if (controller.signal.aborted) return;
+      const message = error instanceof Error ? error.message : 'Terminal connection failed.';
+      setPhase('failed');
+      setFailure(message);
+      instance.current?.writeln(`\r\n${message}`);
     });
     return () => {
       controller.abort();
@@ -133,5 +140,14 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
     else addon.findNext(term, { incremental: true });
   }, [term, visible]);
 
-  return <div ref={host} className={`absolute inset-0 bg-[#111417] px-3 py-1 ${visible ? '' : 'hidden'}`} />;
+  return (
+    <div className={`absolute inset-0 bg-[#111417] ${visible ? '' : 'hidden'}`}>
+      <div ref={host} className="absolute inset-0 px-3 py-1" />
+      {phase !== 'open' && (
+        <div className="absolute inset-0 grid place-content-center bg-[#111417] px-6 text-center text-sm text-[#bdbdbd]">
+          {phase === 'failed' ? failure : 'Connecting to the shell…'}
+        </div>
+      )}
+    </div>
+  );
 }

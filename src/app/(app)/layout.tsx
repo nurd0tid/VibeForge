@@ -10,6 +10,8 @@ import { CommandPalette } from "@/components/layout/CommandPalette";
 import { DesktopTitlebar } from "@/components/layout/DesktopTitlebar";
 import { UpdateNotice } from "@/components/layout/UpdateNotice";
 import { useUiStore } from "@/stores/ui.store";
+import { ConfirmDialog } from "@/lib/confirm-delete";
+import { ProjectPresence } from "@/features/projects/ProjectPresence";
 
 export default function AppLayout({
   children,
@@ -44,6 +46,8 @@ export default function AppLayout({
       {!isWorkspace && <div className="shrink-0"><StatusBar /></div>}
       <TaskDrawer />
       <CommandPalette />
+      <ConfirmDialog />
+      <ProjectPresence />
     </div>
   );
 }

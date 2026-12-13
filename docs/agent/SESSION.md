@@ -18,6 +18,14 @@ Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`,
 
 ## Key Changes This Session
 
+### Connection screens and delete confirmation — 2026-12-13
+
+VPS and database screens keep their layout while a connection opens. Monitoring can be paused and resumed, and Test connection, Save, and Connect show a busy state. A failed database connection names the reason instead of a blank failure. Delete confirmation uses the dark dialog and does not shift the page. Deleting the open project closes that workspace folder. A task can be deleted from its editor.
+
+The installed app can reject every database connection with a plain server error while SSH still works. The database route loads the MySQL driver even for PostgreSQL, and that driver was packaged without `sql-escaper`. PostgreSQL now loads its own driver first. The MySQL driver loads only for a MySQL connection, and the desktop packager copies that driver's dependencies into the app.
+
+Delete confirmation is a theme dialog. SweetAlert is no longer a dependency. A database can connect directly or through a saved VPS without opening the VPS screen. Deleting a project closes that folder in the workspace.
+
 ### One project per window, and runnable task, planner, schedule — 2026-12-13
 
 The project list can hold more than one workspace. The empty workspace keeps the normal sidebar and does not add a menu button. Clone starts from a GitHub repository list, then asks for a destination folder. Planner output and saved plans are written in plain language. A running task writes what it is doing onto its card, and the finished card keeps that report. The workspace explorer uses the Material Icon Theme, a hover toolbar, and Outline and Timeline sections. A finished task stores a plain report on its kanban card. Clicking a task in the workspace opens that card. The editor can format the open file with Prettier. Task, plan, and schedule lists load further pages as you scroll. The chat composer is one row: Agent, Plan, Ask, or Debug, a short Auto or Read only chip, and a short model name. The @ button sits beside Send. On an empty agent the mention list opens under the composer. New Agent adds another tab even when the current agent has no prompt yet. The desktop package copies Material Icon Theme and Prettier into the app server so a fresh install can show file icons and format files. Connection files stay in the operating system user-data folder, so installing a newer build on the same computer keeps NocoDB, providers, VPS, and databases. Version is 0.1.17. The bottom panel uses Problems, Output, Debug Console, Terminal, and Ports, with a problem count, a filter field, and the view icons on that bar.

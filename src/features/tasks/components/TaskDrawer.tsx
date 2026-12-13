@@ -5,7 +5,8 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useUiStore } from '@/stores/ui.store';
-import { useTask, useCreateTask, useUpdateTask } from '@/features/tasks/hooks';
+import { useTask, useCreateTask, useUpdateTask, useDeleteTask } from '@/features/tasks/hooks';
+import { confirmDelete } from '@/lib/confirm-delete';
 import {
   Sheet,
   SheetContent,
@@ -78,6 +79,7 @@ export function TaskDrawer() {
   const { data: existingTask, isLoading: isLoadingTask } = useTask(activeTaskId);
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
+  const deleteTask = useDeleteTask();
 
   const isEditing = !!activeTaskId;
   const blockedReasonRef = useRef<HTMLTextAreaElement>(null);
@@ -187,7 +189,7 @@ export function TaskDrawer() {
     }, 100);
   };
 
-  const isMutating = createTask.isPending || updateTask.isPending;
+  const isMutating = createTask.isPending || updateTask.isPending || deleteTask.isPending;
 
   const { ref: registeredBlockedReasonRef, ...blockedReasonRest } = register('blocked_reason');
 
@@ -406,13 +408,38 @@ export function TaskDrawer() {
           </form>
         )}
 
-        <SheetFooter>
-          <Button variant="outline" onClick={closeTaskDrawer} disabled={isMutating}>
-            Cancel
-          </Button>
-          <Button form="task-drawer-form" type="submit" disabled={isMutating}>
-            {isMutating ? 'Saving...' : isEditing ? 'Update Task' : 'Create Task'}
-          </Button>
+        <SheetFooter className="flex-row items-center justify-between">
+          {isEditing ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="text-destructive"
+              disabled={isMutating || !existingTask}
+              onClick={() => {
+                if (!existingTask) return;
+                void confirmDelete('Delete this task?', `"${existingTask.title || 'This task'}" will be removed.`).then((result) => {
+                  if (!result.isConfirmed) return;
+                  deleteTask.mutate(existingTask.Id, {
+                    onSuccess: () => {
+                      toast.success('Task deleted');
+                      closeTaskDrawer();
+                    },
+                    onError: (err) => toast.error('Failed to delete task', { description: err.message }),
+                  });
+                });
+              }}
+            >
+              {deleteTask.isPending ? 'Deleting…' : 'Delete task'}
+            </Button>
+          ) : <span />}
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={closeTaskDrawer} disabled={isMutating}>
+              Cancel
+            </Button>
+            <Button form="task-drawer-form" type="submit" disabled={isMutating}>
+              {createTask.isPending || updateTask.isPending ? 'Saving...' : isEditing ? 'Update Task' : 'Create Task'}
+            </Button>
+          </div>
         </SheetFooter>
       </SheetContent>
     </Sheet>

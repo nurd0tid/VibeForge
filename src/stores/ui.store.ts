@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 export interface OpenedFolder {
   path: string;
   name: string;
+  projectId?: string;
 }
 
 interface UiState {
@@ -12,6 +13,7 @@ interface UiState {
   openedFolder: OpenedFolder | null;
   recentFolders: OpenedFolder[];
   openFolder: (folder: OpenedFolder) => void;
+  closeFolder: () => void;
   appNavigationOpen: boolean;
   setAppNavigationOpen: (open: boolean) => void;
   isTaskDrawerOpen: boolean;
@@ -33,6 +35,7 @@ export const useUiStore = create<UiState>()(
         openedFolder: folder,
         recentFolders: [folder, ...(state.recentFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
       })),
+      closeFolder: () => set({ openedFolder: null }),
       isTaskDrawerOpen: false,
       activeTaskId: null,
       openTaskDrawer: (id) => set({ isTaskDrawerOpen: true, activeTaskId: id || null }),

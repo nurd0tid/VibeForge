@@ -70,7 +70,7 @@ import {
 } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { toast } from 'sonner';
-import Swal from 'sweetalert2';
+import { confirmDelete } from '@/lib/confirm-delete';
 import type { Schedule } from '@/types';
 
 const STATUS_OPTIONS = [
@@ -171,15 +171,7 @@ function ScheduleDetailSheet({
 
   const handleDelete = async () => {
     if (!item) return;
-    const result = await Swal.fire({
-      title: 'Delete schedule item?',
-      text: `"${item.title}" will be permanently deleted.`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Delete',
-      cancelButtonText: 'Cancel',
-      confirmButtonColor: '#ef4444',
-    });
+    const result = await confirmDelete('Delete this schedule?', `"${item.title}" will be removed.`);
     if (!result.isConfirmed) return;
     deleteSchedule.mutate(item.Id, {
       onSuccess: () => {

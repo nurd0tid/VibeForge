@@ -30,6 +30,15 @@ export async function POST(request: Request) {
       case 'query': return Response.json(await runDatabaseQuery(profile, data.sql, request.signal));
     }
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : 'Database operation failed.' }, { status: 400 });
+    return Response.json({ error: explainDatabaseError(error) }, { status: 400 });
   }
+}
+
+function explainDatabaseError(error: unknown) {
+  const message = error instanceof Error ? error.message : 'Database operation failed.';
+  if (/password authentication failed|28P01|Access denied for user/i.test(message)) return 'The database rejected the username or password.';
+  if (/ECONNREFUSED/i.test(message)) return 'The database refused the connection. The VPS can be up while PostgreSQL or MySQL is not listening on the saved host and port.';
+  if (/timeout|aborted|ETIMEDOUT/i.test(message)) return 'The database did not answer in time. Check that it accepts connections on the saved host and port.';
+  if (/ECONNRESET|terminated unexpectedly/i.test(message)) return 'The database closed the connection. Check the host, port, and whether it allows this login.';
+  return message;
 }

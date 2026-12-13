@@ -22,7 +22,7 @@ import { LoadingState } from '@/components/common/LoadingState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { EmptyState } from '@/components/common/EmptyState';
 import { toast } from 'sonner';
-import Swal from 'sweetalert2';
+import { confirmDelete } from '@/lib/confirm-delete';
 import type { Provider, NocoDBListResponse } from '@/types';
 import { PROVIDER_PRESETS, getPresetById } from '@/lib/provider-presets';
 import { getField, getFieldBool } from '@/lib/nocodb-fields';
@@ -290,14 +290,7 @@ export default function ProvidersPage() {
   };
 
   const handleDelete = async (id: number) => {
-    const result = await Swal.fire({
-      title: 'Are you sure?',
-      text: 'Are you sure you want to delete this provider?',
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#d33',
-      confirmButtonText: 'Yes, delete it!',
-    });
+    const result = await confirmDelete('Delete this provider?', 'The saved provider and its local API key are removed from this computer.');
     if (result.isConfirmed) {
       deleteProvider.mutate(id, {
         onSuccess: () => toast.success('Provider deleted'),

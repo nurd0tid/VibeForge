@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
-import Swal from 'sweetalert2';
+import { confirmDelete } from '@/lib/confirm-delete';
 import { useRouter } from 'next/navigation';
 import {
   useProjects,
@@ -290,7 +290,7 @@ export default function ProjectsPage() {
   const hasHydrated = useHasHydrated();
   const router = useRouter();
   const { data, isLoading, error, refetch } = useProjects();
-  const { activeProjectId: storedProjectId, setActiveProjectId, openedFolder: storedFolder, openFolder } = useUiStore();
+  const { activeProjectId: storedProjectId, setActiveProjectId, openedFolder: storedFolder, openFolder, closeFolder } = useUiStore();
   const activeProjectId = hasHydrated ? storedProjectId : null;
   const openedFolder = hasHydrated ? storedFolder : null;
   const createProject = useCreateProject();
@@ -358,22 +358,15 @@ export default function ProjectsPage() {
   };
 
   const handleDelete = async (id: number) => {
-    const result = await Swal.fire({
-      title: 'Are you sure?',
-      text: 'Are you sure you want to delete this project?',
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#d33',
-      cancelButtonColor: '#3085d6',
-      confirmButtonText: 'Yes, delete it!',
-    });
+    const project = data?.list.find((item) => item.Id === id);
+    const path = project ? getField(project as unknown as Record<string, unknown>, 'local_path', 'Local Path') : '';
+    const result = await confirmDelete('Delete this project?', 'The project record is removed. Files on disk stay where they are.');
     if (result.isConfirmed) {
       deleteProject.mutate(id, {
         onSuccess: () => {
           toast.success('Project deleted');
-          if (activeProjectId === String(id)) {
-            setActiveProjectId(null);
-          }
+          if (activeProjectId === String(id)) setActiveProjectId(null);
+          if (openedFolder && (openedFolder.projectId === String(id) || (path && openedFolder.path === path))) closeFolder();
           setDetailProject(null);
         },
         onError: (err) => {
@@ -433,22 +426,32 @@ export default function ProjectsPage() {
     const rec = project as unknown as Record<string, unknown>;
     const path = getField(rec, 'local_path', 'Local Path');
     const name = getField(rec, 'name', 'Name') || 'Project';
-    if (path) openFolder({ path, name });
+    if (path) openFolder({ path, name, projectId: id });
   }, [data?.list, openFolder]);
 
   useEffect(() => {
-    if (!hasHydrated || !data?.list?.length) return;
+    if (!hasHydrated || !data?.list) return;
+    const list = data.list;
+    if (list.length === 0) {
+      if (activeProjectId) setActiveProjectId(null);
+      if (openedFolder && (activeProjectId || openedFolder.projectId)) closeFolder();
+      return;
+    }
     const requested = new URLSearchParams(window.location.search).get('project');
-    const current = data.list.find((item) => String(item.Id) === (requested || activeProjectId))
-      || data.list.find((item) => getField(item as unknown as Record<string, unknown>, 'local_path', 'Local Path') === openedFolder?.path)
-      || data.list[0];
-    if (!current) return;
+    const current = list.find((item) => String(item.Id) === (requested || activeProjectId));
+    if (!current) {
+      const stillOpen = openedFolder && list.some((item) => getField(item as unknown as Record<string, unknown>, 'local_path', 'Local Path') === openedFolder.path);
+      if (activeProjectId) setActiveProjectId(null);
+      if (openedFolder && !stillOpen && (activeProjectId || openedFolder.projectId)) closeFolder();
+      return;
+    }
     if (!activeProjectId || (requested && requested !== activeProjectId)) setActiveProjectId(String(current.Id));
     const rec = current as unknown as Record<string, unknown>;
     const path = getField(rec, 'local_path', 'Local Path');
     const name = getField(rec, 'name', 'Name') || 'Project';
-    if (path && openedFolder?.path !== path) openFolder({ path, name });
-  }, [hasHydrated, data?.list, activeProjectId, openedFolder?.path, openFolder, setActiveProjectId]);
+    const projectId = String(current.Id);
+    if (path && (openedFolder?.path !== path || openedFolder.projectId !== projectId)) openFolder({ path, name, projectId });
+  }, [hasHydrated, data?.list, activeProjectId, openedFolder, openFolder, closeFolder, setActiveProjectId]);
 
   useEffect(() => {
     if (!data?.list?.length) return;
@@ -602,7 +605,7 @@ export default function ProjectsPage() {
     const rec = project as unknown as Record<string, unknown>;
     const path = getField(rec, 'local_path', 'Local Path');
     const name = getField(rec, 'name', 'Name') || 'Project';
-    if (path) openFolder({ path, name });
+    if (path) openFolder({ path, name, projectId: String(project.Id) });
     router.push('/workspace');
   };
 

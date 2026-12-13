@@ -118,11 +118,11 @@ function workReport(content: string) {
 export default function WorkspacePage() {
   const router = useRouter();
   const { activeProjectId, openedFolder, openFolder, recentFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
-  const { data: project } = useProject(activeProjectId);
+  const { data: project, isError: projectMissing } = useProject(activeProjectId);
   const { data: nocodb, isPending: isNocoDBPending, isError: isNocoDBError } = useNocoDBStatus();
   const nocodbLabel = isNocoDBPending ? 'Checking' : isNocoDBError ? 'Offline'
     : !nocodb?.configured ? 'Off' : nocodb.reachable ? 'Sync' : 'Offline';
-  const savedPath = project?.local_path || (project as unknown as Record<string, string>)?.['Local Path'] || '';
+  const savedPath = projectMissing ? '' : project?.local_path || (project as unknown as Record<string, string> | undefined)?.['Local Path'] || '';
   const projectPath = openedFolder?.path || savedPath || '';
   const checks = useWorkspaceChecks(projectPath);
   const [editorDiagnostics, setEditorDiagnostics] = useState<Record<string, WorkspaceProblem[]>>({});
@@ -971,7 +971,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
         const rec = project as Record<string, unknown>;
         const path = getField(rec, 'local_path', 'Local Path');
         const name = getField(rec, 'name', 'Name') || 'Project';
-        if (path) openFolder({ path, name });
+        if (path) openFolder({ path, name, projectId: id });
       })
       .catch(() => {});
   }, [openFolder, setActiveProjectId]);

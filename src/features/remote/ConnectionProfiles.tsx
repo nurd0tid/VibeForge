@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Database, Plus, Server } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { confirmDelete } from '@/lib/confirm-delete';
 import { workbenchRequest, type Connection, type VpsConnection } from './client';
 
 const control = 'h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm outline-none focus:border-amber-500/70';
@@ -51,14 +52,16 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
   const [connectionUri, setConnectionUri] = useState('');
   const [tls, setTls] = useState(db?.tls ?? false);
   const [socketPath, setSocketPath] = useState(db?.socketPath || '');
+  const [vpsId, setVpsId] = useState(db?.vpsId || '');
   const [key, setKey] = useState(vps?.fingerprint || '');
   const [trusted, setTrusted] = useState(Boolean(vps?.fingerprint));
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState<'' | 'save' | 'test' | 'host' | 'remove'>('');
+  const loading = busy !== '';
   const [error, setError] = useState('');
   const [testResult, setTestResult] = useState('');
   const form = useRef<HTMLFormElement>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const queryClient = useQueryClient();
+  const tunnel = vpsProfiles.find((profile) => profile.id === vpsId);
 
   function importUri() {
     setError('');
@@ -88,7 +91,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
   }
 
   async function verifyHost() {
-    setLoading(true);
+    setBusy('host');
     setError('');
     setTrusted(false);
     try {
@@ -97,7 +100,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
     } catch (error) {
       setKey('');
       setError(error instanceof Error ? error.message : 'Could not read the SSH host key.');
-    } finally { setLoading(false); }
+    } finally { setBusy(''); }
   }
 
   function readForm(element: HTMLFormElement) {
@@ -107,7 +110,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
         password: values.get('password') || undefined,
         ...(kind === 'vps' ? { privateKey: values.get('privateKey') || undefined, passphrase: values.get('passphrase') || undefined, useSshAgent: values.has('useSshAgent'), fingerprint: key }
           : { engine, database, tls: !socketPath && tls, tlsCa: values.get('tlsCa') || undefined, readOnly: values.has('readOnly'),
-            vpsId: socketPath ? undefined : values.get('vpsId') || undefined, socketPath: socketPath || undefined,
+            vpsId: socketPath ? undefined : vpsId || undefined, socketPath: socketPath || undefined,
             mysqlPublicKey: values.get('mysqlPublicKey') || undefined }),
     };
   }
@@ -115,7 +118,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
   async function test() {
     if (!form.current?.reportValidity()) return;
     const profile = readForm(form.current);
-    setLoading(true);
+    setBusy('test');
     setError('');
     setTestResult('');
     try {
@@ -123,25 +126,27 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
       setTestResult(result.version);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Connection test failed.');
-    } finally { setLoading(false); }
+    } finally { setBusy(''); }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const input = readForm(event.currentTarget);
     setError('');
-    setLoading(true);
+    setBusy('save');
     try {
       const response = await workbenchRequest<{ profile: Connection }>('/api/remote/profiles', input);
       await queryClient.invalidateQueries({ queryKey: ['workbench-connections'] });
       onSaved(response.profile.id);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Connection could not be saved.');
-    } finally { setLoading(false); }
+    } finally { setBusy(''); }
   }
 
   async function remove() {
-    setLoading(true);
+    const result = await confirmDelete('Remove this connection?', 'The saved login is deleted from this computer.');
+    if (!result.isConfirmed) return;
+    setBusy('remove');
     setError('');
     try {
       await workbenchRequest('/api/remote/profiles', { action: 'remove', id: initial?.id });
@@ -149,7 +154,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
       onSaved();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Connection could not be removed.');
-    } finally { setLoading(false); }
+    } finally { setBusy(''); }
   }
 
   return (
@@ -184,17 +189,19 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
               <label className="grid gap-1.5">Key passphrase<input className={control} name="passphrase" type="password" autoComplete="new-password" placeholder={vps?.hasPassphrase ? 'Stored passphrase' : 'Optional'} /></label>
               <label className="flex items-center gap-2"><input type="checkbox" name="useSshAgent" defaultChecked={vps?.useSshAgent} />Use system SSH agent</label>
               <div className="col-span-2 space-y-2 rounded-md border border-border p-3">
-                <button type="button" className={action} onClick={() => void verifyHost()} disabled={!host || !port}>Check SSH host key</button>
+                <button type="button" className={action} onClick={() => void verifyHost()} disabled={!host || !port || loading}>{busy === 'host' ? 'Checking host key…' : 'Check SSH host key'}</button>
                 {key && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={trusted} onChange={(event) => setTrusted(event.target.checked)} /><span>Trust this host fingerprint<span className="block break-all font-mono text-xs text-muted-foreground">{key}</span></span></label>}
               </div>
             </>
           ) : (
             <>
               <label className="col-span-2 grid gap-1.5">Database name<input className={control} required value={database} onChange={(event) => setDatabase(event.target.value)} /></label>
-              <label className="col-span-2 grid gap-1.5">Connection path<select className={control} name="vpsId" disabled={Boolean(socketPath)} defaultValue={db?.vpsId || ''}>
+              <label className="col-span-2 grid gap-1.5">Connection path<select className={control} value={socketPath ? '' : vpsId} disabled={Boolean(socketPath)} onChange={(event) => setVpsId(event.target.value)}>
                 <option value="">Direct connection</option>
                 {vpsProfiles.map((profile) => <option value={profile.id} key={profile.id}>SSH via {profile.name}</option>)}
-              </select></label>
+              </select>
+                <span className="text-xs text-muted-foreground">{socketPath ? 'A Unix socket is used instead of the host and port.' : tunnel ? `SSH logs in to ${tunnel.name} on its own. The VPS screen does not need to be open.` : 'Direct connection uses the host and port above. No VPS is required.'}</span>
+              </label>
               <label className="col-span-2 grid gap-1.5">Local Unix socket<input className={control} value={socketPath} onChange={(event) => setSocketPath(event.target.value)} placeholder={engine === 'postgres' ? 'Optional socket directory, e.g. /var/run/postgresql' : 'Optional socket file, e.g. /tmp/mysql.sock'} /></label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={tls && !socketPath} disabled={Boolean(socketPath)} onChange={(event) => setTls(event.target.checked)} />Verify server TLS certificate</label>
               <label className="flex items-center gap-2"><input type="checkbox" name="readOnly" defaultChecked={db?.readOnly ?? true} />Read-only queries</label>
@@ -205,13 +212,15 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
             </>
           )}
         </fieldset>
+        {busy === 'test' && <p role="status" className="text-sm text-muted-foreground">{socketPath ? 'Testing the local socket…' : tunnel ? `Testing through ${tunnel.name}…` : 'Testing the direct connection…'}</p>}
+        {busy === 'save' && <p role="status" className="text-sm text-muted-foreground">Saving the connection…</p>}
         {error && <p role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">{error}</p>}
         {testResult && <p role="status" className="rounded-md border border-emerald-600/30 px-3 py-2 text-sm text-emerald-300">Connection successful. {testResult}</p>}
         <div className="flex items-center gap-2">
-          <button type="submit" disabled={loading || (kind === 'vps' && !trusted)} className="rounded-md bg-amber-400 px-3 py-1.5 text-sm font-semibold text-neutral-950 hover:bg-amber-300 disabled:opacity-45">{loading ? 'Working…' : 'Save connection'}</button>
-          {kind === 'database' && <button type="button" onClick={() => void test()} disabled={loading} className={action}>Test connection</button>}
+          <button type="submit" disabled={loading || (kind === 'vps' && !trusted)} className="rounded-md bg-amber-400 px-3 py-1.5 text-sm font-semibold text-neutral-950 hover:bg-amber-300 disabled:opacity-45">{busy === 'save' ? 'Saving…' : 'Save connection'}</button>
+          {kind === 'database' && <button type="button" onClick={() => void test()} disabled={loading} className={action}>{busy === 'test' ? 'Testing connection…' : 'Test connection'}</button>}
           <button type="button" onClick={onCancel} className={action}>Cancel</button>
-          {initial && <button type="button" disabled={loading} className="ml-auto px-2 py-1.5 text-sm text-destructive" onClick={() => confirmRemove ? void remove() : setConfirmRemove(true)}>{confirmRemove ? 'Confirm removal' : 'Remove'}</button>}
+          {initial && <button type="button" disabled={loading} className="ml-auto px-2 py-1.5 text-sm text-destructive" onClick={() => void remove()}>{busy === 'remove' ? 'Removing…' : 'Remove'}</button>}
         </div>
       </form>
       </div>

@@ -19,6 +19,7 @@ fs.cpSync(path.join(root, 'public'), path.join(dest, 'public'), { recursive: tru
 // inside the pnpm store, and that store is removed below.
 plantPackage('material-icon-theme');
 plantPackage('prettier');
+plantPackage('mysql2');
 hoistNodeModules(path.join(dest, 'node_modules'));
 // Next also links external packages from .next/node_modules back to the
 // standalone pnpm store. Those links resolve to different relative paths in
@@ -34,20 +35,32 @@ if (fs.existsSync(tracedModules)) {
 pointServerAtItself(path.join(dest, 'server.js'));
 console.log('Staged the desktop server.');
 
+const planted = new Set();
+
 function plantPackage(name) {
+  if (planted.has(name)) return;
+  planted.add(name);
   const source = fs.realpathSync(path.join(root, 'node_modules', name));
   const destination = path.join(dest, 'node_modules', name);
   fs.rmSync(destination, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   fs.cpSync(source, destination, { recursive: true, dereference: true });
   const traced = path.join(dest, '.next', 'node_modules');
-  if (!fs.existsSync(traced)) return;
-  for (const entry of fs.readdirSync(traced)) {
-    if (entry !== name && !entry.startsWith(`${name}-`)) continue;
-    const full = path.join(traced, entry);
-    fs.rmSync(full, { recursive: true, force: true });
-    fs.cpSync(source, full, { recursive: true, dereference: true });
+  if (fs.existsSync(traced)) {
+    for (const entry of fs.readdirSync(traced)) {
+      if (entry !== name && !entry.startsWith(`${name}-`)) continue;
+      const full = path.join(traced, entry);
+      fs.rmSync(full, { recursive: true, force: true });
+      fs.cpSync(source, full, { recursive: true, dereference: true });
+    }
   }
+  // A copied package does not bring the pnpm siblings it requires.
+  // Those have to sit in the server node_modules or the installed app
+  // crashes while loading the driver.
+  const manifest = path.join(source, 'package.json');
+  if (!fs.existsSync(manifest)) return;
+  const dependencies = JSON.parse(fs.readFileSync(manifest, 'utf8')).dependencies || {};
+  for (const dependency of Object.keys(dependencies)) plantPackage(dependency);
 }
 
 function packageEntries(directory) {

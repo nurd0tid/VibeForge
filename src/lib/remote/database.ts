@@ -1,5 +1,4 @@
 import { Client } from 'pg';
-import { createConnection } from 'mysql2/promise';
 import { checkServerIdentity } from 'node:tls';
 import { createConnection as connectSocket } from 'node:net';
 import { getProfile, type DatabaseProfile } from './profiles';
@@ -52,6 +51,7 @@ async function withDatabase<T>(profile: DatabaseProfile, inputSignal: AbortSigna
         await client.end().catch(() => {});
       }
     }
+    const { createConnection } = await import('mysql2/promise');
     const client = await createConnection({
       ...config, socketPath: profile.socketPath, connectTimeout: 8000, multipleStatements: false,
       ...(tunnel && { host: profile.host, stream: () => connectSocket(tunnel.port, '127.0.0.1') }),

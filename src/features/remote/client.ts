@@ -22,9 +22,13 @@ export async function workbenchRequest<T>(endpoint: string, body?: unknown, sign
     try {
       payload = JSON.parse(text);
     } catch {
-      throw new Error(response.ok
-        ? 'The page received a response it could not read.'
-        : 'The connection failed. Check the server and try again.');
+      const plain = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (endpoint.includes('/database') && /^internal server error$/i.test(plain)) {
+        throw new Error('The database driver did not start. Direct and SSH connections both need it. Update VibeForge and try again.');
+      }
+      throw new Error(plain && !text.trim().startsWith('<')
+        ? plain.slice(0, 240)
+        : `The connection stopped before the server answered (HTTP ${response.status}).`);
     }
   }
   if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'The request failed.');
@@ -41,6 +45,7 @@ export function useConnectionProfiles() {
 export function useRememberedSelection(kind: 'vps' | 'database', ids: string[], pending: boolean) {
   const storageKey = `vibeforge.selected.${kind}`;
   const [selected, setSelected] = useState<string>();
+  const [ready, setReady] = useState(false);
   const restored = useRef(false);
   const signature = ids.join('\n');
 
@@ -52,12 +57,15 @@ export function useRememberedSelection(kind: 'vps' | 'database', ids: string[], 
       let saved: string | null = null;
       try { saved = localStorage.getItem(storageKey); } catch { saved = null; }
       const next = saved && available.includes(saved) ? saved : available[0];
-      if (!next) return;
-      setSelected(next);
-      try { localStorage.setItem(storageKey, next); } catch { /* storage can be unavailable */ }
+      if (next) {
+        setSelected(next);
+        try { localStorage.setItem(storageKey, next); } catch { /* storage can be unavailable */ }
+      }
+      setReady(true);
       return;
     }
     if (selected && !available.includes(selected)) setSelected(available[0]);
+    setReady(true);
   }, [pending, selected, signature, storageKey]);
 
   function choose(id?: string) {
@@ -68,5 +76,5 @@ export function useRememberedSelection(kind: 'vps' | 'database', ids: string[], 
     } catch { /* storage can be unavailable */ }
   }
 
-  return { selected, choose };
+  return { selected, choose, ready };
 }

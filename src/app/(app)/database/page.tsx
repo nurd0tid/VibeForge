@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Database, Download, FileCode, Play, Square, Table2 } from 'lucide-react';
+import { ChevronRight, Database, Download, FileCode, Loader2, Play, Square, Table2 } from 'lucide-react';
 import { ConnectionEditor, ConnectionList } from '@/features/remote/ConnectionProfiles';
 import { useConnectionProfiles, useRememberedSelection, workbenchRequest, type DatabaseConnection, type VpsConnection } from '@/features/remote/client';
 import type { DatabaseResult, ObjectType } from '@/lib/remote/database';
@@ -48,7 +48,14 @@ function downloadResults(result: DatabaseResult) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function DatabaseDetails({ profile, onEdit }: { profile: DatabaseConnection; onEdit: () => void }) {
+function routeLabel(profile: DatabaseConnection, servers: VpsConnection[]) {
+  if (profile.socketPath) return 'Unix socket on this computer';
+  if (!profile.vpsId) return `Direct · ${profile.host}:${profile.port}`;
+  const server = servers.find((item) => item.id === profile.vpsId);
+  return server ? `SSH via ${server.name} · ${profile.host}:${profile.port}` : `SSH tunnel · ${profile.host}:${profile.port}`;
+}
+
+function DatabaseDetails({ profile, servers, onEdit }: { profile: DatabaseConnection; servers: VpsConnection[]; onEdit: () => void }) {
   const [connected, setConnected] = useState(profile.hasPassword);
   const [schema, setSchema] = useState('');
   const [object, setObject] = useState<DbObject>();
@@ -102,11 +109,24 @@ function DatabaseDetails({ profile, onEdit }: { profile: DatabaseConnection; onE
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-        <div className="flex min-w-0 items-baseline gap-3"><h1 className="truncate text-sm font-semibold">{profile.name}</h1><p className="truncate font-mono text-xs text-muted-foreground">{profile.engine === 'postgres' ? 'PostgreSQL' : 'MySQL / MariaDB'} · {profile.database} · {profile.socketPath ? 'Unix socket' : profile.vpsId ? 'SSH tunnel' : 'Direct'}{profile.tls ? ' · TLS' : ''}</p></div>
+        <div className="flex min-w-0 items-baseline gap-3"><h1 className="truncate text-sm font-semibold">{profile.name}</h1><p className="truncate font-mono text-xs text-muted-foreground">{profile.engine === 'postgres' ? 'PostgreSQL' : 'MySQL / MariaDB'} · {profile.database} · {routeLabel(profile, servers)}{profile.tls ? ' · TLS' : ''}</p></div>
         <div className="flex shrink-0 gap-2"><button type="button" onClick={onEdit} className={action}>Edit</button>
-          <button type="button" onClick={() => connected ? void schemas.refetch() : setConnected(true)} className={action} disabled={schemas.isFetching}>{schemas.isFetching ? 'Connecting…' : schemas.data ? 'Refresh schemas' : 'Connect'}</button></div>
+          <button type="button" onClick={() => connected ? void schemas.refetch() : setConnected(true)} className={action} disabled={schemas.isFetching}>{schemas.isFetching ? 'Connecting…' : schemas.isError ? 'Retry connection' : schemas.data ? 'Refresh schemas' : 'Connect'}</button></div>
       </header>
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      {connected && schemas.isFetching && !schemas.data && (
+        <div className="absolute inset-0 z-10 grid place-content-center gap-2 bg-background text-sm text-muted-foreground">
+          <Loader2 className="mx-auto size-5 animate-spin" />
+          {profile.vpsId ? `Opening the SSH tunnel to ${profile.database}…` : `Connecting directly to ${profile.database}…`}
+        </div>
+      )}
+      {connected && schemas.isError && !schemas.data && !schemas.isFetching && (
+        <div className="absolute inset-0 z-10 grid place-content-center gap-3 bg-background px-6 text-center">
+          <p role="alert" className="max-w-md text-sm text-destructive">{schemas.error.message}</p>
+          <button type="button" className={`${action} justify-self-center`} onClick={() => void schemas.refetch()}>Retry connection</button>
+        </div>
+      )}
+      {schemas.data && <div className="flex min-h-0 min-w-0 flex-1">
         <nav aria-label="Database schemas" className="w-36 shrink-0 overflow-y-auto border-r border-border p-2 md:w-52">
           {schemas.error && <p role="alert" className="break-words px-1 py-2 text-xs text-destructive">{schemas.error.message}</p>}
           {schemas.data?.schemas.length === 0 && <p className="px-1 text-xs text-muted-foreground">No visible schemas.</p>}
@@ -182,6 +202,12 @@ function DatabaseDetails({ profile, onEdit }: { profile: DatabaseConnection; onE
             </div>
           )}
         </div>
+      </div>}
+      {!connected && (
+        <div className="absolute inset-0 z-10 grid place-content-center gap-2 bg-background text-sm text-muted-foreground">
+          Save a password, then connect.
+        </div>
+      )}
       </div>
     </section>
   );
@@ -191,14 +217,15 @@ export default function DatabasePage() {
   const { data, isPending, error } = useConnectionProfiles();
   const profiles = (data ?? []).filter((profile): profile is DatabaseConnection => profile.kind === 'database');
   const servers = (data ?? []).filter((profile): profile is VpsConnection => profile.kind === 'vps');
-  const { selected, choose } = useRememberedSelection('database', profiles.map((profile) => profile.id), isPending);
+  const { selected, choose, ready } = useRememberedSelection('database', profiles.map((profile) => profile.id), isPending);
   const [editor, setEditor] = useState<'new' | 'edit'>();
   const profile = profiles.find((entry) => entry.id === selected);
   return (
     <div className="flex h-full min-h-0 flex-1">
       <ConnectionList kind="database" profiles={profiles} loading={isPending} error={error?.message} selected={selected} onSelect={(id) => { choose(id); setEditor(undefined); }} onCreate={() => setEditor('new')} />
       {editor ? <ConnectionEditor key={editor === 'new' ? 'new' : selected} kind="database" initial={editor === 'edit' ? profile : undefined} vpsProfiles={servers} onSaved={(id) => { choose(id); setEditor(undefined); }} onCancel={() => setEditor(undefined)} />
-        : profile ? <DatabaseDetails key={profile.id} profile={profile} onEdit={() => setEditor('edit')} />
+        : profile ? <DatabaseDetails key={profile.id} profile={profile} servers={servers} onEdit={() => setEditor('edit')} />
+          : !ready || isPending ? <div className="grid min-w-0 flex-1 place-content-center gap-2 p-4 text-center text-sm text-muted-foreground"><Loader2 className="mx-auto size-5 animate-spin" />Opening the saved connection…</div>
           : <div className="grid min-w-0 flex-1 place-content-center gap-3 p-4 text-center text-sm text-muted-foreground"><Database className="mx-auto size-7" />Select a connection or add a PostgreSQL or MySQL database.</div>}
     </div>
   );

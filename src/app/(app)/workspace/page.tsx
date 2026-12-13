@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUiStore } from '@/stores/ui.store';
-import { useWorkspaceStore } from '@/stores/workspace.store';
+import { useWorkspaceStore, type AgentStep, type ChatSession } from '@/stores/workspace.store';
 import { useProject } from '@/features/projects/hooks';
 import { useNocoDBStatus } from '@/hooks/useNocoDBStatus';
 import { getField, getFieldBool } from '@/lib/nocodb-fields';
@@ -15,17 +15,20 @@ import {
 } from '@/components/ui/resizable';
 
 import { GitSourceControl } from './components/GitSourceControl';
-import { TerminalWorkbench } from '@/features/terminal/TerminalWorkbench';
+import { WorkspaceSearch } from './components/WorkspaceSearch';
+import { MarkdownDocument } from './components/MarkdownDocument';
 import { writeAgentTerminal } from '@/features/terminal/agent-output';
 import type { DiffOnMount } from '@monaco-editor/react';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
-import { GitDiffPanel } from './components/GitDiffPanel';
-import { WorkspaceAgentLogs, WorkspaceOutput, WorkspaceProblems, useWorkspaceChecks } from './components/WorkspaceRunPanels';
+import { useWorkspaceChecks } from './components/WorkspaceRunPanels';
+import { WorkspaceBottom } from './components/WorkspaceBottom';
 import type { WorkspaceProblem } from '@/lib/workspace-diagnostics';
 import { FileTreeNode, FileTypeIcon } from './components/FileTreeNode';
 import type { FileNode } from './components/FileTreeNode';
 import { getLanguage, flattenTree } from './components/FileTreeNode';
 import { WorkspaceTaskPanel } from './components/WorkspaceTaskPanel';
+import { ExplorerSections } from './components/ExplorerSections';
+import { canPlayTask } from '@/features/tasks/playable';
 import { ProjectHome } from './components/ProjectHome';
 import { collectAgentChanges } from '@/lib/agent-changes';
 import type { AgentFileChange } from '@/lib/agent-changes';
@@ -36,7 +39,6 @@ import { WorkspaceEditorEmpty } from './components/WorkspaceEditorEmpty';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { Provider, NocoDBListResponse } from '@/types';
-import type { AgentStep, ChatSession } from '@/stores/workspace.store';
 import { loadSessionsFromIDB } from '@/lib/session-storage';
 import Link from 'next/link';
 import {
@@ -54,7 +56,9 @@ import {
   Loader2,
   RefreshCw,
   Terminal,
-  ChevronsUpDown,
+  ChevronsDownUp,
+  FilePlus,
+  FolderPlus,
   Menu,
   Globe,
   RotateCw,
@@ -78,14 +82,6 @@ const ACTIVITY_ITEMS = [
   { key: 'tasks' as const, icon: ListTodo, label: 'Tasks' },
 ] as const;
 
-const BOTTOM_TABS = [
-  { key: 'problems' as const, label: 'Problems' },
-  { key: 'output' as const, label: 'Output' },
-  { key: 'terminal' as const, label: 'Terminal' },
-  { key: 'git-diff' as const, label: 'Git Diff' },
-  { key: 'agent-logs' as const, label: 'Agent Logs' },
-] as const;
-
 function browserAddress(value: string) {
   const trimmed = value.trim();
   if (!trimmed) return '';
@@ -96,9 +92,32 @@ function browserAddress(value: string) {
 }
 
 
+function toolActivity(name: string, args?: Record<string, unknown>) {
+  const raw = String(args?.path || args?.command || args?.url || '');
+  const target = raw.split(/[/\\]/).filter(Boolean).pop() || raw.slice(0, 80);
+  const verb = name === 'read_file' ? 'Reading'
+    : name === 'list_directory' ? 'Listing'
+    : name === 'edit_file' ? 'Editing'
+    : name === 'write_file' ? 'Writing'
+    : name === 'run_command' ? 'Running'
+    : name.replace(/_/g, ' ');
+  return target ? `${verb} ${target}` : verb;
+}
+
+function workReport(content: string) {
+  const plain = content
+    .replace(/<tool_use>[\s\S]*?<\/tool_use>/g, ' ')
+    .replace(/<tool_result>[\s\S]*?<\/tool_result>/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*_`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (plain || 'The agent finished this task.').slice(0, 700);
+}
+
 export default function WorkspacePage() {
   const router = useRouter();
-  const { activeProjectId, openedFolder, openFolder, recentFolders, appNavigationOpen, setAppNavigationOpen } = useUiStore();
+  const { activeProjectId, openedFolder, openFolder, recentFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
   const { data: project } = useProject(activeProjectId);
   const { data: nocodb, isPending: isNocoDBPending, isError: isNocoDBError } = useNocoDBStatus();
   const nocodbLabel = isNocoDBPending ? 'Checking' : isNocoDBError ? 'Offline'
@@ -164,7 +183,7 @@ export default function WorkspacePage() {
   const [gitComparison, setGitComparison] = useState<AgentFileChange>();
   const gitRequest = useRef<AbortController | null>(null);
   const [isRestoringChanges, setIsRestoringChanges] = useState(false);
-  const [panelSearch, setPanelSearch] = useState('');
+  const [docView, setDocView] = useState<'preview' | 'markdown'>('preview');
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [skillQuery, setSkillQuery] = useState('');
   const [commandMenuOpen, setCommandMenuOpen] = useState(false);
@@ -364,7 +383,7 @@ export default function WorkspacePage() {
     enabled: !!projectPath,
   });
 
-  const { data: gitInfo } = useQuery<{ isRepo?: boolean; branch?: string; ahead?: number; behind?: number; branches?: string[] }>({
+  const { data: gitInfo } = useQuery<{ isRepo?: boolean; branch?: string; ahead?: number; behind?: number; branches?: string[]; changes?: { status: string; file: string }[] }>({
     queryKey: ['git-status', projectPath],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`, { signal });
@@ -621,6 +640,25 @@ export default function WorkspacePage() {
     const canUpdate = () => ownsRun() && !controller.signal.aborted;
 
     const currentSteps: AgentStep[] = [];
+    const taskLines: string[] = [];
+    let taskNoteTimer: ReturnType<typeof setTimeout> | undefined;
+    const publishTask = (line: string) => {
+      const id = useWorkspaceStore.getState().playingTaskId;
+      if (!id) return;
+      const clean = line.replace(/\s+/g, ' ').trim();
+      if (!clean || taskLines[taskLines.length - 1] === clean) return;
+      taskLines.push(clean);
+      if (taskNoteTimer) return;
+      taskNoteTimer = setTimeout(() => {
+        taskNoteTimer = undefined;
+        const text = taskLines.slice(-4).join('\n').slice(0, 700);
+        void fetch(`/api/tasks/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'in_progress', related_docs: text }),
+        }).catch(() => {});
+      }, 2500);
+    };
     let fullContent = '';
     let iterationStart = 0;
     let runStatus: 'completed' | 'stopped' | 'failed' = 'failed';
@@ -692,8 +730,9 @@ export default function WorkspacePage() {
                   type: 'tool_call', toolId: data.id, toolName: data.name, toolArgs: data.args,
                   approvalId: data.approvalId, needsApproval: Boolean(data.approvalId),
                 });
-                const argHint = data.args?.path || data.args?.command || data.args?.url || '';
-                setAgentStatusText(data.approvalId ? 'Waiting for approval' : `Running: ${data.name}${argHint ? ' ' + argHint : ''}`.slice(0, 80));
+                const activity = toolActivity(data.name, data.args);
+                setAgentStatusText(data.approvalId ? 'Waiting for approval' : activity);
+                publishTask(activity);
                 if (data.name === 'open_preview') {
                   let nextUrl = '';
                   const rawUrl = String(data.args?.url || '').trim();
@@ -748,6 +787,8 @@ export default function WorkspacePage() {
                   };
                   if (fileChange) {
                     appliedFileChange = true;
+                    const changedName = fileChange.path.split(/[/\\]/).pop() || 'file';
+                    publishTask(fileChange.before === null ? `Created ${changedName}` : `Changed ${changedName}`);
                     const store = useWorkspaceStore.getState();
                     const existing = store.openFiles.find((file) => file.path === fileChange.path);
                     if (!existing?.isDirty) {
@@ -803,6 +844,7 @@ export default function WorkspacePage() {
       }
       return false;
     } finally {
+      if (taskNoteTimer) clearTimeout(taskNoteTimer);
       if (ownsRun()) {
         updateAiMessage(replyId, { status: controller.signal.aborted ? 'stopped' : runStatus });
         const msgs = useWorkspaceStore.getState().aiMessages;
@@ -854,8 +896,22 @@ export default function WorkspacePage() {
 
   const handlePlayTask = async (task: import('@/types').Task) => {
     if (activeRunRef.current) return;
+    if (!canPlayTask(task.status)) {
+      const store = useWorkspaceStore.getState();
+      store.dequeueTask(task.Id);
+      const next = useWorkspaceStore.getState().taskQueue[0];
+      if (next) await handlePlayTask(next);
+      return;
+    }
     const { setPlayingTaskId, dequeueTask, addAiMessage } = useWorkspaceStore.getState();
     setPlayingTaskId(task.Id);
+    void fetch(`/api/tasks/${task.Id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'in_progress', related_docs: 'Started. Reading the project.' }),
+    }).then(() => {
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    }).catch(() => {});
 
     const prompt = `@task-play-workflow
 
@@ -868,7 +924,7 @@ export default function WorkspacePage() {
 **Related Files:** ${task.related_files || 'None.'}
 **Estimated Hours:** ${task.estimate_hours ?? 'Not specified.'}
 
-Follow the @task-play-workflow skill rules. Read the memory bank and related files first, then plan and execute this task. After completion, update the task status and memory bank.`;
+Follow the @task-play-workflow skill rules. Read the files this task names, then do the work. End with a short report in plain sentences: what you checked, what you changed, and what you left in place. Do not create a memory bank unless this task asks for one.`;
 
     const currentMsgs = useWorkspaceStore.getState().aiMessages;
     const newMsgs = [...currentMsgs, { role: 'user' as const, content: prompt }];
@@ -876,11 +932,14 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
 
     try {
       if (await runAiStream(newMsgs, 'task-play-workflow')) {
+        const messages = useWorkspaceStore.getState().aiMessages;
+        const last = [...messages].reverse().find((message) => message.role === 'assistant' && message.content?.trim());
         await fetch(`/api/tasks/${task.Id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ Status: 'done' }),
+          body: JSON.stringify({ status: 'done', related_docs: workReport(last?.content || '') }),
         }).catch(() => {});
+        void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       }
     } finally {
       if (useWorkspaceStore.getState().playingTaskId === task.Id) {
@@ -893,12 +952,47 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
   };
 
   const handlePlayAll = async (tasks: import('@/types').Task[]) => {
-    if (tasks.length === 0 || activeRunRef.current) return;
+    const playable = tasks.filter((task) => canPlayTask(task.status));
+    if (playable.length === 0 || activeRunRef.current) return;
     const { setTaskQueue, setPlayingTaskId } = useWorkspaceStore.getState();
-    setTaskQueue(tasks.slice(1));
-    setPlayingTaskId(tasks[0].Id);
-    await handlePlayTask(tasks[0]);
+    setTaskQueue(playable.slice(1));
+    setPlayingTaskId(playable[0].Id);
+    await handlePlayTask(playable[0]);
   };
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('project');
+    if (!id) return;
+    setActiveProjectId(id);
+    void fetch(`/api/projects/${id}`)
+      .then(async (res) => (res.ok ? res.json() : null))
+      .then((project) => {
+        if (!project) return;
+        const rec = project as Record<string, unknown>;
+        const path = getField(rec, 'local_path', 'Local Path');
+        const name = getField(rec, 'name', 'Name') || 'Project';
+        if (path) openFolder({ path, name });
+      })
+      .catch(() => {});
+  }, [openFolder, setActiveProjectId]);
+
+  const playRequestStarted = useRef(false);
+  useEffect(() => {
+    if (playRequestStarted.current || !effectiveProviderId) return;
+    const raw = sessionStorage.getItem('vibeforge.play-task');
+    if (!raw) return;
+    playRequestStarted.current = true;
+    sessionStorage.removeItem('vibeforge.play-task');
+    void fetch(`/api/tasks/${raw}`)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json() as Promise<import('@/types').Task>;
+      })
+      .then((task) => {
+        if (task?.title && canPlayTask(task.status)) void handlePlayTask(task);
+      })
+      .catch(() => {});
+  }, [effectiveProviderId]);
 
   const stopAgent = () => {
     if (cancelAgentRun()) {
@@ -1084,26 +1178,40 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
     switch (activePanel) {
       case 'explorer':
         return (
-          <div className="flex h-full flex-col bg-[#161616]">
-            <div className="flex h-9 items-center justify-between px-3">
-              <span className="truncate text-[11px] font-medium uppercase tracking-wide text-[#bbbbbb]" title={projectPath}>
+          <div className="flex h-full flex-col bg-[#181818]">
+            <div className="group flex h-[22px] items-center px-3">
+              <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-[#bbbbbb]" title={projectPath}>
                 {projectPath ? (projectPath.split(/[/\\]/).pop() || 'Explorer') : 'Explorer'}
               </span>
               {projectPath && (
-                <div className="flex items-center gap-1">
+                <div className="flex items-center opacity-0 group-hover:opacity-100">
                   <button
-                    onClick={triggerCollapseAll}
-                    title="Collapse All"
-                    className="text-[#888] hover:text-[#cccccc] transition-colors"
+                    title="New File"
+                    className="flex size-[22px] items-center justify-center text-[#c5c5c5] hover:bg-[#2a2d2e]"
+                    onClick={() => {
+                      const name = window.prompt('File name');
+                      if (!name?.trim() || name.includes('..')) return;
+                      void fetch('/api/workspace/file', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: `${projectPath}/${name.trim()}`, content: '' }) }).then(() => refetchTree());
+                    }}
                   >
-                    <ChevronsUpDown className="size-3" />
+                    <FilePlus className="size-4" />
                   </button>
                   <button
-                    onClick={() => refetchTree()}
-                    title="Refresh file tree"
-                    className="text-[#888] hover:text-[#cccccc] transition-colors"
+                    title="New Folder"
+                    className="flex size-[22px] items-center justify-center text-[#c5c5c5] hover:bg-[#2a2d2e]"
+                    onClick={() => {
+                      const name = window.prompt('Folder name');
+                      if (!name?.trim() || name.includes('..')) return;
+                      void fetch('/api/workspace/file', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: `${projectPath}/${name.trim()}/.gitkeep`, content: '' }) }).then(() => refetchTree());
+                    }}
                   >
-                    <RefreshCw className="size-3" />
+                    <FolderPlus className="size-4" />
+                  </button>
+                  <button title="Refresh Explorer" onClick={() => refetchTree()} className="flex size-[22px] items-center justify-center text-[#c5c5c5] hover:bg-[#2a2d2e]">
+                    <RefreshCw className="size-3.5" />
+                  </button>
+                  <button title="Collapse Folders in Explorer" onClick={triggerCollapseAll} className="flex size-[22px] items-center justify-center text-[#c5c5c5] hover:bg-[#2a2d2e]">
+                    <ChevronsDownUp className="size-3.5" />
                   </button>
                 </div>
               )}
@@ -1131,6 +1239,8 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
                         key={node.path}
                         node={node}
                         depth={0}
+                        projectRoot={projectPath}
+                        changes={gitInfo?.changes || []}
                         onFileClick={handleFileClick}
                         onContextMenu={(e, path, isDir) => {
                           e.preventDefault();
@@ -1140,46 +1250,29 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
                     ))
                   )}
                 </div>
+                <ExplorerSections
+                  projectPath={projectPath}
+                  onReveal={(line) => {
+                    const file = useWorkspaceStore.getState().openFiles.find((item) => item.path === useWorkspaceStore.getState().activeFilePath);
+                    if (!file) return;
+                    setRevealTarget({ path: file.path, line });
+                    setEditorOpen(true);
+                    setWorkTab('code');
+                  }}
+                />
               </>
             )}
           </div>
         );
       case 'search':
         return (
-          <div className="flex h-full flex-col bg-[#161616]">
-            <div className="flex h-9 items-center px-3 text-[11px] font-medium uppercase tracking-wide text-[#bbbbbb]">
-              Search
-            </div>
-            <div className="px-2">
-              <input
-                type="text"
-                value={panelSearch}
-                onChange={(e) => setPanelSearch(e.target.value)}
-                placeholder="Search file names"
-                className="h-7 w-full rounded-sm bg-[#2a2a2a] px-2 text-[13px] text-[#cccccc] outline-none placeholder:text-[#6a6a6a]"
-              />
-            </div>
-            {!projectPath ? (
-              <p className="px-3 py-2 text-[13px] text-[#9a9a9a]">Open a project folder before searching.</p>
-            ) : !panelSearch.trim() ? (
-              <p className="px-3 py-2 text-[13px] text-[#9a9a9a]">Type a file name.</p>
-            ) : (
-              <div className="min-h-0 flex-1 overflow-y-auto py-1">
-                {flattenTree(fileTree).filter((file) => file.name.toLowerCase().includes(panelSearch.trim().toLowerCase())).slice(0, 50).map((file) => (
-                  <button
-                    key={file.path}
-                    onClick={() => handleFileClick(file.path, file.name)}
-                    className="flex w-full items-center px-3 py-1 text-left text-[13px] text-[#cccccc] hover:bg-white/[0.06]"
-                  >
-                    <span className="truncate">{file.name}</span>
-                  </button>
-                ))}
-                {flattenTree(fileTree).every((file) => !file.name.toLowerCase().includes(panelSearch.trim().toLowerCase())) && (
-                  <p className="px-3 py-2 text-[13px] text-[#9a9a9a]">No matching files.</p>
-                )}
-            </div>
-            )}
-          </div>
+          <WorkspaceSearch projectPath={projectPath} openFiles={openFiles.map((file) => file.path)} onOpen={(file, line) => {
+            const name = file.split(/[/\\]/).pop() || 'file';
+            void handleFileClick(file, name).then(() => {
+              setActivePanel('search');
+              setRevealTarget({ path: file, line });
+            });
+          }} />
         );
       case 'git':
         return <GitSourceControl projectPath={projectPath} defaultBranch={projectDefaultBranch} onOpenChange={openGitChange} onDiscard={reloadAfterDiscard} />;
@@ -1524,8 +1617,6 @@ const composer = (
   if (!projectPath || pickerOpen) {
     return (
       <div className="relative h-full w-full">
-        <button type="button" aria-label="App navigation" aria-expanded={appNavigationOpen}
-          onClick={() => setAppNavigationOpen(!appNavigationOpen)} className="absolute left-3 top-3 z-10 rounded-md p-2 text-neutral-300 hover:bg-white/10"><Menu className="size-4" /></button>
         <ProjectHome
           onOpened={(folder) => { openFolder(folder); setPickerOpen(false); }}
           onClose={projectPath ? () => setPickerOpen(false) : undefined}
@@ -1536,7 +1627,9 @@ const composer = (
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#141414] text-[#e6e6e6]">
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <ResizablePanelGroup id="agent-shell-vertical-v2" direction="vertical" className="min-h-0 flex-1">
+        <ResizablePanel id="agent-main-pane-v2" defaultSize="74%" minSize="35%">
+      <div className="flex h-full min-h-0 min-w-0">
         <div className={`flex shrink-0 flex-col overflow-hidden border-r border-white/[0.06] bg-[#181818] ${isSidebarOpen ? 'w-[260px]' : 'w-12'}`}>
           <div className={`flex shrink-0 items-center ${isSidebarOpen ? 'h-9 gap-0.5 px-1.5' : 'flex-col gap-0.5 py-1'}`}>
             {ACTIVITY_ITEMS.map((item) => {
@@ -1578,14 +1671,7 @@ const composer = (
           )}
         </div>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <ResizablePanelGroup
-            id="agent-shell-vertical-v2"
-              direction="vertical"
-              className="h-full min-h-0"
-          >
-            <ResizablePanel id="agent-main-pane-v2" defaultSize="74%" minSize="35%">
-              <div className="relative h-full w-full">
+        <div className="relative min-h-0 min-w-0 flex-1">
                 <div className="absolute inset-0">
                   <ResizablePanelGroup id="agent-shell-horizontal-v2" direction="horizontal" className="h-full">
                         <ResizablePanel id="agent-editor-pane-v2" defaultSize={chatOpen ? '64%' : '100%'} minSize="24%">
@@ -1593,6 +1679,7 @@ const composer = (
                             <div className="absolute inset-0 flex flex-col">
                               {!showWorkSurface ? (
                                 <WorkspaceEditorEmpty
+                                  folderName={openedFolder?.name || project?.name || 'No folder'}
                                   onNewAgent={startNewAgent}
                                   onTerminal={() => setTerminalOpen(true)}
                                   onSearch={() => { setActivePanel('search'); setIsSidebarOpen(true); }}
@@ -1639,6 +1726,16 @@ const composer = (
                         </button>
                   </div>
                 )}
+                                {activeFile && workTab === 'code' && (
+                                  <button
+                                    type="button"
+                                    title="Format Document with Prettier"
+                                    className="sticky right-0 ml-auto shrink-0 bg-[#181818] px-3 text-[12px] text-[#c5c5c5] hover:bg-[#2a2d2e]"
+                                    onClick={() => { void editorInstRef.current?.getAction('vibeforge.format')?.run(); }}
+                                  >
+                                    Format
+                                  </button>
+                                )}
                               </div>
                               {workTab === 'browser' ? (
                                 <div className="flex min-h-0 flex-1 flex-col bg-[#1e1e1e]">
@@ -1676,7 +1773,14 @@ const composer = (
                                       <span className={`truncate text-[12px] ${i === arr.length - 1 ? 'text-[#d6d6d6]' : 'text-[#8a8a8a]'}`}>{part}</span>
                     </span>
                                   ))}
-                    {gitComparison?.path === activeFile.path && <button type="button" onClick={() => setGitComparison(undefined)} className="ml-auto px-2 text-[11px] text-neutral-400 hover:text-white">Close Git diff</button>}
+                    {/\.mdx?$/i.test(activeFile.name) && (
+                      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                        {(['preview', 'markdown'] as const).map((mode) => (
+                          <button key={mode} type="button" aria-pressed={docView === mode} onClick={() => setDocView(mode)} className={`rounded px-2 py-0.5 text-[11px] capitalize ${docView === mode ? 'bg-white/15 text-white' : 'text-[#8a8a8a] hover:text-white'}`}>{mode}</button>
+                        ))}
+                      </div>
+                    )}
+                    {gitComparison?.path === activeFile.path && <button type="button" onClick={() => setGitComparison(undefined)} className={`${/\.mdx?$/i.test(activeFile.name) ? '' : 'ml-auto'} px-2 text-[11px] text-neutral-400 hover:text-white`}>Close Git diff</button>}
                     {activeFile.isDirty && !activeDiff && (
                                     <span className="ml-auto shrink-0 text-[11px] text-[#c8a15a]">{isSaving ? 'Saving…' : 'M'}</span>
                     )}
@@ -1684,7 +1788,9 @@ const composer = (
                 )}
                               <div className="relative min-h-0 flex-1">
                   {activeFile ? (
-                    activeDiff ? (
+                    /\.mdx?$/i.test(activeFile.name) && docView === 'preview' && !activeDiff ? (
+                      <MarkdownDocument content={activeFile.content} />
+                    ) : activeDiff ? (
                       <MonacoDiffEditor
                         height="100%"
                         language={getLanguage(activeFile.name)}
@@ -1738,6 +1844,24 @@ const composer = (
                                         if (pos) setCursorPos({ line: pos.lineNumber, column: pos.column });
                                         editor.onDidChangeCursorPosition((event) => {
                                           setCursorPos({ line: event.position.lineNumber, column: event.position.column });
+                                        });
+                                        editor.addAction({
+                                          id: 'vibeforge.format',
+                                          label: 'Format Document with Prettier',
+                                          keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF],
+                                          run: async (ed) => {
+                                            const res = await fetch('/api/workspace/format', {
+                                              method: 'POST',
+                                              headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({ path: activeFile.path, content: ed.getValue() }),
+                                            });
+                                            const data = await res.json().catch(() => ({}));
+                                            if (!res.ok) {
+                                              toast.error(data.error || 'Prettier could not format this file.');
+                                              return;
+                                            }
+                                            if (typeof data.content === 'string' && data.content !== ed.getValue()) updateFileContent(activeFile.path, data.content);
+                                          },
                                         });
                                       }}
                                       options={{ minimap: { enabled: true }, fontSize: 13, fontFamily: "'JetBrains Mono', 'Geist Mono', Menlo, monospace", lineNumbers: 'on', scrollBeyondLastLine: false, automaticLayout: true, wordWrap: 'on', tabSize: 2, lineHeight: 20 }}
@@ -1804,44 +1928,40 @@ const composer = (
                   </ResizablePanelGroup>
                   </div>
                 </div>
+              </div>
               </ResizablePanel>
 
             <ResizableHandle disabled={!terminalOpen} className={`h-px bg-white/10 transition-colors hover:bg-white/40 ${terminalOpen ? '' : 'hidden'}`} />
             <ResizablePanel id="agent-terminal-pane-v2" panelRef={terminalPanel} collapsible collapsedSize="0%" defaultSize="0%" minSize="12%">
                   <div inert={!terminalOpen} className="relative h-full w-full bg-[#1e1e1e]">
-                    <div className="absolute inset-0 flex flex-col">
-                      <div className="flex h-[35px] shrink-0 items-stretch border-b border-white/[0.06] bg-[#181818] px-1">
-                  {BOTTOM_TABS.map((tab) => {
-                          const on = bottomTab === tab.key;
-                    return (
-                      <button
-                        key={tab.key}
-                        onClick={() => setBottomTab(tab.key)}
-                              className={`relative px-2.5 text-[13px] ${on ? 'text-[#e8e8e8]' : 'text-[#858585] hover:text-[#cccccc]'}`}
-                      >
-                        {tab.label}
-                              {on && <span className="absolute inset-x-2 bottom-0 h-px bg-[#e8e8e8]" />}
-                      </button>
-                    );
-                  })}
-                        <button className="ml-auto rounded px-1.5 text-[#858585] hover:bg-white/[0.06] hover:text-white" onClick={() => setTerminalOpen(false)} title="Close panel">
-                          <X className="size-3.5" />
-                    </button>
-                  </div>
-                      <div className="min-h-0 flex-1 overflow-hidden">
-                        {terminalStarted && <div className={bottomTab === 'terminal' ? 'h-full' : 'hidden'}><TerminalWorkbench key={projectPath} cwd={projectPath} active={terminalOpen && bottomTab === 'terminal'} agentSequence={agentTerminalSequence} /></div>}
-                        {terminalOpen && bottomTab === 'problems' && <WorkspaceProblems project={projectPath} editor={openFiles.flatMap((file) => editorDiagnostics[file.path] ?? [])} checks={checks}
-                          defaultCheck={defaultCheck} onOpen={(problem) => void openProblem(problem)} onAnalyze={() => void checks.run(defaultCheck)} />}
-                        {terminalOpen && bottomTab === 'output' && <WorkspaceOutput key={projectPath} project={projectPath} checks={checks} defaultCheck={defaultCheck} />}
-                        {terminalOpen && bottomTab === 'git-diff' && <GitDiffPanel projectPath={projectPath} activePath={activeFilePath} />}
-                        {terminalOpen && bottomTab === 'agent-logs' && <WorkspaceAgentLogs project={projectPath} sessions={chatSessions} activeId={activeChatSessionId} activeMessages={aiMessages} onSelect={selectChatSession} />}
-                </div>
-                  </div>
+                    <WorkspaceBottom
+                      tab={bottomTab}
+                      onTab={setBottomTab}
+                      onClose={() => setTerminalOpen(false)}
+                      projectPath={projectPath}
+                      terminalStarted={terminalStarted}
+                      terminalOpen={terminalOpen}
+                      agentSequence={agentTerminalSequence}
+                      editorProblems={openFiles.flatMap((file) => editorDiagnostics[file.path] ?? [])}
+                      checks={checks}
+                      defaultCheck={defaultCheck}
+                      onOpenProblem={(problem) => { void openProblem(problem); }}
+                      activePath={activeFilePath}
+                      sessions={chatSessions}
+                      activeId={activeChatSessionId}
+                      activeMessages={aiMessages}
+                      onSelectSession={selectChatSession}
+                      onOpenPort={(port) => {
+                        const address = `http://127.0.0.1:${port}`;
+                        setBrowserUrl(address);
+                        setBrowserDraft(address);
+                        setBrowserOpen(true);
+                        setWorkTab('browser');
+                      }}
+                    />
                 </div>
               </ResizablePanel>
             </ResizablePanelGroup>
-          </div>
-        </div>
 
       {tabContextMenu && (
         <div

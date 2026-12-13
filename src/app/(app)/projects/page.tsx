@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -41,14 +41,12 @@ import {
   Check,
   AlertCircle,
   Circle,
-  Link2,
   GitBranch,
   RefreshCw,
   Copy,
   ExternalLink,
   FolderOpen,
   Loader2,
-  Clock,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -292,7 +290,7 @@ export default function ProjectsPage() {
   const hasHydrated = useHasHydrated();
   const router = useRouter();
   const { data, isLoading, error, refetch } = useProjects();
-  const { activeProjectId: storedProjectId, setActiveProjectId, openedFolder: storedFolder } = useUiStore();
+  const { activeProjectId: storedProjectId, setActiveProjectId, openedFolder: storedFolder, openFolder } = useUiStore();
   const activeProjectId = hasHydrated ? storedProjectId : null;
   const openedFolder = hasHydrated ? storedFolder : null;
   const createProject = useCreateProject();
@@ -339,10 +337,17 @@ export default function ProjectsPage() {
 
   const onSubmit = (values: ProjectFormValues) => {
     createProject.mutate(values, {
-      onSuccess: () => {
+      onSuccess: (record) => {
         toast.success('Project created successfully');
         setIsDialogOpen(false);
         reset();
+        const id = record?.Id;
+        if (!id) return;
+        if (activeProjectId && String(id) !== activeProjectId) {
+          window.open(`/projects?project=${id}`, `vibeforge-project-${id}`, 'noopener,noreferrer,width=1400,height=900');
+          return;
+        }
+        setActiveProjectId(String(id));
       },
       onError: (err) => {
         toast.error('Failed to create project', {
@@ -380,7 +385,7 @@ export default function ProjectsPage() {
     }
   };
 
-  const handleRefreshGit = useCallback(async (project: Project) => {
+  const handleRefreshGit = useCallback(async (project: Project, quiet = false) => {
     const rec = project as unknown as Record<string, unknown>;
     const localPath = getField(rec, 'local_path', 'Local Path');
     if (!localPath) {
@@ -401,17 +406,60 @@ export default function ProjectsPage() {
           changes_count: info.changes_count,
         },
       }));
-      toast.success('Git status refreshed');
+      if (!quiet) toast.success('Git status refreshed');
     } catch {
       setGitInfoMap((prev) => ({
         ...prev,
         [project.Id]: { status: 'unknown' },
       }));
-      toast.error('Failed to refresh git status');
+      if (!quiet) toast.error('Failed to refresh git status');
     } finally {
       setRefreshingGitId(null);
     }
   }, []);
+
+  const checkedProjects = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('project');
+    if (id) setActiveProjectId(id);
+  }, [setActiveProjectId]);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('project');
+    if (!id || !data?.list) return;
+    const project = data.list.find((item) => String(item.Id) === id);
+    if (!project) return;
+    const rec = project as unknown as Record<string, unknown>;
+    const path = getField(rec, 'local_path', 'Local Path');
+    const name = getField(rec, 'name', 'Name') || 'Project';
+    if (path) openFolder({ path, name });
+  }, [data?.list, openFolder]);
+
+  useEffect(() => {
+    if (!hasHydrated || !data?.list?.length) return;
+    const requested = new URLSearchParams(window.location.search).get('project');
+    const current = data.list.find((item) => String(item.Id) === (requested || activeProjectId))
+      || data.list.find((item) => getField(item as unknown as Record<string, unknown>, 'local_path', 'Local Path') === openedFolder?.path)
+      || data.list[0];
+    if (!current) return;
+    if (!activeProjectId || (requested && requested !== activeProjectId)) setActiveProjectId(String(current.Id));
+    const rec = current as unknown as Record<string, unknown>;
+    const path = getField(rec, 'local_path', 'Local Path');
+    const name = getField(rec, 'name', 'Name') || 'Project';
+    if (path && openedFolder?.path !== path) openFolder({ path, name });
+  }, [hasHydrated, data?.list, activeProjectId, openedFolder?.path, openFolder, setActiveProjectId]);
+
+  useEffect(() => {
+    if (!data?.list?.length) return;
+    for (const project of data.list) {
+      if (checkedProjects.current.has(project.Id)) continue;
+      const path = getField(project as unknown as Record<string, unknown>, 'local_path', 'Local Path');
+      if (!path) continue;
+      checkedProjects.current.add(project.Id);
+      void handleRefreshGit(project, true);
+    }
+  }, [data?.list, handleRefreshGit]);
 
   const handleOpenDialog = () => {
     setIsDialogOpen(true);
@@ -551,6 +599,10 @@ export default function ProjectsPage() {
 
   const handleOpenWorkspace = (project: Project) => {
     setActiveProjectId(String(project.Id));
+    const rec = project as unknown as Record<string, unknown>;
+    const path = getField(rec, 'local_path', 'Local Path');
+    const name = getField(rec, 'name', 'Name') || 'Project';
+    if (path) openFolder({ path, name });
     router.push('/workspace');
   };
 
@@ -559,7 +611,7 @@ export default function ProjectsPage() {
       <div className="flex justify-between items-center mb-8">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Projects</h1>
-          <p className="text-muted-foreground mt-1">Manage your workspaces and repositories.</p>
+          <p className="text-muted-foreground mt-1">Open a project in this window, or open another one in a new window.</p>
         </div>
 
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -759,139 +811,68 @@ export default function ProjectsPage() {
       ) : data?.list.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-12 text-center rounded-lg border border-dashed h-64 bg-muted/20">
           <FolderKanban className="size-12 text-muted-foreground mb-4 opacity-50" />
-          <h3 className="text-lg font-medium">{openedFolder ? openedFolder.name : 'No projects yet'}</h3>
+          <h3 className="text-lg font-medium">{openedFolder ? openedFolder.name : 'No saved projects'}</h3>
           <p className="text-sm text-muted-foreground mt-2 max-w-sm mb-6">
             {openedFolder
-              ? `${openedFolder.name} is the folder open in the workspace. This page lists projects only when you want tasks, plans, and logs saved.`
-              : 'The workspace is ready to use. Add a project when you want tasks, plans, and logs saved. If this list stays empty after you add one, open Settings and connect NocoDB.'}
+              ? `${openedFolder.name} is already open in the workspace. Save it here to attach tasks, plans, and schedules.`
+              : 'Save a project when you want tasks, plans, and logs kept. Connect NocoDB in Settings first.'}
           </p>
-          <Button onClick={handleOpenDialog} variant="outline">
+          <Button onClick={openedFolder ? () => {
+            const name = openedFolder.name;
+            reset({ status: 'active', name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), description: '', repository_url: '', local_path: openedFolder.path, default_branch: 'main', tech_stack: '' });
+            setValidationStatus('idle');
+            setValidationMsg('');
+            setIsDialogOpen(true);
+          } : handleOpenDialog} variant="outline">
             <Plus className="mr-2" />
-            Create Your First Project
+            {openedFolder ? 'Save open folder' : 'Create project'}
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {data?.list.map((project) => {
-            const isActive = activeProjectId === String(project.Id);
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {(data?.list ?? []).map((project) => {
             const rec = project as unknown as Record<string, unknown>;
+            const name = getField(rec, 'name', 'Name') || 'Untitled project';
             const localPath = getField(rec, 'local_path', 'Local Path');
             const repoUrl = getField(rec, 'repository_url', 'Repository URL');
             const defaultBranch = getField(rec, 'default_branch', 'Default Branch');
-            const techStack = getField(rec, 'tech_stack', 'Tech Stack');
+            const description = getField(rec, 'description', 'Description');
             const gitInfo = gitInfoMap[project.Id];
-
+            const remote = gitInfo?.repository_url || repoUrl;
+            const isActive = activeProjectId === String(project.Id);
             return (
-              <Card
-                key={project.Id}
-                className={`cursor-pointer transition-all hover:shadow-md ${
-                  isActive ? 'ring-2 ring-primary border-transparent' : 'hover:border-primary/50'
-                }`}
-                onClick={() => setDetailProject(project)}
-              >
+              <Card key={project.Id} className={isActive ? 'ring-2 ring-primary' : ''}>
                 <CardHeader className="pb-3">
-                  <div className="flex justify-between items-start">
+                  <div className="flex items-start justify-between gap-2">
                     <CardTitle className="flex items-center gap-2 text-base">
                       <FolderOpen className="size-4 text-primary" />
-                      {project.name}
-                      {isActive && <CheckCircle2 className="size-4 text-primary" />}
+                      {name}
                     </CardTitle>
-                    <Badge variant={project.status === 'active' ? 'default' : project.status === 'archived' ? 'secondary' : 'outline'}>
-                      {project.status}
-                    </Badge>
+                    <Badge variant={project.status === 'archived' ? 'secondary' : 'outline'}>{project.status || 'active'}</Badge>
                   </div>
-                  <CardDescription className="truncate font-mono text-xs">{project.slug}</CardDescription>
+                  {description && <CardDescription className="line-clamp-2">{description}</CardDescription>}
                 </CardHeader>
-                <CardContent className="pb-4">
-                  <p className="text-sm text-muted-foreground line-clamp-2 min-h-[2.5rem] mb-3">
-                    {getField(rec, 'description', 'Description') || 'No description provided.'}
-                  </p>
-
-                  <div className="flex flex-col gap-2 mt-3">
-                    {localPath && (
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <Folder className="size-3 text-muted-foreground" />
-                        <span className="text-muted-foreground truncate bg-muted/50 px-1.5 py-0.5 rounded font-mono max-w-[200px]">
-                          {localPath}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-1.5 text-xs">
-                      <Link2 className="size-3 text-muted-foreground" />
-                      {repoUrl ? (
-                        <span className="text-foreground truncate max-w-[200px] font-mono">
-                          {repoUrl}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground/50 italic">Not connected</span>
-                      )}
-                    </div>
-
-                    {/* Git info row */}
-                    <div className="flex items-center gap-2 text-xs">
-                      <GitBranch className="size-3 text-muted-foreground" />
-                      <span className="font-mono text-muted-foreground">{gitInfo?.branch || defaultBranch || 'main'}</span>
-                      {gitInfo && <GitStatusIndicator status={gitInfo.status || 'unknown'} />}
-                      {!gitInfo && localPath && (
-                        <span className="text-muted-foreground/50 italic text-[10px]">git not checked</span>
-                      )}
-                    </div>
-
-                    {/* Tech stack badges */}
-                    <div className="flex flex-wrap gap-1.5 mt-1">
-                      {techStack && techStack.split(',').map((tech) => (
-                        <Badge key={tech.trim()} variant="secondary" className="text-[10px] h-5 px-1.5">
-                          {tech.trim()}
-                        </Badge>
-                      ))}
-                    </div>
+                <CardContent className="flex flex-col gap-2 pb-4">
+                  {localPath && <p className="truncate font-mono text-xs text-muted-foreground">{localPath}</p>}
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <GitBranch className="size-3" />
+                    <span className="font-mono">{gitInfo?.branch || defaultBranch || 'main'}</span>
+                    {gitInfo && <GitStatusIndicator status={gitInfo.status || 'unknown'} />}
                   </div>
+                  <p className="truncate font-mono text-xs text-muted-foreground">{remote || 'No git remote'}</p>
                 </CardContent>
-                <CardFooter className="flex justify-between items-center border-t pt-4">
-                  <div className="flex items-center gap-2">
-                    {localPath && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenWorkspace(project);
-                        }}
-                      >
-                        Open in Workspace
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRefreshGit(project);
-                      }}
-                      disabled={refreshingGitId === project.Id || !localPath}
-                      title="Refresh Git Status"
-                    >
-                      <RefreshCw className={`size-3.5 ${refreshingGitId === project.Id ? 'animate-spin' : ''}`} />
-                    </Button>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="text-[10px] text-muted-foreground flex items-center gap-1">
-                      <Clock className="size-3" />
-                      {formatDate(project.UpdatedAt)}
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7 text-muted-foreground hover:text-destructive shrink-0"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete(project.Id);
-                      }}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </div>
+                <CardFooter className="flex items-center justify-between gap-2 border-t pt-4">
+                  <Button size="sm" disabled={!localPath} onClick={() => handleOpenWorkspace(project)}>Open</Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => window.open(`/workspace?project=${project.Id}`, `vibeforge-project-${project.Id}`, 'noopener,noreferrer,width=1400,height=900')}
+                  >
+                    New window
+                  </Button>
+                  <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" onClick={() => handleDelete(project.Id)}>
+                    <Trash2 className="size-3.5" />
+                  </Button>
                 </CardFooter>
               </Card>
             );

@@ -28,18 +28,22 @@
     "@tanstack/react-query": "^5.101.2",
     "@tanstack/react-table": "^8.21.3",
     "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
     "@xterm/xterm": "^6.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "electron-updater": "^6.6.2",
     "framer-motion": "^12.42.0",
     "geist": "^1.7.2",
     "idb-keyval": "^6.2.6",
+    "material-icon-theme": "^5.41.0",
     "mysql2": "^3.26.6",
     "next": "16.2.9",
     "next-themes": "^0.4.6",
     "node-pty": "^1.1.0",
     "pg": "^8.23.1",
+    "prettier": "^3.10.2",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-hook-form": "^7.80.0",
@@ -55,8 +59,7 @@
     "tw-animate-css": "^1.4.0",
     "vaul": "^1.1.2",
     "zod": "^4.4.3",
-    "zustand": "^5.0.14",
-    "electron-updater": "^6.6.2"
+    "zustand": "^5.0.14"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -112,7 +115,9 @@
       {
         "from": "desktop/server",
         "to": "server",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "mac": {
@@ -122,15 +127,32 @@
       "artifactName": "VibeForge-${version}-mac.${ext}",
       "x64ArchFiles": "{*.node,*.dylib,spawn-helper}",
       "target": [
-        { "target": "dmg", "arch": ["universal"] },
-        { "target": "zip", "arch": ["universal"] },
-        { "target": "tar.gz", "arch": ["universal"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "universal"
+          ]
+        }
       ]
     },
     "win": {
       "icon": "public/icon.png",
       "artifactName": "VibeForge-${version}-windows.${ext}",
-      "target": ["nsis"]
+      "target": [
+        "nsis"
+      ]
     },
     "nsis": {
       "oneClick": false,

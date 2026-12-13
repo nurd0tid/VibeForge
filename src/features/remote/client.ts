@@ -16,9 +16,19 @@ export async function workbenchRequest<T>(endpoint: string, body?: unknown, sign
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'The workbench request failed.');
-  return payload;
+  const text = await response.text();
+  let payload: { error?: string } = {};
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error(response.ok
+        ? 'The page received a response it could not read.'
+        : 'The connection failed. Check the server and try again.');
+    }
+  }
+  if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'The request failed.');
+  return payload as T;
 }
 
 export function useConnectionProfiles() {

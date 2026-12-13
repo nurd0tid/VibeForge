@@ -18,8 +18,10 @@ export default function AppLayout({
 }) {
   const pathname = usePathname();
   const isWorkspace = pathname === "/workspace" || pathname.startsWith("/workspace/");
+  const openedFolder = useUiStore((state) => state.openedFolder);
   const appNavigationOpen = useUiStore((state) => state.appNavigationOpen);
   const setAppNavigationOpen = useUiStore((state) => state.setAppNavigationOpen);
+  const workspaceHome = isWorkspace && !openedFolder;
   const { data: nocodbStatus } = useNocoDBStatus();
   const showSetup = !['/settings', '/database', '/vps'].includes(pathname) && !isWorkspace && nocodbStatus && !nocodbStatus.reachable;
 
@@ -34,7 +36,7 @@ export default function AppLayout({
         </div>
       )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {(!isWorkspace || appNavigationOpen) && <Sidebar onDismiss={isWorkspace ? () => setAppNavigationOpen(false) : undefined} />}
+        {(!isWorkspace || workspaceHome || appNavigationOpen) && <Sidebar onDismiss={isWorkspace && !workspaceHome ? () => setAppNavigationOpen(false) : undefined} />}
         <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${isWorkspace ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           {children}
         </main>

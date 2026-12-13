@@ -1,17 +1,36 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Schedule, NocoDBListResponse } from '@/types';
 
+const PAGE = 24;
+
+function nextOffset(last: NocoDBListResponse<unknown>, offset: number) {
+  const count = last.list?.length ?? 0;
+  if (count < PAGE) return undefined;
+  const total = last.pageInfo?.totalRows;
+  const next = offset + count;
+  if (typeof total === 'number' && next >= total) return undefined;
+  return next;
+}
+
 export function useSchedules(projectId?: string | null) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['schedules', projectId],
-    queryFn: async () => {
-      const url = projectId ? `/api/schedules?project_id=${projectId}` : '/api/schedules';
-      const res = await fetch(url);
+    enabled: !!projectId,
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: String(PAGE), offset: String(pageParam) });
+      if (projectId) params.set('project_id', projectId);
+      const res = await fetch(`/api/schedules?${params}`);
       if (!res.ok) throw new Error('Failed to fetch schedules');
       return res.json() as Promise<NocoDBListResponse<Schedule>>;
     },
-    enabled: !!projectId,
+    getNextPageParam: (last, _pages, pageParam) => nextOffset(last, pageParam),
   });
+  const list = query.data?.pages.flatMap((page) => page.list) ?? [];
+  return {
+    ...query,
+    data: query.data ? { list, pageInfo: query.data.pages.at(-1)?.pageInfo } : undefined,
+  };
 }
 
 export function useSchedule(id: string | null) {

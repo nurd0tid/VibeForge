@@ -22,6 +22,26 @@ function parentLabel(fullPath: string) {
   return parent ? `~/${parent}` : fullPath;
 }
 
+function FolderList({ browse, onOpen }: { browse: BrowseResult | null; onOpen: (path: string) => void }) {
+  return (
+    <div className="max-h-[280px] overflow-y-auto rounded-lg border border-white/10">
+      {browse && browse.parentPath !== browse.currentPath && (
+        <button type="button" onClick={() => onOpen(browse.parentPath)} className="block w-full px-3 py-2 text-left text-[13px] text-[#cfcfcf] hover:bg-white/[0.06]">..</button>
+      )}
+      {browse?.directories.map((name) => (
+        <button
+          key={name}
+          type="button"
+          onClick={() => onOpen(`${browse.currentPath}/${name}`)}
+          className="block w-full truncate px-3 py-2 text-left text-[13px] hover:bg-white/[0.06]"
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ProjectHome({
   onOpened,
   onClose,
@@ -41,6 +61,7 @@ export function ProjectHome({
   const [githubError, setGithubError] = useState('');
   const [repoQuery, setRepoQuery] = useState('');
   const [repos, setRepos] = useState<{ name: string; fullName: string; private: boolean; cloneUrl: string }[]>([]);
+  const [selectedRepo, setSelectedRepo] = useState<{ fullName: string; cloneUrl: string } | null>(null);
 
   async function loadBrowse(nextPath?: string) {
     setBrowseError('');
@@ -68,10 +89,11 @@ export function ProjectHome({
   }
 
   useEffect(() => {
-    if (mode === 'browse' || mode === 'clone') {
-      void loadBrowse(browse?.currentPath);
+    if (mode === 'browse') void loadBrowse();
+    if (mode === 'clone') {
+      setSelectedRepo(null);
+      void loadGithub();
     }
-    if (mode === 'clone') void loadGithub();
     // Load once when the step opens. Further navigation calls loadBrowse directly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
@@ -177,132 +199,131 @@ export function ProjectHome({
           </>
         )}
 
-        {mode !== 'home' && (
+        {mode === 'browse' && (
           <div className="rounded-xl border border-white/10 bg-[#1c1c1c] p-4">
-            <button type="button" onClick={() => { setMode('home'); setCloneError(''); }} className="mb-3 flex items-center gap-1 text-[13px] text-[#b5b5b5] hover:text-white">
+            <button type="button" onClick={() => { setMode('home'); setBrowseError(''); }} className="mb-3 flex items-center gap-1 text-[13px] text-[#b5b5b5] hover:text-white">
               <ChevronLeft className="size-4" />
               Back
             </button>
             <p className="mb-1 truncate font-mono text-[12px] text-[#d0d0d0]" title={browse?.currentPath}>{browse?.currentPath || 'Loading folders…'}</p>
             {browseError && <p className="mb-2 text-[13px] text-[#f0a0a0]">{browseError}</p>}
-            <div className="max-h-[280px] overflow-y-auto rounded-lg border border-white/10">
-              {browse && browse.parentPath !== browse.currentPath && (
-                <button type="button" onClick={() => void loadBrowse(browse.parentPath)} className="block w-full px-3 py-2 text-left text-[13px] text-[#cfcfcf] hover:bg-white/[0.06]">..</button>
-              )}
-              {browse?.directories.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => void loadBrowse(`${browse.currentPath}/${name}`)}
-                  className="block w-full truncate px-3 py-2 text-left text-[13px] hover:bg-white/[0.06]"
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
+            <FolderList browse={browse} onOpen={(path) => void loadBrowse(path)} />
+            <button
+              type="button"
+              disabled={!browse}
+              onClick={() => browse && openPath(browse.currentPath)}
+              className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-medium text-black disabled:opacity-50"
+            >
+              Open this folder
+            </button>
+          </div>
+        )}
 
-            {mode === 'browse' && (
-              <button
-                type="button"
-                disabled={!browse}
-                onClick={() => browse && openPath(browse.currentPath)}
-                className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-medium text-black disabled:opacity-50"
-              >
-                Open this folder
-              </button>
-            )}
-
-            {mode === 'clone' && (
-              <div className="mt-3 space-y-2">
-                {githubLogin ? (
-                  <div>
-                    <div className="mb-1 flex items-center justify-between text-[12px] text-[#8d8d8d]">
-                      <span>GitHub · {githubLogin}</span>
-                      <button
-                        type="button"
-                        className="hover:text-white"
-                        onClick={() => {
-                          void fetch('/api/github', { method: 'DELETE' }).then(() => {
-                            setGithubLogin('');
-                            setRepos([]);
-                          });
-                        }}
-                      >
-                        Disconnect
-                      </button>
-                    </div>
-                    <input
-                      value={repoQuery}
-                      onChange={(event) => setRepoQuery(event.target.value)}
-                      placeholder="Search your repositories"
-                      className="mb-1 w-full rounded-lg border border-white/10 bg-[#141414] px-3 py-2 text-[13px] outline-none placeholder:text-[#6a6a6a]"
-                    />
-                    <div className="max-h-36 overflow-y-auto rounded-lg border border-white/10">
-                      {repos.filter((repo) => repo.fullName.toLowerCase().includes(repoQuery.trim().toLowerCase())).map((repo) => (
-                        <button
-                          key={repo.fullName}
-                          type="button"
-                          onClick={() => setCloneUrl(repo.cloneUrl)}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] hover:bg-white/[0.06]"
-                        >
-                          <span className="truncate">{repo.fullName}</span>
-                          <span className="shrink-0 text-[11px] text-[#8a8a8a]">{repo.private ? 'Private' : 'Public'}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <p className="text-[12px] leading-5 text-[#8d8d8d]">Connect GitHub to list your repositories, including private ones. Create a token with repository access, then paste it here. It stays on this computer.</p>
-                    <input
-                      type="password"
-                      value={githubToken}
-                      onChange={(event) => setGithubToken(event.target.value)}
-                      placeholder="GitHub token"
-                      className="w-full rounded-lg border border-white/10 bg-[#141414] px-3 py-2 text-[13px] outline-none placeholder:text-[#6a6a6a]"
-                    />
-                    {githubError && <p className="text-[13px] text-[#f0a0a0]">{githubError}</p>}
+        {mode === 'clone' && !selectedRepo && (
+          <div className="rounded-xl border border-white/10 bg-[#1c1c1c] p-4">
+            <button type="button" onClick={() => { setMode('home'); setCloneError(''); }} className="mb-3 flex items-center gap-1 text-[13px] text-[#b5b5b5] hover:text-white">
+              <ChevronLeft className="size-4" />
+              Back
+            </button>
+            {githubLogin ? (
+              <div>
+                <div className="mb-2 flex items-center justify-between text-[13px]">
+                  <span>Repositories for {githubLogin}</span>
+                  <button
+                    type="button"
+                    className="text-[12px] text-[#8d8d8d] hover:text-white"
+                    onClick={() => {
+                      void fetch('/api/github', { method: 'DELETE' }).then(() => {
+                        setGithubLogin('');
+                        setRepos([]);
+                      });
+                    }}
+                  >
+                    Disconnect
+                  </button>
+                </div>
+                <input
+                  value={repoQuery}
+                  onChange={(event) => setRepoQuery(event.target.value)}
+                  placeholder="Search repositories"
+                  className="mb-2 w-full rounded-lg border border-white/10 bg-[#141414] px-3 py-2 text-[13px] outline-none placeholder:text-[#6a6a6a]"
+                />
+                <div className="max-h-72 overflow-y-auto rounded-lg border border-white/10">
+                  {repos.filter((repo) => repo.fullName.toLowerCase().includes(repoQuery.trim().toLowerCase())).map((repo) => (
                     <button
+                      key={repo.fullName}
                       type="button"
                       onClick={() => {
-                        setGithubError('');
-                        void fetch('/api/github', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ token: githubToken }),
-                        }).then(async (res) => {
-                          const data = await res.json();
-                          if (!res.ok) {
-                            setGithubError(data.error || 'Could not connect GitHub.');
-                            return;
-                          }
-                          setGithubToken('');
-                          await loadGithub();
-                        });
+                        setSelectedRepo({ fullName: repo.fullName, cloneUrl: repo.cloneUrl });
+                        setCloneUrl(repo.cloneUrl);
+                        void loadBrowse();
                       }}
-                      className="w-full rounded-lg border border-white/15 py-2 text-[13px] hover:bg-white/[0.06]"
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] hover:bg-white/[0.06]"
                     >
-                      Connect GitHub
+                      <span className="truncate">{repo.fullName}</span>
+                      <span className="shrink-0 text-[11px] text-[#8a8a8a]">{repo.private ? 'Private' : 'Public'}</span>
                     </button>
-                  </div>
-                )}
+                  ))}
+                  {repos.length === 0 && <p className="px-3 py-4 text-[13px] text-[#8d8d8d]">No repositories on this account yet.</p>}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-[13px] leading-5 text-[#cfcfcf]">Connect GitHub first. After that, pick a repository, then choose the folder where it should be cloned.</p>
                 <input
-                  value={cloneUrl}
-                  onChange={(event) => setCloneUrl(event.target.value)}
-                  placeholder="https://github.com/org/repo.git"
+                  type="password"
+                  value={githubToken}
+                  onChange={(event) => setGithubToken(event.target.value)}
+                  placeholder="GitHub token"
                   className="w-full rounded-lg border border-white/10 bg-[#141414] px-3 py-2 text-[13px] outline-none placeholder:text-[#6a6a6a]"
                 />
-                {cloneError && <p className="text-[13px] text-[#f0a0a0]">{cloneError}</p>}
+                {githubError && <p className="text-[13px] text-[#f0a0a0]">{githubError}</p>}
                 <button
                   type="button"
-                  disabled={busy || !browse || !cloneUrl.trim()}
-                  onClick={() => void cloneRepo()}
-                  className="w-full rounded-lg bg-white py-2 text-[13px] font-medium text-black disabled:opacity-50"
+                  onClick={() => {
+                    setGithubError('');
+                    void fetch('/api/github', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ token: githubToken }),
+                    }).then(async (res) => {
+                      const data = await res.json().catch(() => ({}));
+                      if (!res.ok) {
+                        setGithubError(typeof data.error === 'string' ? data.error : 'GitHub did not accept that token.');
+                        return;
+                      }
+                      setGithubToken('');
+                      await loadGithub();
+                    });
+                  }}
+                  className="w-full rounded-lg bg-white py-2 text-[13px] font-medium text-black"
                 >
-                  {busy ? 'Cloning…' : 'Clone into this folder'}
+                  Connect GitHub
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {mode === 'clone' && selectedRepo && (
+          <div className="rounded-xl border border-white/10 bg-[#1c1c1c] p-4">
+            <button type="button" onClick={() => { setSelectedRepo(null); setCloneError(''); }} className="mb-3 flex items-center gap-1 text-[13px] text-[#b5b5b5] hover:text-white">
+              <ChevronLeft className="size-4" />
+              Repositories
+            </button>
+            <p className="mb-1 text-[13px]">Clone {selectedRepo.fullName} into</p>
+            <p className="mb-2 truncate font-mono text-[12px] text-[#d0d0d0]" title={browse?.currentPath}>{browse?.currentPath || 'Choose a folder'}</p>
+            {browseError && <p className="mb-2 text-[13px] text-[#f0a0a0]">{browseError}</p>}
+            <FolderList browse={browse} onOpen={(path) => void loadBrowse(path)} />
+            {cloneError && <p className="mt-2 text-[13px] text-[#f0a0a0]">{cloneError}</p>}
+            <button
+              type="button"
+              disabled={busy || !browse}
+              onClick={() => void cloneRepo()}
+              className="mt-3 w-full rounded-lg bg-white py-2 text-[13px] font-medium text-black disabled:opacity-50"
+            >
+              {busy ? 'Cloning…' : 'Clone into this folder'}
+            </button>
           </div>
         )}
       </div>

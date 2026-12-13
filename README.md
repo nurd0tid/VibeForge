@@ -119,11 +119,7 @@ VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **No
 
 3. **Connect a model** from Providers when you want the agent to reply. This is the only required configuration after the folder.
 
-4. **Optional: save projects and tasks in NocoDB**
-   ```bash
-   cp .env.example .env.local
-   ```
-   Fill in `NOCODB_BASE_URL`, `NOCODB_BASE_ID`, and `NOCODB_API_TOKEN`, then run `node scripts/setup-nocodb.js`. Until this succeeds, those pages stay empty. That is the first-run state.
+4. **Optional: save projects and tasks in NocoDB.** Open Settings, enter the base URL, workspace ID, base ID, and API token, then choose Save and test. Until that connection answers, Projects, Tasks, Planner, and Schedule stay empty.
 
 ### Desktop app
 

@@ -5,7 +5,7 @@ The security of VibeForge user workspaces, credentials, and codebases is the top
 ## Environment Variables & Secrets
 
 - **Never Commit `.env.local`:** `.env.local` and `.env` files are in `.gitignore`. The agent may read `.env.local` to verify configuration but must never write sensitive keys into source code.
-- **Use `.env.example`:** Provide placeholders for missing environment variables.
+- **Save connections in the app:** NocoDB is saved from Settings. Do not add a committed env template for those secrets.
 - **NEXT_PUBLIC Strictness:**
   - `NEXT_PUBLIC_` variables are shipped to the client browser.
   - Only non-sensitive URLs, flags, and public configuration may use the `NEXT_PUBLIC_` prefix.

@@ -13,13 +13,17 @@ type Section = 'staged' | 'modified' | 'untracked';
 type Status = { isRepo: boolean; branch: string; remote?: string; changes: GitChange[]; error?: string; ahead?: number; behind?: number };
 type Action = 'pull' | 'push' | 'sync' | 'commit' | 'stage' | 'unstage' | 'stage-all' | 'unstage-all' | 'discard-all';
 
-function Fold({ label, count, open, toggle, children }: { label: string; count?: number; open: boolean; toggle: () => void; children: ReactNode }) {
+function Fold({ label, count, open, toggle, actions, children }: { label: string; count?: number; open: boolean; toggle: () => void; actions?: ReactNode; children: ReactNode }) {
   return (
     <section className="border-t border-white/10">
-      <button type="button" aria-expanded={open} onClick={toggle} className="flex w-full items-center gap-1 px-2 py-1.5 text-left text-xs text-neutral-300 hover:bg-white/5">
-        <ChevronRight className={`size-3.5 ${open ? 'rotate-90' : ''}`} />{label}
-        {count !== undefined && <span className="ml-auto rounded bg-white/10 px-1.5 text-[10px]">{count}</span>}
-      </button>
+      <div className="flex items-center hover:bg-white/5">
+        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1 px-2 py-1.5 text-left text-xs text-neutral-300">
+          <ChevronRight className={`size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`} />
+          <span className="truncate">{label}</span>
+          {count !== undefined && <span className="ml-auto rounded bg-white/10 px-1.5 text-[10px]">{count}</span>}
+        </button>
+        {actions && <div className="flex shrink-0 items-center pr-1">{actions}</div>}
+      </div>
       {open && children}
     </section>
   );
@@ -114,12 +118,7 @@ export function GitSourceControl({ projectPath, defaultBranch, onOpenChange, onD
           <div className="flex gap-1">
             <input value={commitMessage} onChange={(event) => setCommitMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void run('commit'); }}
               placeholder="Commit message" className="min-w-0 flex-1 rounded border border-white/10 bg-neutral-800 px-2 py-1.5 text-xs outline-none focus:border-sky-400/60" />
-            <button type="button" title="Commit all changes" disabled={busy || !commitMessage.trim()} onClick={() => void run('commit')} className="rounded bg-white/10 px-2 text-xs hover:bg-white/20 disabled:opacity-40"><GitCommit className="size-4" /></button>
-          </div>
-          <div className="flex items-center gap-1 text-xs">
-            <button className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-white/10 disabled:opacity-40" type="button" disabled={busy || (!grouped.modified.length && !grouped.untracked.length)} onClick={() => void run('stage-all')}><Plus className="size-3" />Stage All</button>
-            <button className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-white/10 disabled:opacity-40" type="button" disabled={busy || !grouped.staged.length} onClick={() => void run('unstage-all')}><Minus className="size-3" />Unstage All</button>
-            <button className="flex items-center gap-1 rounded px-1.5 py-1 text-rose-300 hover:bg-white/10 disabled:opacity-40" type="button" disabled={busy || (!grouped.modified.length && !grouped.untracked.length)} onClick={() => { setIncludeUntracked(!grouped.modified.length); setDiscardOpen(true); }}><Undo2 className="size-3" />Discard All</button>
+            <button type="button" title="Commit" disabled={busy || !commitMessage.trim()} onClick={() => void run('commit')} className="rounded bg-white/10 px-2 text-xs hover:bg-white/20 disabled:opacity-40"><GitCommit className="size-4" /></button>
           </div>
         </div>
       )}
@@ -131,7 +130,13 @@ export function GitSourceControl({ projectPath, defaultBranch, onOpenChange, onD
           <>
             {!error && !info.changes.length && <p className="px-3 py-2 text-xs text-neutral-400">Working tree clean</p>}
             {sections.map((section) => (
-              <Fold key={section} label={labels[section]} count={grouped[section].length} open={open[section]} toggle={() => setOpen((value) => ({ ...value, [section]: !value[section] }))}>
+              <Fold key={section} label={labels[section]} count={grouped[section].length} open={open[section]} toggle={() => setOpen((value) => ({ ...value, [section]: !value[section] }))} actions={
+                <>
+                  {section === 'staged' && <button type="button" title="Unstage all" aria-label="Unstage all" disabled={busy || !grouped.staged.length} onClick={() => void run('unstage-all')} className="rounded p-1 text-neutral-400 hover:bg-white/10 disabled:opacity-30"><Minus className="size-3.5" /></button>}
+                  {section !== 'staged' && <button type="button" title="Stage all" aria-label="Stage all" disabled={busy || (!grouped.modified.length && !grouped.untracked.length)} onClick={() => void run('stage-all')} className="rounded p-1 text-neutral-400 hover:bg-white/10 disabled:opacity-30"><Plus className="size-3.5" /></button>}
+                  {section !== 'staged' && <button type="button" title="Discard all" aria-label="Discard all" disabled={busy || (!grouped.modified.length && !grouped.untracked.length)} onClick={() => { setIncludeUntracked(section === 'untracked' || !grouped.modified.length); setDiscardOpen(true); }} className="rounded p-1 text-rose-300 hover:bg-white/10 disabled:opacity-30"><Undo2 className="size-3.5" /></button>}
+                </>
+              }>
                 {(open[section] ? grouped[section].slice(0, limits[section]) : []).map((change) => (
                   <div key={change.file} className="flex items-center gap-1 pr-1 hover:bg-white/5">
                     <button type="button" title={change.file} onClick={() => onOpenChange(change.file, section, change.originalFile)} className="flex min-w-0 flex-1 items-center gap-1.5 py-1 pl-4 text-left text-xs">

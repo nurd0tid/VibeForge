@@ -101,8 +101,8 @@ function DatabaseDetails({ profile, onEdit }: { profile: DatabaseConnection; onE
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-        <div className="min-w-0"><h1 className="truncate font-semibold">{profile.name}</h1><p className="truncate font-mono text-xs text-muted-foreground">{profile.engine === 'postgres' ? 'PostgreSQL' : 'MySQL / MariaDB'} · {profile.database} · {profile.socketPath ? 'Unix socket' : profile.vpsId ? 'SSH tunnel' : 'Direct'}{profile.tls ? ' · TLS' : ''}</p></div>
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+        <div className="flex min-w-0 items-baseline gap-3"><h1 className="truncate text-sm font-semibold">{profile.name}</h1><p className="truncate font-mono text-xs text-muted-foreground">{profile.engine === 'postgres' ? 'PostgreSQL' : 'MySQL / MariaDB'} · {profile.database} · {profile.socketPath ? 'Unix socket' : profile.vpsId ? 'SSH tunnel' : 'Direct'}{profile.tls ? ' · TLS' : ''}</p></div>
         <div className="flex shrink-0 gap-2"><button type="button" onClick={onEdit} className={action}>Edit</button>
           <button type="button" onClick={() => connected ? void schemas.refetch() : setConnected(true)} className={action} disabled={schemas.isFetching}>{schemas.isFetching ? 'Connecting…' : schemas.data ? 'Refresh schemas' : 'Connect'}</button></div>
       </header>

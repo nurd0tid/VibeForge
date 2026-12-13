@@ -18,6 +18,14 @@ Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`,
 
 ## Key Changes This Session
 
+### One project per window, and runnable task, planner, schedule — 2026-12-13
+
+The project list can hold more than one workspace. The empty workspace keeps the normal sidebar and does not add a menu button. Clone starts from a GitHub repository list, then asks for a destination folder. Planner output and saved plans are written in plain language. A running task writes what it is doing onto its card, and the finished card keeps that report. The workspace explorer uses the Material Icon Theme, a hover toolbar, and Outline and Timeline sections. A finished task stores a plain report on its kanban card. Clicking a task in the workspace opens that card. The editor can format the open file with Prettier. Task, plan, and schedule lists load further pages as you scroll. The chat composer is one row: Agent, Plan, Ask, or Debug, a short Auto or Read only chip, and a short model name. The bottom panel uses Problems, Output, Debug Console, Terminal, and Ports, with a problem count, a filter field, and the view icons on that bar.
+
+### Cursor-style shell layout — 2026-12-13
+
+The app sidebar uses smaller rows, Work / Remote / AI / Library / System groups, a menu filter, and a scrollable list. VPS and Database headers stay on the same line as the logo bar. Source Control puts stage, unstage, and discard on the section headers as icons. Workspace Search searches file contents with replace, match options, and include/exclude filters. Markdown files open in a rendered preview, with a Markdown source view beside it.
+
 ### Retry a failed release on the same version — 2026-12-13
 
 The Mac merge rejected `node-pty`'s `spawn-helper` because that binary has no `.node` or `.dylib` suffix. `x64ArchFiles` now includes it. `pnpm release` replaces an unpublished tag instead of requiring a higher version. `v0.1.15` is the current version and its Mac job failed before this fix.
@@ -36,7 +44,7 @@ Changed files
 
 ### Source Control, workspace panels, and live database validation — 2026-12-13
 
-Source Control has Stage All, Unstage All, and Discard All. Discard retains the index, confirms whether to include untracked files, and leaves a recoverable Git stash. The lazy-loaded history renders colored branch and merge lanes with commit metadata. Git Diff opens the active changed file or the first available change and can select staged, working tree, and untracked variants.
+Source Control puts stage, unstage, and discard on the Staged Changes, Changes, and Untracked headers as icons. Discard retains the index, confirms whether to include untracked files, and leaves a recoverable Git stash. The lazy-loaded history renders colored branch and merge lanes with commit metadata. Git Diff opens the active changed file or the first available change and can select staged, working tree, and untracked variants.
 
 Output streams workspace tasks and agent commands. Problems shows Monaco markers and parsed Dart, Flutter, and TypeScript diagnostics and opens the affected location. Agent Logs lists runs and tool outcomes from local chat history, grouped by project. The bottom panel closes independently of shell sessions. Chat no longer creates debug artifacts in the Git working tree.
 

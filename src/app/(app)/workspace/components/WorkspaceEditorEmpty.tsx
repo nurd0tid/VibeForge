@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react';
 import { FolderOpen, MessageSquare, Search, Terminal } from 'lucide-react';
 
 export function WorkspaceEditorEmpty({
+  folderName,
   onNewAgent,
   onTerminal,
   onSearch,
   onOpenFolder,
 }: {
+  folderName: string;
   onNewAgent: () => void;
   onTerminal: () => void;
   onSearch: () => void;
@@ -29,7 +31,7 @@ export function WorkspaceEditorEmpty({
   return (
     <div className="flex h-full items-center justify-center bg-[#1e1e1e]">
       <div className="w-[280px]">
-        <p className="mb-8 text-center text-[13px] font-medium tracking-[0.22em] text-[#6a6a6a]">VIBEFORGE</p>
+        <p className="mb-8 truncate text-center text-[13px] text-[#6a6a6a]">{folderName}</p>
         <div className="flex flex-col">
           {items.map((item) => (
             <button

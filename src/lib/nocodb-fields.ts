@@ -79,13 +79,17 @@ export const TASK_FIELD_MAP: Record<string, string> = {
 
 export const TASK_PLAN_FIELD_MAP: Record<string, string> = {
   project_id: 'Project ID',
+  task_id: 'Task ID',
   title: 'Title',
-  description: 'Description',
-  status: 'Status',
-  priority: 'Priority',
-  target_date: 'Target Date',
-  tasks: 'Tasks',
-  notes: 'Notes',
+  objective: 'Objective',
+  scope: 'Scope',
+  out_of_scope: 'Out of Scope',
+  plan_steps: 'Plan Steps',
+  risks: 'Risks',
+  dependencies: 'Dependencies',
+  assumptions: 'Assumptions',
+  estimated_effort: 'Estimated Effort',
+  created_by_agent: 'Created By Agent',
 };
 
 export const SCHEDULE_FIELD_MAP: Record<string, string> = {

@@ -246,7 +246,7 @@ export default function SettingsPage() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            In NocoDB, open a base. The URL looks like <span className="font-mono">app.nocodb.com/#/nc/WORKSPACE_ID/BASE_ID</span>. Create a token under Team &amp; Settings → Tokens. Then run <span className="font-mono">node scripts/setup-nocodb.js</span> once so the tables exist. The token stays in <span className="font-mono">.env.local</span> and is not shown again.
+            In NocoDB, open a base. The URL looks like <span className="font-mono">app.nocodb.com/#/nc/WORKSPACE_ID/BASE_ID</span>. Create a token under Team &amp; Settings → Tokens, then save it here. The token stays on this computer and is not shown again.
           </p>
           <button
             type="button"

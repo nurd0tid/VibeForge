@@ -10,7 +10,9 @@ import { Badge } from '@/components/ui/badge';
 import { CalendarRange, Sparkles, Save, ListTodo, Loader2, CalendarClock } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { toast } from 'sonner';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { LoadMore } from '@/components/common/LoadMore';
+import type { NocoDBListResponse, TaskPlan } from '@/types';
 
 interface TaskDef {
   title: string;
@@ -25,6 +27,36 @@ interface PhaseDef {
   tasks: TaskDef[];
 }
 
+function lastJsonObject(text: string): PlanJSON | null {
+  let last: PlanJSON | null = null;
+  for (let start = 0; start < text.length; start++) {
+    if (text[start] !== '{') continue;
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let index = start; index < text.length; index++) {
+      const char = text[index];
+      if (inString) {
+        if (escape) escape = false;
+        else if (char === '\\') escape = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === '{') depth += 1;
+      else if (char === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try { last = JSON.parse(text.slice(start, index + 1)) as PlanJSON; } catch { /* keep looking */ }
+          start = index;
+          break;
+        }
+      }
+    }
+  }
+  return last;
+}
+
 interface PlanJSON {
   objective: string;
   phases: PhaseDef[];
@@ -34,6 +66,7 @@ interface PlanJSON {
 }
 
 export default function PlannerPage() {
+  const queryClient = useQueryClient();
   const hasHydrated = useHasHydrated();
   const storedProjectId = useUiStore((state) => state.activeProjectId);
   const activeProjectId = hasHydrated ? storedProjectId : null;
@@ -56,7 +89,26 @@ export default function PlannerPage() {
   });
 
   const allProviders = providersData?.list || [];
-  const activeAiProvider = allProviders[0]; // Fallback to first provider
+  const activeAiProvider = allProviders[0];
+  const savedPlans = useInfiniteQuery({
+    queryKey: ['plans', activeProjectId],
+    enabled: !!activeProjectId,
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const res = await fetch(`/api/plans?project_id=${activeProjectId}&limit=12&offset=${pageParam}`);
+      if (!res.ok) throw new Error('Failed to load saved plans');
+      return res.json() as Promise<NocoDBListResponse<TaskPlan>>;
+    },
+    getNextPageParam: (last, _pages, pageParam) => {
+      const count = last.list?.length ?? 0;
+      if (count < 12) return undefined;
+      const total = last.pageInfo?.totalRows;
+      const next = Number(pageParam) + count;
+      if (typeof total === 'number' && next >= total) return undefined;
+      return next;
+    },
+  });
+  const planList = savedPlans.data?.pages.flatMap((page) => page.list) ?? [];
 
   const handleGeneratePlan = async () => {
     if (!objective.trim()) {
@@ -130,17 +182,17 @@ Output ONLY a JSON block matching this exact structure:
           const dataStr = dataLine.replace(/^data:\s*/, '').trim();
           if (eventType === 'content') {
             try {
-              const delta = JSON.parse(dataStr).delta || '';
-              fullContent += delta;
-              setPlanOutput(prev => prev + delta);
+              const payload = JSON.parse(dataStr);
+              const delta = payload.delta || '';
+              if (payload.replaceIteration) fullContent = delta;
+              else fullContent += delta;
             } catch {}
           }
         }
       }
 
-      const jsonMatch = fullContent.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]) as PlanJSON;
+      const parsed = lastJsonObject(fullContent);
+      if (parsed?.objective && Array.isArray(parsed.phases)) {
         setPlanData(parsed);
         
         // Re-format visual output
@@ -159,7 +211,7 @@ Output ONLY a JSON block matching this exact structure:
         
         toast.success('Plan generated successfully');
       } else {
-        throw new Error('No valid JSON object found in AI response');
+        throw new Error('The plan could not be read as a list of tasks. Generate it again.');
       }
     } catch (err: any) {
       toast.error('AI plan generation failed: ' + err.message);
@@ -188,7 +240,8 @@ Output ONLY a JSON block matching this exact structure:
         }),
       });
       if (!res.ok) throw new Error('Failed to save plan');
-      toast.success('Plan saved to NocoDB');
+      void queryClient.invalidateQueries({ queryKey: ['plans', activeProjectId] });
+      toast.success('Plan saved');
     } catch (err) {
       toast.error('Failed to save plan', { description: err instanceof Error ? err.message : undefined });
     } finally {
@@ -327,14 +380,26 @@ Output ONLY a JSON block matching this exact structure:
             <CardDescription>AI generated plan will appear here</CardDescription>
           </CardHeader>
           <CardContent className="flex-1">
-            {planOutput ? (
-              <div className="prose prose-sm dark:prose-invert max-w-none bg-background p-4 rounded-md border min-h-[300px] whitespace-pre-wrap font-mono text-xs">
-                {planOutput}
+            {planData ? (
+              <div className="min-h-[300px] space-y-4 rounded-md border bg-background p-4 text-sm">
+                <p className="leading-6">{planData.objective}</p>
+                {planData.phases.map((phase) => (
+                  <div key={phase.name}>
+                    <p className="font-medium">{phase.name}</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
+                      {phase.tasks.map((task) => (
+                        <li key={task.title}><span className="text-foreground">{task.title}.</span> {task.description}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                {planData.risks && <p><span className="font-medium">Watch out for: </span>{planData.risks}</p>}
+                {planData.estimated_effort && <p><span className="font-medium">Time: </span>{planData.estimated_effort}</p>}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-[300px] text-muted-foreground bg-background rounded-md border border-dashed">
-                <CalendarRange className="size-12 mb-4 opacity-20" />
-                <p>Waiting for objective...</p>
+              <div className="flex h-[300px] flex-col items-center justify-center rounded-md border border-dashed bg-background text-muted-foreground">
+                <CalendarRange className="mb-4 size-12 opacity-20" />
+                <p>{isGenerating ? 'Writing the plan…' : 'The plan will show up here in plain language.'}</p>
               </div>
             )}
           </CardContent>
@@ -342,7 +407,7 @@ Output ONLY a JSON block matching this exact structure:
             <Button 
               variant="default" 
               onClick={handleSavePlan}
-              disabled={!planOutput || isGenerating || isSaving}
+              disabled={!planData || isGenerating || isSaving}
               className="w-full"
             >
               {isSaving ? (
@@ -380,6 +445,29 @@ Output ONLY a JSON block matching this exact structure:
           </CardFooter>
         </Card>
       </div>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-semibold">Saved plans</h2>
+        {planList.length === 0 && <p className="text-sm text-muted-foreground">Plans you save show up here.</p>}
+        {planList.map((plan) => {
+          let steps: { name?: string; tasks?: { title?: string }[] }[] = [];
+          try { steps = JSON.parse(plan.plan_steps || '[]'); } catch { steps = []; }
+          return (
+            <article key={plan.Id} className="rounded-lg border px-4 py-3">
+              <p className="font-medium">{plan.title?.replace(/^Plan:\s*/, '') || 'Untitled plan'}</p>
+              {plan.objective && <p className="mt-1 text-sm leading-6 text-muted-foreground">{plan.objective}</p>}
+              {steps.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                  {steps.map((step) => (
+                    <li key={step.name}>{step.name}{step.tasks?.length ? `: ${step.tasks.map((task) => task.title).filter(Boolean).join(', ')}` : ''}</li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          );
+        })}
+        <LoadMore hasMore={savedPlans.hasNextPage} loading={savedPlans.isFetchingNextPage} onLoad={() => void savedPlans.fetchNextPage()} />
+      </section>
     </div>
   );
 }

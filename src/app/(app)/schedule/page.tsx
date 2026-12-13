@@ -10,6 +10,7 @@ import {
   addDays,
   isSameDay,
 } from 'date-fns';
+import { LoadMore } from '@/components/common/LoadMore';
 import { useUiStore } from '@/stores/ui.store';
 import { useHasHydrated } from '@/hooks/useHasHydrated';
 import {
@@ -430,7 +431,7 @@ export default function SchedulePage() {
   const hasHydrated = useHasHydrated();
   const storedProjectId = useUiStore((state) => state.activeProjectId);
   const activeProjectId = hasHydrated ? storedProjectId : null;
-  const { data, isLoading, error, refetch } = useSchedules(activeProjectId);
+  const { data, isLoading, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useSchedules(activeProjectId);
 
   const [currentWeekStart, setCurrentWeekStart] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
   const [search, setSearch] = useState('');
@@ -815,6 +816,7 @@ export default function SchedulePage() {
             )}
           </div>
         )}
+        <LoadMore hasMore={hasNextPage} loading={isFetchingNextPage} onLoad={() => void fetchNextPage()} />
       </div>
 
       <ScheduleDetailSheet

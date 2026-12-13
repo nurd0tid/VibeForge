@@ -22,6 +22,5 @@ Copy this documentation package into the root of the repository.
 
 ```bash
 pnpm install
-cp .env.example .env.local
 pnpm dev
 ```

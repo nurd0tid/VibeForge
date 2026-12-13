@@ -189,10 +189,10 @@ export function WorkspaceChatPane(props: {
                                   <div className="flex flex-col gap-3">
                                     <div className="flex items-center justify-between gap-3">
                                       <div>
-                                        <p className="text-[13px] text-[#f0f0f0]">Full access</p>
-                                        <p className="text-[11px] text-[#8a8a8a]">Apply edits and run commands without a prompt</p>
+                                        <p className="text-[13px] text-[#f0f0f0]">Auto</p>
+                                        <p className="text-[11px] text-[#8a8a8a]">Run edits and commands without asking</p>
                                       </div>
-                                      <Switch aria-label="Full access" disabled={isAgentRunning} checked={approvalMode === 'auto'} onCheckedChange={(checked) => setApprovalMode(checked ? 'auto' : 'manual')} />
+                                      <Switch aria-label="Auto" disabled={isAgentRunning} checked={approvalMode === 'auto'} onCheckedChange={(checked) => setApprovalMode(checked ? 'auto' : 'manual')} />
                                     </div>
                                     <div className="flex items-center justify-between gap-3">
                                       <div>

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { nocodbTableId } from '@/lib/nocodb';
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -15,7 +16,7 @@ async function probe() {
   const token = process.env.NOCODB_API_TOKEN || '';
   if (!baseId || !token) return false;
   try {
-    const res = await fetch(`${baseUrl}/api/v1/db/data/noco/${baseId}/miu4xpf5wshy72e?limit=1`, {
+    const res = await fetch(`${baseUrl}/api/v1/db/data/noco/${baseId}/${nocodbTableId('projects')}?limit=1`, {
       headers: { 'xc-token': token },
       signal: AbortSignal.timeout(5000),
     });

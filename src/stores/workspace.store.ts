@@ -50,7 +50,7 @@ export interface ChatSession {
 }
 
 type SidePanel = 'explorer' | 'search' | 'git' | 'tasks';
-type BottomTab = 'problems' | 'output' | 'terminal' | 'git-diff' | 'agent-logs';
+export type BottomTab = 'problems' | 'output' | 'debug' | 'terminal' | 'ports' | 'git-diff' | 'agent-logs';
 
 interface WorkspaceState {
   openFiles: OpenFile[];

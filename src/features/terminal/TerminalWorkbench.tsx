@@ -1,13 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { Plus, SquareTerminal, X } from 'lucide-react';
 import { TerminalView, type TerminalSpec } from './TerminalView';
 
+export type TerminalActions = {
+  newTerminal: () => void;
+  killTerminal: () => void;
+};
+
 type Tab = { id: string; title: string; spec: TerminalSpec };
 
-export function TerminalWorkbench({ cwd, vpsId, active, agentSequence = 0 }: {
-  cwd?: string; vpsId?: string; active: boolean; agentSequence?: number;
+export function TerminalWorkbench({ cwd, vpsId, active, agentSequence = 0, findQuery = '', actions }: {
+  cwd?: string; vpsId?: string; active: boolean; agentSequence?: number; findQuery?: string; actions?: RefObject<TerminalActions | null>;
 }) {
   const [tabs, setTabs] = useState<Tab[]>(() => {
     if (cwd) return [{ id: 'shell-1', title: 'Shell 1', spec: { cwd } }];
@@ -38,6 +43,12 @@ export function TerminalWorkbench({ cwd, vpsId, active, agentSequence = 0 }: {
   }
 
   const displayed = agentVisible ? [...tabs, { id: 'agent', title: 'Agent', spec: agentSpec }] : tabs;
+  if (actions) {
+    actions.current = {
+      newTerminal: () => add(vpsId ? `SSH ${sequence + 1}` : undefined),
+      killTerminal: () => { if (activeId) close(activeId); },
+    };
+  }
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-[#111417] text-[#d9e1e8]">
       <div className="flex min-h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#181c20] px-2">
@@ -51,12 +62,12 @@ export function TerminalWorkbench({ cwd, vpsId, active, agentSequence = 0 }: {
             </div>
           ))}
         </div>
-        <button type="button" onClick={() => add(vpsId ? `SSH ${sequence + 1}` : undefined)} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs hover:bg-white/10"><Plus className="size-3.5" />{vpsId ? 'SSH Terminal' : 'New Terminal'}</button>
+        <button type="button" title={vpsId ? 'New SSH terminal' : 'New Terminal'} onClick={() => add(vpsId ? `SSH ${sequence + 1}` : undefined)} className="flex size-[22px] shrink-0 items-center justify-center rounded-sm text-[#c8c8c8] hover:bg-white/10"><Plus className="size-3.5" /></button>
         {vpsId && <button type="button" onClick={() => add('htop', 'if command -v htop >/dev/null 2>&1; then htop; else top; fi')} className="shrink-0 rounded px-2 py-1 text-xs text-amber-200 hover:bg-white/10">Open htop</button>}
       </div>
       <div className="relative min-h-0 flex-1">
         {!displayed.length && <div className="grid h-full place-content-center text-sm text-white/45">{vpsId ? 'Open a shell on this server.' : 'Open a terminal for this project.'}</div>}
-        {displayed.map((tab) => <TerminalView key={tab.id} spec={tab.spec} visible={active && activeId === tab.id} />)}
+        {displayed.map((tab) => <TerminalView key={tab.id} spec={tab.spec} visible={active && activeId === tab.id} query={activeId === tab.id ? findQuery : ''} />)}
       </div>
     </div>
   );

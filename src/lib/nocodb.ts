@@ -14,14 +14,14 @@ export function isNocoDBConfigured() {
 }
 
 const TABLE_IDS: Record<string, string> = {
-  projects: 'miu4xpf5wshy72e',
-  tasks: 'm5cfiohztwypl8e',
-  providers: 'mqqngj8c2ubdg74',
-  daily_logs: 'mhytd487q05xf2m',
-  weekly_logs: 'msone9gdlik156q',
-  agent_runs: 'mtlce7ezzr549lb',
-  task_plans: 'mcltsy4uv9qrs1f',
-  schedules: 'mbm9ixlqoe2fx1a',
+  projects: 'm60tk0eupxox7bo',
+  tasks: 'mljtyn1lootaqns',
+  providers: 'mb1650d1ihl86dr',
+  daily_logs: 'm0eiddvlieknwnx',
+  weekly_logs: 'mpvjymjqq029oh5',
+  agent_runs: 'mqgvyv51krl5njq',
+  task_plans: 'mkzb27es0emxknl',
+  schedules: 'mlgp226e472phi4',
   project_context_updates: 'm84n6muf62dlvqz',
   agent_logs: 'm33hd9gy4znn2ls',
   skills: 'mlv4a734zhd7qwo',
@@ -29,7 +29,7 @@ const TABLE_IDS: Record<string, string> = {
   blockers: 'mxgew9h6xn5vu4g',
 };
 
-function getTableId(tableName: string): string {
+export function nocodbTableId(tableName: string): string {
   const id = TABLE_IDS[tableName];
   if (!id) throw new Error(`Unknown table: ${tableName}. Add it to TABLE_IDS in nocodb.ts`);
   return id;
@@ -40,7 +40,7 @@ function buildUrl(tableName: string, recordId?: number): string {
   if (!baseId || !token) {
     throw new NocoDBError('NocoDB is not configured. Open Settings and save the base URL, base ID, and API token.', 0);
   }
-  const tableId = getTableId(tableName);
+  const tableId = nocodbTableId(tableName);
   const base = `${baseUrl}/api/v1/db/data/noco/${baseId}/${tableId}`;
   return recordId ? `${base}/${recordId}` : base;
 }

@@ -60,6 +60,7 @@ async function buildFileTree(
     for (const entry of sortedEntries) {
       // Hidden entirely
       if (HIDDEN_DIRS.has(entry.name) && entry.isDirectory()) continue;
+      if (!entry.isDirectory() && (entry.name === '.env' || entry.name.startsWith('.env.'))) continue;
       if (HIDDEN_FILES.has(entry.name) && !entry.isDirectory()) continue;
 
       const fullPath = path.join(dirPath, entry.name);

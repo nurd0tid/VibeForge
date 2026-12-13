@@ -23,7 +23,7 @@ pnpm test
 
 Open http://localhost:3456, choose **Open project**, then connect a model from Providers.
 
-To save projects and tasks, copy `.env.example` to `.env.local`, fill in `NOCODB_BASE_URL`, `NOCODB_BASE_ID`, and `NOCODB_API_TOKEN`, then run `node scripts/setup-nocodb.js`.
+To save projects and tasks, open Settings and save the NocoDB base URL, base ID, and API token.
 
 ## Pull Request Checklist
 

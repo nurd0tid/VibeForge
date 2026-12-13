@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 
 export interface OpenedFolder {
   path: string;
@@ -40,6 +40,26 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'vibeforge-ui-storage',
+      storage: createJSONStorage(() => ({
+        getItem: (name) => {
+          const own = sessionStorage.getItem(name);
+          if (own && own !== '[object Object]') return own;
+          const shared = localStorage.getItem(name);
+          if (shared && shared !== '[object Object]') {
+            sessionStorage.setItem(name, shared);
+            return shared;
+          }
+          return null;
+        },
+        setItem: (name, value) => {
+          sessionStorage.setItem(name, value);
+          localStorage.setItem(name, value);
+        },
+        removeItem: (name) => {
+          sessionStorage.removeItem(name);
+          localStorage.removeItem(name);
+        },
+      })),
       partialize: (state) => ({
         activeProjectId: state.activeProjectId,
         openedFolder: state.openedFolder,

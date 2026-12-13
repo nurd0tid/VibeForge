@@ -1,14 +1,33 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, Info, Play, Square } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ChevronRight, Info } from 'lucide-react';
 import { parseWorkspaceProblem, type WorkspaceProblem } from '@/lib/workspace-diagnostics';
 import { subscribeAgentTerminal } from '@/features/terminal/agent-output';
 import type { AiMessage, ChatSession } from '@/stores/workspace.store';
 
 const ansi = /\u001b\[[0-9;?]*[ -/]*[@-~]/g; // eslint-disable-line no-control-regex
 const button = 'flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs text-neutral-200 hover:bg-white/10 disabled:opacity-40';
-const toolbar = 'flex shrink-0 flex-wrap items-center gap-1 border-b border-white/10 px-2 py-1';
+
+export function panelMatch(text: string, query: string) {
+  const parts = query.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return true;
+  const hay = text.toLowerCase();
+  return parts.every((part) => {
+    if (part.startsWith('!')) {
+      const needle = part.slice(1).toLowerCase();
+      return needle ? !hay.includes(needle) : true;
+    }
+    const needle = part.replace(/\*/g, '').toLowerCase();
+    return needle ? hay.includes(needle) : true;
+  });
+}
+
+function relativePath(project: string, file: string) {
+  const norm = file.replaceAll('\\', '/');
+  const root = project.replaceAll('\\', '/').replace(/\/$/, '');
+  return norm.startsWith(`${root}/`) ? norm.slice(root.length + 1) : norm;
+}
 
 export function useWorkspaceChecks(project: string) {
   const active = useRef<AbortController | null>(null);
@@ -90,51 +109,71 @@ export function useWorkspaceChecks(project: string) {
   return { output, problems, running, run, stop: () => active.current?.abort(), clear: () => setOutput('') };
 }
 
-export function WorkspaceOutput({ project, checks, defaultCheck }: { project: string; checks: ReturnType<typeof useWorkspaceChecks>; defaultCheck: string }) {
-  const [channel, setChannel] = useState<'tasks' | 'agent'>('tasks');
-  const [command, setCommand] = useState(defaultCheck);
+export function WorkspaceOutput({ project, checks, channel, query, locked, clearTick }: {
+  project: string; checks: ReturnType<typeof useWorkspaceChecks>; channel: 'tasks' | 'agent'; query: string; locked: boolean; clearTick: number;
+}) {
   const [agentOutput, setAgentOutput] = useState('');
   const display = useRef<HTMLPreElement>(null);
+  const seenClear = useRef(clearTick);
   useEffect(() => channel === 'agent' ? subscribeAgentTerminal(project, (text) => setAgentOutput((previous) => (previous + text.replace(ansi, '')).slice(-262144))) : undefined, [project, channel]);
+  useEffect(() => {
+    if (seenClear.current === clearTick) return;
+    seenClear.current = clearTick;
+    setAgentOutput('');
+  }, [clearTick]);
   const content = channel === 'tasks' ? checks.output : agentOutput;
-  useEffect(() => { const element = display.current; if (element) element.scrollTop = element.scrollHeight; }, [content]);
+  const shown = content.split('\n').filter((line) => panelMatch(line, query)).join('\n');
+  useEffect(() => { const element = display.current; if (element && locked) element.scrollTop = element.scrollHeight; }, [shown, locked]);
 
   return <div className="flex h-full min-h-0 flex-col">
-    <form className={toolbar} onSubmit={(event) => { event.preventDefault(); setChannel('tasks'); void checks.run(command); }}>
-      <select aria-label="Output channel" className="rounded bg-neutral-900 px-2 py-1 text-xs" value={channel} onChange={(event) => { setAgentOutput(''); setChannel(event.target.value === 'agent' ? 'agent' : 'tasks'); }}>
-        <option value="tasks">Workspace tasks</option><option value="agent">Agent commands</option>
-      </select>
-      <input aria-label="Workspace command" value={command} onChange={(event) => setCommand(event.target.value)} placeholder="e.g. flutter run" className="min-w-28 flex-1 rounded border border-white/10 bg-neutral-900 px-2 py-1 font-mono text-xs" />
-      {checks.running ? <button type="button" className={button} onClick={checks.stop}><Square className="size-3" />Stop command</button>
-        : <button className={button} disabled={!command.trim()}><Play className="size-3" />Run command</button>}
-      {channel === 'tasks' && <button type="button" className={button} onClick={checks.clear}>Clear output</button>}
-    </form>
-    <pre ref={display} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-xs leading-5 text-neutral-200" aria-label="Command output">{content || (channel === 'tasks' ? 'Run a workspace command to see its output.' : 'Agent command output will appear here.')}</pre>
+    <pre ref={display} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[13px] leading-5 text-[#cccccc]" aria-label="Command output">{shown || (channel === 'tasks' ? 'Run a workspace command to see its output.' : 'Agent command output will appear here.')}</pre>
   </div>;
 }
 
-export function WorkspaceProblems({ project, editor, checks, defaultCheck, onOpen, onAnalyze }: {
-  project: string; editor: WorkspaceProblem[]; checks: ReturnType<typeof useWorkspaceChecks>; defaultCheck: string;
-  onOpen: (problem: WorkspaceProblem) => void; onAnalyze: () => void;
+export function WorkspaceProblems({ project, editor, checks, query, severities, collapseAll, onOpen }: {
+  project: string; editor: WorkspaceProblem[]; checks: ReturnType<typeof useWorkspaceChecks>;
+  query: string; severities: Record<WorkspaceProblem['severity'], boolean>; collapseAll: number;
+  onOpen: (problem: WorkspaceProblem) => void;
 }) {
-  const problems = [...editor, ...checks.problems];
+  const problems = [...editor, ...checks.problems].filter((problem) => severities[problem.severity] && panelMatch(`${relativePath(project, problem.file)} ${problem.message} ${problem.source}`, query));
+  const groups = new Map<string, WorkspaceProblem[]>();
+  for (const problem of problems) {
+    const list = groups.get(problem.file) ?? [];
+    list.push(problem);
+    groups.set(problem.file, list);
+  }
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const filesRef = useRef<string[]>([]);
+  const skipCollapse = useRef(true);
+  filesRef.current = [...groups.keys()];
+  useEffect(() => {
+    if (skipCollapse.current) { skipCollapse.current = false; return; }
+    setClosed(Object.fromEntries(filesRef.current.map((file) => [file, true])));
+  }, [collapseAll]);
+
   return <div className="flex h-full min-h-0 flex-col">
-    <div className={toolbar}>
-      <span className="px-1 text-xs text-neutral-300">{problems.length} problems</span>
-      <button className={button} type="button" disabled={checks.running || !defaultCheck} onClick={onAnalyze}><Play className="size-3" />Run analysis</button>
-      {checks.running && <button className={button} type="button" onClick={checks.stop}>Stop analysis</button>}
-    </div>
-    {!problems.length && <p className="p-3 text-xs text-neutral-400">{checks.running ? 'Analyzing workspace…' : 'No current diagnostics. Open a file or run analysis.'}</p>}
+    {!problems.length && <p className="px-3 py-1.5 text-[13px] text-[#858585]">{checks.running ? 'Analyzing workspace…' : 'No problems have been detected in the workspace.'}</p>}
     <ul className="min-h-0 flex-1 overflow-auto">
-      {problems.map((problem, index) => {
-        const Icon = problem.severity === 'error' ? AlertCircle : problem.severity === 'warning' ? AlertTriangle : Info;
-        const label = problem.file.startsWith(`${project}/`) ? problem.file.slice(project.length + 1) : problem.file;
-        return <li key={`${problem.source}:${problem.file}:${problem.line}:${problem.column}:${index}`}>
-          <button type="button" className="flex w-full items-start gap-2 px-3 py-1.5 text-left text-xs hover:bg-white/10" onClick={() => onOpen(problem)}>
-            <Icon className={`size-3.5 shrink-0 ${problem.severity === 'error' ? 'text-rose-400' : problem.severity === 'warning' ? 'text-amber-300' : 'text-sky-300'}`} />
-            <span className="min-w-0 flex-1 break-words text-neutral-200">{problem.message}</span>
-            <span className="shrink-0 text-neutral-400">{label}:{problem.line}:{problem.column} · {problem.source}</span>
+      {[...groups.entries()].map(([file, items]) => {
+        const label = relativePath(project, file);
+        const name = label.split('/').pop() || label;
+        const dir = label.slice(0, Math.max(0, label.length - name.length)).replace(/\/$/, '');
+        const open = !closed[file];
+        return <li key={file}>
+          <button type="button" className="flex h-[22px] w-full items-center gap-1 px-2 text-left text-[13px] text-[#cccccc] hover:bg-white/[0.04]" onClick={() => setClosed((state) => ({ ...state, [file]: open }))}>
+            <ChevronRight className={`size-3.5 shrink-0 text-[#c8c8c8] ${open ? 'rotate-90' : ''}`} />
+            <span className="shrink-0">{name}</span>
+            {dir && <span className="min-w-0 truncate text-[#858585]">{dir}</span>}
+            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#007acc] px-1 text-[10px] leading-none text-white">{items.length}</span>
           </button>
+          {open && items.map((problem, index) => {
+            const Icon = problem.severity === 'error' ? AlertCircle : problem.severity === 'warning' ? AlertTriangle : Info;
+            return <button key={`${problem.source}:${problem.line}:${problem.column}:${index}`} type="button" className="flex h-[22px] w-full items-center gap-2 pl-7 pr-3 text-left text-[13px] hover:bg-white/[0.04]" onClick={() => onOpen(problem)}>
+              <Icon className={`size-3.5 shrink-0 ${problem.severity === 'error' ? 'text-[#f14c4c]' : problem.severity === 'warning' ? 'text-[#cca700]' : 'text-[#3794ff]'}`} />
+              <span className="min-w-0 flex-1 truncate text-[#cccccc]">{problem.message}</span>
+              <span className="shrink-0 text-[#858585]">Ln {problem.line}, Col {problem.column}</span>
+            </button>;
+          })}
         </li>;
       })}
     </ul>

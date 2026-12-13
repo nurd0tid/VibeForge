@@ -25,24 +25,28 @@ import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/projects", label: "Projects", icon: FolderKanban },
-  { href: "/tasks", label: "Tasks", icon: CheckSquare },
-  { href: "/planner", label: "Planner", icon: CalendarRange },
-  { href: "/schedule", label: "Schedule", icon: CalendarClock },
-  { href: "/workspace", label: "Workspace", icon: Briefcase },
-  { href: "/vps", label: "VPS", icon: Server },
-  { href: "/database", label: "Database", icon: Database },
-  { href: "/agents", label: "Agents", icon: Bot },
-  { href: "/providers", label: "Providers", icon: Plug },
-  { href: "/logs", label: "Logs", icon: ScrollText },
-  { href: "/docs", label: "Docs", icon: BookOpen },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Work" },
+  { href: "/projects", label: "Projects", icon: FolderKanban, group: "Work" },
+  { href: "/tasks", label: "Tasks", icon: CheckSquare, group: "Work" },
+  { href: "/planner", label: "Planner", icon: CalendarRange, group: "Work" },
+  { href: "/schedule", label: "Schedule", icon: CalendarClock, group: "Work" },
+  { href: "/workspace", label: "Workspace", icon: Briefcase, group: "Work" },
+  { href: "/vps", label: "VPS", icon: Server, group: "Remote" },
+  { href: "/database", label: "Database", icon: Database, group: "Remote" },
+  { href: "/agents", label: "Agents", icon: Bot, group: "AI" },
+  { href: "/providers", label: "Providers", icon: Plug, group: "AI" },
+  { href: "/logs", label: "Logs", icon: ScrollText, group: "Library" },
+  { href: "/docs", label: "Docs", icon: BookOpen, group: "Library" },
+  { href: "/settings", label: "Settings", icon: Settings, group: "System" },
 ] as const;
+
+const groups = ["Work", "Remote", "AI", "Library", "System"] as const;
 
 export function Sidebar({ onDismiss }: { onDismiss?: () => void }) {
   const pathname = usePathname();
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [query, setQuery] = useState("");
+  const visible = navItems.filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
     <aside 
@@ -76,17 +80,28 @@ export function Sidebar({ onDismiss }: { onDismiss?: () => void }) {
         )}
       </div>
 
-      <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-2 py-3 scrollbar-none">
+      {!isCollapsed && (
+        <div className="shrink-0 px-2 py-2">
+          <input aria-label="Filter menu" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search menu" className="h-7 w-full rounded-md border border-sidebar-border bg-background px-2 text-[13px] outline-none placeholder:text-sidebar-foreground/40 focus:border-sidebar-foreground/30" />
+        </div>
+      )}
+      <nav className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-3 scrollbar-none">
         {isCollapsed && (
           <button 
             onClick={() => setIsCollapsed(false)}
-            className="flex items-center justify-center w-full mb-4 p-2 text-sidebar-foreground/50 hover:text-sidebar-foreground"
+            className="flex items-center justify-center w-full mb-2 p-2 text-sidebar-foreground/50 hover:text-sidebar-foreground"
           >
-            <Menu className="size-5" />
+            <Menu className="size-4" />
           </button>
         )}
-        
-        {navItems.map(({ href, label, icon: Icon }) => {
+        {!visible.length && <p className="px-2 text-[12px] text-sidebar-foreground/50">No matching menu.</p>}
+        {groups.map((group) => {
+          const items = visible.filter((item) => item.group === group);
+          if (!items.length) return null;
+          return (
+            <div key={group} className="flex flex-col gap-0.5">
+              {!isCollapsed && <p className="px-2 pt-1 text-[11px] font-medium uppercase tracking-wide text-sidebar-foreground/45">{group}</p>}
+              {items.map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(href + "/");
           
           const content = (
@@ -95,14 +110,14 @@ export function Sidebar({ onDismiss }: { onDismiss?: () => void }) {
               onClick={onDismiss}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                "flex items-center gap-3 rounded-md transition-colors h-10",
-                isCollapsed ? "justify-center px-0" : "px-3",
+                "flex items-center gap-2 rounded-md transition-colors h-7 text-[13px]",
+                isCollapsed ? "justify-center px-0" : "px-2",
                 active
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground"
                   : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               )}
             >
-              <Icon className="size-5 shrink-0" />
+              <Icon className="size-4 shrink-0" />
               {!isCollapsed && <span className="truncate">{label}</span>}
             </Link>
           );
@@ -119,6 +134,9 @@ export function Sidebar({ onDismiss }: { onDismiss?: () => void }) {
           }
 
           return <div key={href}>{content}</div>;
+              })}
+            </div>
+          );
         })}
       </nav>
     </aside>

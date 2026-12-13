@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { 
   DndContext, 
   DragEndEvent, 
@@ -20,7 +20,10 @@ import Link from 'next/link';
 import { useUiStore } from '@/stores/ui.store';
 import { useHasHydrated } from '@/hooks/useHasHydrated';
 import { useTasks, useCreateTask, useUpdateTask } from '@/features/tasks/hooks';
+import { LoadMore } from '@/components/common/LoadMore';
 import { TaskDrawer } from '@/features/tasks/components/TaskDrawer';
+import { finishedReport } from '@/lib/task-report';
+import { canPlayTask } from '@/features/tasks/playable';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -114,7 +117,7 @@ const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
   { value: 'blocked', label: 'Blocked' },
 ];
 
-function TaskCard({ task, onOpen, selected, onToggleSelect }: { task: Task; onOpen: (id: string) => void; selected: boolean; onToggleSelect: (id: number) => void }) {
+function TaskCard({ task, onOpen, selected, onToggleSelect, focused }: { task: Task; onOpen: (id: string) => void; selected: boolean; onToggleSelect: (id: number) => void; focused?: boolean }) {
   const {
     attributes,
     listeners,
@@ -138,29 +141,10 @@ function TaskCard({ task, onOpen, selected, onToggleSelect }: { task: Task; onOp
 
   const handlePlayTask = (e: React.MouseEvent) => {
     e.stopPropagation();
-    
-    const mockTodoList: any = {
-      id: crypto.randomUUID(),
-      taskId: String(task.Id),
-      sessionId: 'chat_session',
-      source: 'play_task',
-      status: 'active',
-      dismissedByUser: false,
-      collapsed: false,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      items: [
-        { id: '1', taskId: String(task.Id), sessionId: 'chat_session', title: `Analyze task: ${task.title}`, status: 'done', order: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-        { id: '2', taskId: String(task.Id), sessionId: 'chat_session', title: `Locate related files: ${task.related_files || 'Not specified'}`, status: 'running', order: 2, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-        { id: '3', taskId: String(task.Id), sessionId: 'chat_session', title: `Implement task requirement`, status: 'pending', order: 3, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-        { id: '4', taskId: String(task.Id), sessionId: 'chat_session', title: `Verify implementation & run build`, status: 'pending', order: 4, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
-      ]
-    };
-
-    useWorkspaceStore.getState().setActiveTodoList(mockTodoList);
+    useWorkspaceStore.getState().clearTaskQueue();
+    sessionStorage.setItem('vibeforge.play-task', String(task.Id));
     useWorkspaceStore.getState().setActivePanel('tasks');
-    
-    toast.success(`Task "${task.title}" queued in Workspace!`);
+    toast.success(`Running “${task.title}”`);
     router.push('/workspace');
   };
 
@@ -171,8 +155,9 @@ function TaskCard({ task, onOpen, selected, onToggleSelect }: { task: Task; onOp
       {...attributes}
       {...listeners}
       onClick={() => onOpen(String(task.Id))}
+      data-task-id={task.Id}
       className={`w-full text-left rounded-lg border bg-card px-3 py-3 hover:border-primary/40 hover:shadow-sm transition-all group cursor-pointer relative ${
-        selected ? 'border-primary shadow-sm bg-primary/5' : 'border-border'
+        focused ? 'border-primary ring-1 ring-primary' : selected ? 'border-primary shadow-sm bg-primary/5' : 'border-border'
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -188,15 +173,27 @@ function TaskCard({ task, onOpen, selected, onToggleSelect }: { task: Task; onOp
             {task.title}
           </p>
         </div>
-        <button
-          onClick={handlePlayTask}
-          className="absolute top-2.5 right-2.5 p-1 rounded-md bg-[#007acc] text-white opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[#006bb3]"
-          title="Play Task in Workspace"
-        >
-          <Play className="size-3" />
-        </button>
+        {canPlayTask(task.status) && (
+          <button
+            onClick={handlePlayTask}
+            className="absolute top-2.5 right-2.5 rounded-md bg-[#007acc] p-1 text-white hover:bg-[#006bb3]"
+            title="Play Task in Workspace"
+          >
+            <Play className="size-3" />
+          </button>
+        )}
       </div>
 
+      {task.status === 'done' && task.related_docs && (
+        <div className="mb-2 rounded-md bg-muted/50 px-2 py-1.5">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Report</p>
+          {finishedReport(task.related_docs).map((line, index) => (
+            index === 0
+              ? <p key={line} className="mt-1 text-xs leading-5 text-foreground/90">{line}</p>
+              : <p key={line} className="mt-1 text-xs leading-5 text-muted-foreground">• {line}</p>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         {type && TypeIcon && (
           <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${type.className}`}>
@@ -265,9 +262,20 @@ export default function TasksPage() {
   const hasHydrated = useHasHydrated();
   const { activeProjectId: storedProjectId, openTaskDrawer } = useUiStore();
   const activeProjectId = hasHydrated ? storedProjectId : null;
-  const { data, isLoading, error } = useTasks(activeProjectId);
+  const { data, isLoading, error, hasNextPage, fetchNextPage, isFetchingNextPage } = useTasks(activeProjectId);
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
+
+  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('task');
+    if (!id) return;
+    setFocusedTaskId(id);
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector(`[data-task-id="${id}"]`)?.scrollIntoView({ block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [data]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -359,32 +367,12 @@ export default function TasksPage() {
   const handlePlaySelected = () => {
     if (selectedTaskIds.size === 0) return;
     const allTasks: Task[] = data?.list ?? [];
-    const selectedTasks = allTasks.filter(t => selectedTaskIds.has(t.Id));
-    
-    const now = new Date().toISOString();
-    const todoItems: any[] = [];
-    selectedTasks.forEach((task, i) => {
-      todoItems.push(
-        { id: `1-${task.Id}`, taskId: String(task.Id), sessionId: 'multi_session', title: `Analyze: ${task.title}`, status: i === 0 ? 'running' : 'pending', order: i * 4 + 1, createdAt: now, updatedAt: now },
-        { id: `2-${task.Id}`, taskId: String(task.Id), sessionId: 'multi_session', title: `Implement: ${task.title}`, status: 'pending', order: i * 4 + 2, createdAt: now, updatedAt: now },
-        { id: `3-${task.Id}`, taskId: String(task.Id), sessionId: 'multi_session', title: `Verify: ${task.title}`, status: 'pending', order: i * 4 + 3, createdAt: now, updatedAt: now }
-      );
-    });
-
-    const todoList: any = {
-      id: crypto.randomUUID(),
-      sessionId: 'multi_session',
-      source: 'multi_task',
-      status: 'active',
-      dismissedByUser: false,
-      collapsed: false,
-      createdAt: now,
-      updatedAt: now,
-      items: todoItems,
-    };
-
-    useWorkspaceStore.getState().setActiveTodoList(todoList);
-    toast.success(`${selectedTaskIds.size} task${selectedTaskIds.size > 1 ? 's' : ''} queued in Workspace`);
+    const selectedTasks = allTasks.filter((task) => selectedTaskIds.has(task.Id) && canPlayTask(task.status));
+    if (selectedTasks.length === 0) return;
+    useWorkspaceStore.getState().setTaskQueue(selectedTasks.slice(1));
+    sessionStorage.setItem('vibeforge.play-task', String(selectedTasks[0].Id));
+    useWorkspaceStore.getState().setActivePanel('tasks');
+    toast.success(`${selectedTasks.length} task${selectedTasks.length > 1 ? 's' : ''} running in the workspace`);
     setSelectedTaskIds(new Set());
     router.push('/workspace');
   };
@@ -453,7 +441,11 @@ Generate the tasks now:`
           const eventType = eventLine.replace(/^event:\s*/, '').trim();
           const dataStr = dataLine.replace(/^data:\s*/, '').trim();
           if (eventType === 'content') {
-            try { fullContent += JSON.parse(dataStr).delta || ''; } catch {}
+            try {
+              const payload = JSON.parse(dataStr);
+              const delta = payload.delta || '';
+              fullContent = payload.replaceIteration ? delta : fullContent + delta;
+            } catch {}
           }
         }
       }
@@ -703,6 +695,7 @@ Generate the tasks now:`
                                 key={task.Id}
                                 task={task}
                                 onOpen={openTaskDrawer}
+                                focused={String(task.Id) === focusedTaskId}
                                 selected={selectedTaskIds.has(task.Id)}
                                 onToggleSelect={(id) => {
                                   setSelectedTaskIds((prev) => {
@@ -724,6 +717,7 @@ Generate the tasks now:`
             </DndContext>
           )}
         </div>
+        <LoadMore hasMore={hasNextPage} loading={isFetchingNextPage} onLoad={() => void fetchNextPage()} />
       </div>
 
       <TaskDrawer />

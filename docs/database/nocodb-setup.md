@@ -4,25 +4,11 @@ This document describes how to configure the NocoDB connection for VibeForge.
 
 ---
 
-## 1. Environment Configuration
+## 1. Connection
 
-All NocoDB configuration is managed via environment variables. Create a `.env.local` file in the root of the project:
+Open **Settings** in the app and save the NocoDB base URL, workspace ID, base ID, and API token. The app stores that connection on this computer. It is not part of the repository.
 
-```env
-# The base URL of the NocoDB instance (e.g., https://app.nocodb.com or a local docker instance)
-NOCODB_BASE_URL=https://app.nocodb.com
-
-# The ID of the workspace containing the VibeForge base
-NOCODB_WORKSPACE_ID=your_workspace_id
-
-# The ID of the base containing the VibeForge tables
-NOCODB_BASE_ID=your_base_id
-
-# The API token generated from the NocoDB UI (Settings -> Tokens)
-NOCODB_API_TOKEN=your_nocodb_api_token
-```
-
-**Security Warning**: The `.env.local` file contains sensitive secrets and must **never** be committed to version control. It is already included in `.gitignore`.
+**Security Warning**: The saved connection contains the API token and must **never** be committed to version control.
 
 ---
 
@@ -43,7 +29,7 @@ If setting up a fresh VibeForge instance, follow these steps:
 1. **Create Base**: Create a new empty Base in the NocoDB workspace.
 2. **Create Tables**: Manually create the tables exactly as defined in `docs/database/nocodb-schema.md`. Pay close attention to the Column Titles (Title Case) and Types.
 3. **Generate Token**: Go to Workspace Settings > Tokens and generate a new API token with read/write access to the base.
-4. **Configure Env**: Copy the URL, Workspace ID, Base ID, and API Token into `.env.local`.
+4. **Save in the app**: Open Settings and save the URL, workspace ID, base ID, and API token.
 5. **Test Connection**: Run the server and verify that the API routes (e.g., `GET /api/projects`) can successfully fetch data from NocoDB.
 6. **Validate CRUD**: Ensure Create, Read, Update, and Delete operations work flawlessly for the `projects` and `tasks` tables before proceeding to more complex features.
 

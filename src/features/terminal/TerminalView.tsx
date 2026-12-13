@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { Terminal } from '@xterm/xterm';
+import type { SearchAddon } from '@xterm/addon-search';
 import { workbenchHeaders, workbenchRequest } from '@/features/remote/client';
 import { subscribeAgentTerminal } from './agent-output';
 import '@xterm/xterm/css/xterm.css';
@@ -9,9 +10,11 @@ import '@xterm/xterm/css/xterm.css';
 const endpoint = '/api/workspace/terminal/session';
 export type TerminalSpec = { cwd?: string; vpsId?: string; startup?: string; agentProject?: string };
 
-export function TerminalView({ spec, visible }: { spec: TerminalSpec; visible: boolean }) {
+export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec; visible: boolean; query?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<Terminal | null>(null);
+  const searchRef = useRef<SearchAddon | null>(null);
+  const term = query.trim().split(/\s+/).find((part) => part && !part.startsWith('!'))?.replace(/\\/g, '') ?? '';
 
   useEffect(() => {
     if (!visible) return;
@@ -31,7 +34,9 @@ export function TerminalView({ spec, visible }: { spec: TerminalSpec; visible: b
       }).catch(() => {});
     };
     async function start(root: HTMLDivElement) {
-      const [{ Terminal }, { FitAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
+      const [{ Terminal }, { FitAddon }, { SearchAddon }] = await Promise.all([
+        import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-search'),
+      ]);
       if (controller.signal.aborted) return;
       const terminal = new Terminal({
         cursorBlink: true, convertEol: Boolean(spec.agentProject), disableStdin: Boolean(spec.agentProject),
@@ -40,7 +45,10 @@ export function TerminalView({ spec, visible }: { spec: TerminalSpec; visible: b
       });
       instance.current = terminal;
       const fit = new FitAddon();
+      const search = new SearchAddon();
       terminal.loadAddon(fit);
+      terminal.loadAddon(search);
+      searchRef.current = search;
       terminal.open(root);
       terminal.textarea?.setAttribute('aria-label', spec.agentProject ? 'Agent terminal output' : 'Terminal input');
 
@@ -73,6 +81,7 @@ export function TerminalView({ spec, visible }: { spec: TerminalSpec; visible: b
         dimensions.dispose();
         resize.disconnect();
         instance.current = null;
+        searchRef.current = null;
         terminal.dispose();
       };
       if (spec.agentProject) {
@@ -116,6 +125,13 @@ export function TerminalView({ spec, visible }: { spec: TerminalSpec; visible: b
       dispose();
     };
   }, [spec]);
+
+  useEffect(() => {
+    const addon = searchRef.current;
+    if (!addon || !visible) return;
+    if (!term) addon.clearDecorations();
+    else addon.findNext(term, { incremental: true });
+  }, [term, visible]);
 
   return <div ref={host} className={`absolute inset-0 bg-[#111417] px-3 py-1 ${visible ? '' : 'hidden'}`} />;
 }

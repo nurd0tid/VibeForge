@@ -1,9 +1,8 @@
 'use client';
 
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import Link from 'next/link';
 import { ChevronDown, ChevronRight, FileCode, CheckCircle2, ArrowUp, ListChecks, Square, X } from 'lucide-react';
-import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { ContextUsageBar } from './ContextUsageBar';
 import { AI_SKILLS, COMMAND_ITEMS } from '../agent/menus';
@@ -79,6 +78,8 @@ export function WorkspaceComposer(props: {
   const {
     commandMenuOpen, setCommandMenuOpen, aiInput, setAiInput, startNewAgent, setSessionsMenuOpen, clearAiMessages, aiTextareaRef, sessionsMenuOpen, chatSessions, loadChatSession, skillMenuOpen, setSkillMenuOpen, skillQuery, setSkillQuery, fileTree, fileSearchOpen, setFileSearchOpen, fileSearchQuery, setFileSearchQuery, isAgentRunning, agentStatusText, planDraft, setPlanDraft, setAgentMode, handleSendAiMessage, showActivity, terminalSteps, setActivityTermOpen, activityTermOpen, changedFiles, setActivityFilesOpen, activityFilesOpen, stopAgent, openReview, undoAll, keepAll, isRestoringChanges, interruptWithFollowUp, agentMode, approvalMode, setApprovalMode, showAgentTerminal, isEmptyChat, modeMenuOpen, setModeMenuOpen, modelPopoverOpen, setModelPopoverOpen, modelLabel, providers, activeProviders, effectiveProviderId, activeModels, effectiveModelId, setSelectedProviderId, setSelectedModelId, contextUsedTokens, contextLimit,
   } = props;
+  const [accessOpen, setAccessOpen] = useState(false);
+  const readOnly = agentMode === 'ask' || agentMode === 'plan';
 
   return (
 <div className="relative">
@@ -184,7 +185,7 @@ export function WorkspaceComposer(props: {
         </div>
       )}
 
-      <div className={`rounded-2xl border bg-[#24272a] shadow-[0_8px_30px_rgba(0,0,0,0.28)] ${agentModes[agentMode].accent.split(" ")[0]}`}>
+      <div className={`rounded-xl border bg-[#1e1e1e] ${agentModes[agentMode].border}`}>
         {isAgentRunning && (
           <div className="px-4 pt-3 text-[13px]">
             <span className={agentModes[agentMode].text}>{agentStatusText || 'Thinking'}</span>
@@ -304,72 +305,76 @@ export function WorkspaceComposer(props: {
               handleSendAiMessage();
             }
           }}
-          placeholder={isAgentRunning ? 'Add a follow-up' : agentMode === 'plan' ? 'Describe what to plan' : agentMode === 'debug' ? 'Describe the bug' : agentMode === 'ask' ? 'Ask about this project' : 'Plan, Build, / for skills, @ for context'}
+          placeholder={isAgentRunning ? 'Add a follow-up' : agentMode === 'plan' ? 'Describe the plan' : agentMode === 'debug' ? 'Describe the bug' : agentMode === 'ask' ? 'Ask about this project' : 'What should the agent change?'}
           rows={1}
-          className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[14px] leading-relaxed text-[#f2f2f2] outline-none placeholder:text-[#7a7a7a]"
-          style={{ height: `${Math.min(180, Math.max(isEmptyChat ? 84 : 58, aiInput.split('\n').length * 22 + 36))}px` }}
+          className="w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[13px] leading-5 text-[#f2f2f2] outline-none placeholder:text-[#6e6e6e]"
+          style={{ height: `${Math.min(140, Math.max(44, aiInput.split('\n').length * 20 + 28))}px` }}
         />
-        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
+        <div className="flex items-center gap-1 px-1.5 pb-1.5">
           <Popover open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
             <PopoverTrigger
               render={
-                <button type="button" disabled={isAgentRunning} className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] ${agentModes[agentMode].accent} ${agentModes[agentMode].text}`}>
+                <button type="button" disabled={isAgentRunning} className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[13px] ${agentModes[agentMode].accent} ${agentModes[agentMode].text}`}>
                   <span aria-hidden="true">{agentModes[agentMode].glyph}</span>
                   {agentModes[agentMode].label}
-                  <ChevronDown className="size-3 text-[#777]" />
+                  <ChevronDown className="size-3 opacity-70" />
                 </button>
               }
             />
-            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-72 border border-white/10 bg-[#1f1f1f] p-1 text-[#e8e8e8] shadow-2xl">
+            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-40 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
               {(Object.keys(agentModes) as AgentMode[]).map((id) => {
                 const mode = agentModes[id];
                 return (
                 <button
                   key={id}
                   type="button"
+                  title={mode.hint}
                   onClick={() => { setAgentMode(id); setModeMenuOpen(false); }}
-                  className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-white/[0.06] ${agentMode === id ? 'bg-white/[0.05]' : ''}`}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-white/[0.06] ${agentMode === id ? 'bg-white/[0.05]' : ''}`}
                 >
-                  <span className={`mt-0.5 w-4 text-[14px] ${mode.text}`}>{mode.glyph}</span>
-                  <span>
-                    <span className={`block text-[13px] ${mode.text}`}>{mode.label}</span>
-                    <span className="block text-[12px] text-[#8a8a8a]">{mode.hint}</span>
-                  </span>
-                  {agentMode === id && <CheckCircle2 className="ml-auto mt-0.5 size-3.5 shrink-0 text-[#d0d0d0]" />}
+                  <span className={`w-4 text-[13px] ${mode.text}`}>{mode.glyph}</span>
+                  <span className={`flex-1 text-[13px] ${mode.text}`}>{mode.label}</span>
+                  {agentMode === id && <CheckCircle2 className="size-3.5 shrink-0 text-[#d0d0d0]" />}
                 </button>
                 );
               })}
             </PopoverContent>
           </Popover>
-          <select aria-label="Agent permissions" disabled={isAgentRunning || agentMode === 'plan' || agentMode === 'ask'}
-            value={agentMode === 'plan' || agentMode === 'ask' ? 'read' : approvalMode}
-            onChange={(event) => setApprovalMode(event.target.value === 'auto' ? 'auto' : 'manual')}
-            className="max-w-28 shrink-0 rounded-md bg-[#1a1c1e] px-1.5 py-1 text-xs text-neutral-200 disabled:opacity-70">
-            {(agentMode === 'plan' || agentMode === 'ask') && <option value="read">Read only</option>}
-            <option value="manual">Ask to approve</option>
-            <option value="auto">Full access</option>
-          </select>
+          {readOnly ? (
+            <span className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md bg-[#2a2a2a] px-2 text-[13px] text-[#c8c8c8]">Read only</span>
+          ) : (
+            <Popover open={accessOpen} onOpenChange={setAccessOpen}>
+              <PopoverTrigger
+                render={
+                  <button type="button" disabled={isAgentRunning} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[#2a2a2a] px-2 text-[13px] text-[#c8c8c8] hover:bg-[#333]">
+                    {approvalMode === 'auto' ? 'Auto' : 'Approve'}
+                    <ChevronDown className="size-3 opacity-70" />
+                  </button>
+                }
+              />
+              <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-36 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
+                <button type="button" onClick={() => { setApprovalMode('auto'); setAccessOpen(false); }} className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-white/[0.06]">Auto</button>
+                <button type="button" onClick={() => { setApprovalMode('manual'); setAccessOpen(false); }} className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-white/[0.06]">Approve</button>
+              </PopoverContent>
+            </Popover>
+          )}
           <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
             <PopoverTrigger
               render={
-                <button title={modelLabel} className="inline-flex min-w-0 max-w-[200px] flex-1 basis-12 items-center gap-1 rounded-full px-2 py-1 text-[12px] text-[#bdbdbd] hover:bg-white/[0.06]">
+                <button title={modelLabel} className="inline-flex h-7 min-w-0 max-w-[7.5rem] items-center gap-1 rounded-md px-1.5 text-[13px] text-[#bdbdbd] hover:bg-white/[0.06]">
                   <span className="truncate">{modelLabel}</span>
-                  <ChevronDown className="size-3 shrink-0 text-[#777]" />
+                  <ChevronDown className="size-3 shrink-0 opacity-70" />
                 </button>
               }
             />
-            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-[320px] border border-white/10 bg-[#1f1f1f] p-0 text-[#e8e8e8] shadow-2xl">
+            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-56 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
               {providers.length === 0 ? (
-                <div className="p-3">
-                  <p className="text-[13px] font-medium text-[#f2f2f2]">Connect a model</p>
-                  <p className="mt-1 text-[12px] leading-relaxed text-[#8a8a8a]">Add OpenAI, Anthropic, Gemini, OpenRouter, or a custom endpoint. The agent uses whichever model you pick here.</p>
-                  <Link href="/providers" className="mt-3 inline-flex rounded-full bg-white px-3 py-1 text-[12px] font-medium text-black">Connect model</Link>
+                <div className="p-2">
+                  <p className="text-[13px] text-[#f2f2f2]">Connect a model</p>
+                  <Link href="/providers" className="mt-2 inline-flex text-[12px] text-[#d0d0d0] underline">Open providers</Link>
                 </div>
               ) : (
-              <Command className="bg-[#1c1c1c] text-[#e8e8e8]">
-                <CommandInput placeholder="Search models" className="text-[13px]" />
-                <CommandList className="max-h-64">
-                  <CommandEmpty className="py-4 text-center text-[12px] text-[#8a8a8a]">No models found.</CommandEmpty>
+                <div className="max-h-56 overflow-y-auto">
                   {(activeProviders.length > 0 ? activeProviders : providers).map((p) => {
                     const pName = getField(p as unknown as Record<string, unknown>, 'name', 'Name') || 'Provider';
                     const pDefaultModel = getField(p as unknown as Record<string, unknown>, 'default_model', 'Default Model');
@@ -378,39 +383,39 @@ export function WorkspaceComposer(props: {
                         ? activeModels
                         : pDefaultModel
                         ? [{ id: pDefaultModel, name: pDefaultModel }]
-                        : [{ id: '', name: 'Set a default model' }];
+                        : [];
                     return (
-                      <CommandGroup key={p.Id} heading={<span className="text-[11px] text-[#8a8a8a]">{pName}</span>}>
+                      <div key={p.Id}>
+                        <p className="px-2 py-1 text-[11px] text-[#8a8a8a]">{pName}</p>
                         {pModels.map((m) => {
                           const isSelected = effectiveProviderId === p.Id?.toString() && effectiveModelId === m.id;
                           return (
-                            <CommandItem
+                            <button
                               key={`${p.Id}-${m.id || 'default'}`}
-                              value={`${pName} ${m.name || m.id}`}
-                              onSelect={() => {
+                              type="button"
+                              onClick={() => {
                                 setSelectedProviderId(p.Id?.toString() || '');
                                 if (m.id) setSelectedModelId(m.id);
                                 setModelPopoverOpen(false);
                               }}
-                              className="text-[13px]"
+                              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-white/[0.06]"
                             >
-                              <span className="flex-1 truncate">{m.name || m.id}</span>
-                              {isSelected && <CheckCircle2 className="size-3.5 text-[#d0d0d0]" />}
-                            </CommandItem>
+                              <span className="min-w-0 flex-1 truncate">{m.name || m.id}</span>
+                              {isSelected && <CheckCircle2 className="size-3.5 shrink-0 text-[#d0d0d0]" />}
+                            </button>
                           );
                         })}
-                      </CommandGroup>
+                      </div>
                     );
                   })}
-                </CommandList>
-              </Command>
+                </div>
               )}
             </PopoverContent>
           </Popover>
           <button
             type="button"
             title="Add context"
-            className="rounded-full px-2 py-1 text-[13px] text-[#bdbdbd] hover:bg-white/[0.06]"
+            className="flex size-7 items-center justify-center rounded-md text-[13px] text-[#bdbdbd] hover:bg-white/[0.06]"
             onClick={() => {
               setAiInput((v) => `${v}${v.length && !v.endsWith(' ') ? ' ' : ''}@`);
               setSkillMenuOpen(true);
@@ -425,7 +430,7 @@ export function WorkspaceComposer(props: {
               <button
                 type="button"
                 onClick={stopAgent}
-                className="flex size-8 items-center justify-center rounded-full bg-white text-black"
+                className="flex size-7 items-center justify-center rounded-full bg-white text-black"
                 title="Stop"
               >
                 <Square className="size-3 fill-current" />
@@ -435,10 +440,10 @@ export function WorkspaceComposer(props: {
                 type="button"
                 onClick={() => handleSendAiMessage()}
                 disabled={!aiInput.trim()}
-                className="flex size-8 items-center justify-center rounded-full bg-white text-black transition-opacity disabled:bg-white/15 disabled:text-white/40"
+                className="flex size-7 items-center justify-center rounded-full bg-white text-black disabled:bg-[#3a3a3a] disabled:text-[#6a6a6a]"
                 title="Send"
               >
-                <ArrowUp className="size-4" />
+                <ArrowUp className="size-3.5" />
               </button>
             )}
           </div>

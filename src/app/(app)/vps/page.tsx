@@ -45,8 +45,8 @@ function VpsDetails({ profile, onEdit }: { profile: VpsConnection; onEdit: () =>
   const usage = (metric: { total: number; available: number }) => metric.total > 0 ? (1 - metric.available / metric.total) * 100 : undefined;
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b px-4">
-        <div className="min-w-0"><h1 className="truncate text-base font-semibold">{profile.name}</h1><p className="truncate font-mono text-xs text-muted-foreground">{profile.username}@{profile.host}:{profile.port}</p></div>
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+        <div className="flex min-w-0 items-baseline gap-3"><h1 className="truncate text-sm font-semibold">{profile.name}</h1><p className="truncate font-mono text-xs text-muted-foreground">{profile.username}@{profile.host}:{profile.port}</p></div>
         <div className="flex shrink-0 gap-2"><button type="button" className={action} onClick={onEdit}>Edit</button>
           <button type="button" className={action} onClick={() => setMonitoring((value) => !value)}>{monitoring ? 'Pause monitor' : 'Monitor'}</button></div>
       </header>

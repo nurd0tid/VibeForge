@@ -2,25 +2,8 @@
 
 import { memo, useEffect } from 'react';
 import { useWorkspaceStore } from '@/stores/workspace.store';
-import {
-  ChevronDown,
-  ChevronRight,
-  FolderOpen,
-  Folder,
-  FileJson,
-  Cog,
-  Shield,
-  Paintbrush,
-  GitBranch,
-  FileText,
-  Database,
-  FileCode,
-  Hash,
-  Globe,
-  ImageIcon,
-  Terminal,
-  File as GenericFileIcon,
-} from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { fileIconId, folderIconId, MaterialIcon, useMaterialIcons } from './MaterialIcon';
 
 export interface FileNode {
   name: string;
@@ -77,57 +60,40 @@ export function flattenTreePaths(nodes: FileNode[], prefix = ''): string[] {
   return result;
 }
 
-function folderTone(name: string) {
-  const n = name.toLowerCase();
-  if (n === 'src' || n === 'app' || n === 'components') return 'text-[#89d185]';
-  if (n === 'public' || n === 'assets' || n === 'images') return 'text-[#e2a65a]';
-  if (n === 'docs' || n === '.github' || n === 'scripts') return 'text-[#75a7ff]';
-  if (n === 'desktop' || n === 'release') return 'text-[#c792ea]';
-  if (n === 'node_modules' || n === '.next' || n === 'dist' || n.startsWith('.')) return 'text-[#8d8d8d]';
-  return 'text-[#dcb67a]';
+export function FileTypeIcon({ name, className: extraClass }: { name: string; className?: string }) {
+  const map = useMaterialIcons();
+  if (!map) return <span className={`inline-block size-4 shrink-0 ${extraClass || ''}`} />;
+  return <MaterialIcon id={fileIconId(map, name)} className={`size-4 shrink-0 ${extraClass || ''}`} />;
 }
 
-export function FileTypeIcon({ name, className: extraClass }: { name: string; className?: string }) {
-  const ext = name.split('.').pop()?.toLowerCase() || '';
-  const base = `size-4 flex-shrink-0 ${extraClass || ''}`;
+function gitBadge(root: string, nodePath: string, isDirectory: boolean, changes: { status: string; file: string }[]) {
+  if (!root) return '';
+  const rel = nodePath.startsWith(root) ? nodePath.slice(root.length).replace(/^[/\\]/, '') : nodePath;
+  const exact = changes.find((change) => change.file === rel);
+  if (exact) {
+    const code = exact.status.replace(/\s/g, '');
+    if (code.includes('D')) return 'D';
+    if (code.includes('?') || code.includes('A')) return 'U';
+    return 'M';
+  }
+  if (isDirectory && changes.some((change) => change.file.startsWith(`${rel}/`))) return '•';
+  return '';
+}
 
-  if (name === 'package.json' || name === 'package-lock.json') return <FileJson className={`${base} text-[#73c991]`} />;
-  if (name === 'tsconfig.json' || name.startsWith('tsconfig')) return <Cog className={`${base} text-[#519aba]`} />;
-  if (name.startsWith('.env')) return <Shield className={`${base} text-[#e2c08d]`} />;
-  if (name === 'pnpm-lock.yaml' || name === 'yarn.lock' || name === 'package-lock.json') return <FileJson className={`${base} text-[#888]`} />;
-  if (name === 'next.config.ts' || name === 'next.config.js' || name === 'next.config.mjs') return <Cog className={`${base} text-[#fff]`} />;
-  if (name === 'tailwind.config.ts' || name === 'tailwind.config.js') return <Paintbrush className={`${base} text-[#38bdf8]`} />;
-  if (name === 'postcss.config.mjs' || name === 'postcss.config.js') return <Cog className={`${base} text-[#dd3a0a]`} />;
-  if (name === 'eslint.config.mjs' || name.startsWith('.eslint')) return <Shield className={`${base} text-[#4b32c3]`} />;
-  if (name === '.gitignore' || name === '.gitattributes') return <GitBranch className={`${base} text-[#f05032]`} />;
-  if (name === 'README.md' || name === 'AGENTS.md' || name === 'CLAUDE.md') return <FileText className={`${base} text-[#519aba]`} />;
-  if (name === 'Dockerfile' || name.startsWith('docker-compose')) return <Database className={`${base} text-[#2496ed]`} />;
-
-  if (['ts', 'mts', 'cts'].includes(ext)) return <FileCode className={`${base} text-[#3178c6]`} />;
-  if (['tsx'].includes(ext)) return <FileCode className={`${base} text-[#61dafb]`} />;
-  if (['js', 'mjs', 'cjs'].includes(ext)) return <FileCode className={`${base} text-[#f7df1e]`} />;
-  if (['jsx'].includes(ext)) return <FileCode className={`${base} text-[#61dafb]`} />;
-  if (['json', 'jsonc'].includes(ext)) return <FileJson className={`${base} text-[#cbcb41]`} />;
-  if (['css'].includes(ext)) return <Hash className={`${base} text-[#563d7c]`} />;
-  if (['scss', 'sass'].includes(ext)) return <Hash className={`${base} text-[#c6538c]`} />;
-  if (['less'].includes(ext)) return <Hash className={`${base} text-[#1d365d]`} />;
-  if (['html', 'htm'].includes(ext)) return <Globe className={`${base} text-[#e44d26]`} />;
-  if (['md', 'mdx'].includes(ext)) return <FileText className={`${base} text-[#519aba]`} />;
-  if (['txt'].includes(ext)) return <FileText className={`${base} text-[#888]`} />;
-  if (['svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp'].includes(ext)) return <ImageIcon className={`${base} text-[#a074c4]`} />;
-  if (['yml', 'yaml'].includes(ext)) return <FileCode className={`${base} text-[#cc3e44]`} />;
-  if (['toml'].includes(ext)) return <Cog className={`${base} text-[#9c4221]`} />;
-  if (['sh', 'bash', 'zsh', 'fish'].includes(ext)) return <Terminal className={`${base} text-[#4ec9b0]`} />;
-  if (['py'].includes(ext)) return <FileCode className={`${base} text-[#3572A5]`} />;
-  if (['rs'].includes(ext)) return <FileCode className={`${base} text-[#dea584]`} />;
-  if (['go'].includes(ext)) return <FileCode className={`${base} text-[#00add8]`} />;
-  if (['java'].includes(ext)) return <FileCode className={`${base} text-[#b07219]`} />;
-  if (['php'].includes(ext)) return <FileCode className={`${base} text-[#4F5D95]`} />;
-  if (['rb'].includes(ext)) return <FileCode className={`${base} text-[#701516]`} />;
-  if (['sql'].includes(ext)) return <Database className={`${base} text-[#e38c00]`} />;
-  if (['prisma'].includes(ext)) return <Database className={`${base} text-[#2d3748]`} />;
-
-  return <GenericFileIcon className={`${base} text-[#cccccc]`} />;
+function IndentGuides({ depth }: { depth: number }) {
+  if (depth < 1) return null;
+  return (
+    <>
+      {Array.from({ length: depth }, (_, index) => (
+        <span
+          key={index}
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 w-px bg-white/10"
+          style={{ left: `${index * 8 + 15}px` }}
+        />
+      ))}
+    </>
+  );
 }
 
 export const FileTreeNode = memo(function FileTreeNode({
@@ -135,11 +101,15 @@ export const FileTreeNode = memo(function FileTreeNode({
   depth,
   onFileClick,
   onContextMenu: onCtxMenu,
+  projectRoot = '',
+  changes = [],
 }: {
   node: FileNode;
   depth: number;
   onFileClick: (path: string, name: string) => void;
   onContextMenu?: (e: React.MouseEvent, path: string, isDir: boolean) => void;
+  projectRoot?: string;
+  changes?: { status: string; file: string }[];
 }) {
   const { expandedFolders, toggleFolder, activeFilePath, collapseAllTrigger } = useWorkspaceStore();
   
@@ -151,6 +121,8 @@ export const FileTreeNode = memo(function FileTreeNode({
 
   const IGNORED_NAMES = ['node_modules', '.git', '.next', 'dist', 'build', '.cache', '.turbo', '__pycache__', '.DS_Store', 'coverage'];
   const isIgnored = node.name.startsWith('.') || IGNORED_NAMES.includes(node.name);
+  const icons = useMaterialIcons();
+  const badge = gitBadge(projectRoot, node.path, node.isDirectory, changes);
 
   useEffect(() => {
     if (collapseAllTrigger > 0 && isExpanded) {
@@ -159,26 +131,32 @@ export const FileTreeNode = memo(function FileTreeNode({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapseAllTrigger]);
 
+  const rowClass = `relative flex h-[22px] w-full items-center gap-1 pr-2 text-left leading-none hover:bg-[#2a2d2e] ${
+    isActive ? 'bg-[#04395e] text-white' : isIgnored ? 'text-[#8c8c8c]' : 'text-[#cccccc]'
+  }`;
+
   if (node.isDirectory) {
     return (
       <div>
         <button
-          className={`flex min-h-[22px] w-full items-center gap-1 leading-none hover:bg-white/[0.04] ${isIgnored ? 'opacity-50' : 'text-[#cccccc]'}`}
-          style={{ paddingLeft: `${depth * 16 + 8}px` }}
+          className={rowClass}
+          style={{ paddingLeft: `${depth * 8 + 4}px` }}
           onClick={() => toggleFolder(node.path, !isExpanded)}
           onContextMenu={(e) => onCtxMenu?.(e, node.path, true)}
         >
+          <IndentGuides depth={depth} />
           {isExpanded ? (
-            <ChevronDown className="size-3 flex-shrink-0 text-[#cccccc]" />
+            <ChevronDown className="size-4 shrink-0 text-[#c5c5c5]" />
           ) : (
-            <ChevronRight className="size-3 flex-shrink-0 text-[#cccccc]" />
+            <ChevronRight className="size-4 shrink-0 text-[#c5c5c5]" />
           )}
-          {isExpanded ? (
-            <FolderOpen className={`size-4 flex-shrink-0 ${folderTone(node.name)}`} />
+          {icons ? (
+            <MaterialIcon id={folderIconId(icons, node.name, isExpanded)} />
           ) : (
-            <Folder className={`size-4 flex-shrink-0 ${folderTone(node.name)}`} />
+            <span className="inline-block size-4 shrink-0" />
           )}
-          <span className="text-[13px] text-ellipsis overflow-hidden whitespace-nowrap text-left">{node.name}</span>
+          <span className="min-w-0 flex-1 truncate text-[13px]">{node.name}</span>
+          {badge && <span className={`pr-1 text-[11px] ${badge === '•' ? 'text-[#e2c08d]' : badge === 'U' ? 'text-[#73c991]' : badge === 'D' ? 'text-[#f14c4c]' : 'text-[#e2c08d]'}`}>{badge}</span>}
         </button>
         {isExpanded && node.children && (
           <div>
@@ -189,6 +167,8 @@ export const FileTreeNode = memo(function FileTreeNode({
                 depth={depth + 1}
                 onFileClick={onFileClick}
                 onContextMenu={onCtxMenu}
+                projectRoot={projectRoot}
+                changes={changes}
               />
             ))}
           </div>
@@ -199,17 +179,16 @@ export const FileTreeNode = memo(function FileTreeNode({
 
   return (
     <button
-      className={`flex min-h-[22px] w-full items-center gap-1 leading-none ${
-        isActive
-          ? 'bg-white/[0.08] text-white'
-          : `hover:bg-white/[0.04] ${isIgnored ? 'opacity-50 text-[#cccccc]' : 'text-[#cccccc]'}`
-      }`}
-      style={{ paddingLeft: `${depth * 16 + 24}px` }}
+      className={rowClass}
+      style={{ paddingLeft: `${depth * 8 + 4}px` }}
       onClick={() => onFileClick(node.path, node.name)}
       onContextMenu={(e) => onCtxMenu?.(e, node.path, false)}
     >
+      <IndentGuides depth={depth} />
+      <span className="inline-block w-4 shrink-0" />
       <FileTypeIcon name={node.name} />
-      <span className="text-[13px] text-ellipsis overflow-hidden whitespace-nowrap text-left">{node.name}</span>
+      <span className="min-w-0 flex-1 truncate text-[13px]">{node.name}</span>
+      {badge && <span className={`pr-1 text-[11px] ${badge === 'U' ? 'text-[#73c991]' : badge === 'D' ? 'text-[#f14c4c]' : 'text-[#e2c08d]'}`}>{badge}</span>}
     </button>
   );
 });

@@ -16,7 +16,7 @@ export function ConnectionList({ kind, profiles, loading, error, selected, onSel
   const Icon = kind === 'vps' ? Server : Database;
   return (
     <aside className="flex min-h-0 w-44 shrink-0 flex-col border-r border-border bg-muted/30 sm:w-56">
-      <div className="flex h-12 items-center justify-between border-b border-border px-3">
+      <div className="flex h-14 items-center justify-between border-b border-border px-3">
         <span className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-4 text-amber-400" />{kind === 'vps' ? 'VPS' : 'Database'}</span>
         <button type="button" onClick={onCreate} aria-label={kind === 'vps' ? 'Add VPS' : 'Add database'} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Plus className="size-4" /></button>
       </div>
@@ -153,12 +153,13 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-8">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex h-14 shrink-0 items-center border-b border-border px-4">
+        <h1 className="truncate text-sm font-semibold">{initial ? 'Edit' : 'Add'} {kind === 'vps' ? 'VPS' : 'database'}</h1>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-8">
       <form ref={form} onSubmit={submit} onChange={() => { if (testResult) setTestResult(''); }} className="mx-auto max-w-xl space-y-5">
-        <div>
-          <h1 className="text-xl font-semibold">{initial ? 'Edit' : 'Add'} {kind === 'vps' ? 'VPS' : 'database connection'}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Saved on this device and reused the next time you open it. Change a field only when that detail actually changed. Leave a stored password blank to keep it.</p>
-        </div>
+        <p className="text-sm text-muted-foreground">Saved on this device and reused the next time you open it. Change a field only when that detail actually changed. Leave a stored password blank to keep it.</p>
         <fieldset disabled={loading} className="grid grid-cols-2 gap-3 text-sm">
           <label className="col-span-2 grid gap-1.5">Name<input className={control} name="name" required defaultValue={initial?.name} /></label>
           {kind === 'database' && <details className="col-span-2 rounded-md border border-border p-3">
@@ -213,6 +214,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
           {initial && <button type="button" disabled={loading} className="ml-auto px-2 py-1.5 text-sm text-destructive" onClick={() => confirmRemove ? void remove() : setConfirmRemove(true)}>{confirmRemove ? 'Confirm removal' : 'Remove'}</button>}
         </div>
       </form>
-    </div>
+      </div>
+    </section>
   );
 }

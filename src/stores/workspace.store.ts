@@ -326,12 +326,33 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       newChatSession: () => {
         get().saveChatSession();
+        const state = get();
+        let sessions = state.chatSessions;
+        if (!state.activeChatSessionId) {
+          sessions = [{
+            id: crypto.randomUUID(),
+            title: 'New Agent',
+            messages: [...state.aiMessages],
+            createdAt: new Date().toISOString(),
+            planDraft: state.planDraft,
+          }, ...sessions];
+        }
+        const fresh: ChatSession = {
+          id: crypto.randomUUID(),
+          title: 'New Agent',
+          messages: [...INITIAL_MESSAGES],
+          createdAt: new Date().toISOString(),
+          planDraft: '',
+        };
+        sessions = [fresh, ...sessions];
         set({
+          chatSessions: sessions,
           aiMessages: [...INITIAL_MESSAGES],
-          activeChatSessionId: null,
+          activeChatSessionId: fresh.id,
           planDraft: '',
           contextUsedTokens: 0,
         });
+        void saveSessionsToIDB(sessions);
       },
 
       setAgentRunning: (running, status) => {

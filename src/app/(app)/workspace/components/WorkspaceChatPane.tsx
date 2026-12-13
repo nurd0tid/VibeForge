@@ -132,15 +132,16 @@ export function WorkspaceChatPane(props: {
                                 event.currentTarget.scrollLeft += event.deltaY;
                               }}
                             >
-                              <button
-                                type="button"
-                                data-active-agent={!activeSessionId}
-                                onClick={() => { if (activeSessionId || !isEmptyChat) onNewAgent(); }}
-                                className={`flex shrink-0 items-center gap-1.5 border-r border-white/[0.06] px-3 text-[13px] ${!activeSessionId ? 'bg-[#1c1c1c] text-[#f3f3f3]' : 'text-[#8d8d8d] hover:text-[#d0d0d0]'}`}
-                              >
-                                <MessageSquare className="size-3.5" />
-                                New Agent
-                              </button>
+                              {!activeSessionId && (
+                                <button
+                                  type="button"
+                                  data-active-agent="true"
+                                  className="flex shrink-0 items-center gap-1.5 border-r border-white/[0.06] bg-[#1c1c1c] px-3 text-[13px] text-[#f3f3f3]"
+                                >
+                                  <MessageSquare className="size-3.5" />
+                                  New Agent
+                                </button>
+                              )}
                               {agentTabs.map((session) => {
                                 const active = session.id === activeSessionId;
                                 return (
@@ -254,7 +255,7 @@ export function WorkspaceChatPane(props: {
                           )}
 
                           {isEmptyChat ? (
-                            <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-3">
+                            <div className="min-h-0 flex-1 overflow-visible px-3 pt-3">
                               {composer}
                             </div>
                           ) : (

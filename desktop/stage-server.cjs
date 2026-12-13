@@ -15,6 +15,10 @@ fs.rmSync(dest, { recursive: true, force: true });
 fs.cpSync(standalone, dest, { recursive: true });
 fs.cpSync(path.join(root, '.next', 'static'), path.join(dest, '.next', 'static'), { recursive: true });
 fs.cpSync(path.join(root, 'public'), path.join(dest, 'public'), { recursive: true });
+// These are read from the server folder at runtime. Next leaves them as links
+// inside the pnpm store, and that store is removed below.
+plantPackage('material-icon-theme');
+plantPackage('prettier');
 hoistNodeModules(path.join(dest, 'node_modules'));
 // Next also links external packages from .next/node_modules back to the
 // standalone pnpm store. Those links resolve to different relative paths in
@@ -29,6 +33,22 @@ if (fs.existsSync(tracedModules)) {
 }
 pointServerAtItself(path.join(dest, 'server.js'));
 console.log('Staged the desktop server.');
+
+function plantPackage(name) {
+  const source = fs.realpathSync(path.join(root, 'node_modules', name));
+  const destination = path.join(dest, 'node_modules', name);
+  fs.rmSync(destination, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.cpSync(source, destination, { recursive: true, dereference: true });
+  const traced = path.join(dest, '.next', 'node_modules');
+  if (!fs.existsSync(traced)) return;
+  for (const entry of fs.readdirSync(traced)) {
+    if (entry !== name && !entry.startsWith(`${name}-`)) continue;
+    const full = path.join(traced, entry);
+    fs.rmSync(full, { recursive: true, force: true });
+    fs.cpSync(source, full, { recursive: true, dereference: true });
+  }
+}
 
 function packageEntries(directory) {
   if (!fs.existsSync(directory)) return [];

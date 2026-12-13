@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { ChevronDown, ChevronRight, FileCode, CheckCircle2, ArrowUp, ListChecks, Square, X } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -14,6 +15,62 @@ import type { Provider } from '@/types';
 
 import { agentModes, type AgentMode } from '../agent/modes';
 export type { AgentMode } from '../agent/modes';
+
+const menuFlip = { side: 'flip', align: 'shift', fallbackAxisSide: 'none' } as const;
+
+function menuRoom(node: HTMLElement) {
+  const rect = node.getBoundingClientRect();
+  let top = 8;
+  let bottom = window.innerHeight - 8;
+  let parent = node.parentElement;
+  while (parent && parent !== document.body) {
+    const style = getComputedStyle(parent);
+    if (/(auto|hidden|scroll|clip)/.test(style.overflowY)) {
+      const bounds = parent.getBoundingClientRect();
+      top = Math.max(top, bounds.top + 8);
+      bottom = Math.min(bottom, bounds.bottom - 8);
+    }
+    parent = parent.parentElement;
+  }
+  const above = rect.top - top;
+  const below = bottom - rect.bottom;
+  const openDown = below >= above;
+  return {
+    openDown,
+    left: rect.left,
+    width: rect.width,
+    maxHeight: Math.min(360, Math.max(0, openDown ? below : above)),
+    top: openDown ? rect.bottom + 8 : undefined,
+    bottom: openDown ? undefined : window.innerHeight - rect.top + 8,
+  };
+}
+
+function ComposerMenu({ anchor, children }: { anchor: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+  const [frame, setFrame] = useState<ReturnType<typeof menuRoom> | null>(null);
+  useEffect(() => {
+    const place = () => {
+      const node = anchor.current;
+      if (node) setFrame(menuRoom(node));
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [anchor]);
+  if (!frame || typeof document === 'undefined') return null;
+  return createPortal(
+    <div
+      style={{ position: 'fixed', zIndex: 200, left: frame.left, width: frame.width, maxHeight: frame.maxHeight, top: frame.top, bottom: frame.bottom }}
+      className="flex flex-col overflow-hidden overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl"
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
 
 export function WorkspaceComposer(props: {
   commandMenuOpen: boolean;
@@ -80,11 +137,27 @@ export function WorkspaceComposer(props: {
   } = props;
   const [accessOpen, setAccessOpen] = useState(false);
   const readOnly = agentMode === 'ask' || agentMode === 'plan';
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [menuSide, setMenuSide] = useState<'top' | 'bottom'>(isEmptyChat ? 'bottom' : 'top');
+  useEffect(() => {
+    const place = () => {
+      const node = rootRef.current;
+      if (!node) return;
+      setMenuSide(menuRoom(node).openDown ? 'bottom' : 'top');
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [isEmptyChat]);
 
   return (
-<div className="relative">
+<div ref={rootRef} className="relative">
       {commandMenuOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
+        <ComposerMenu anchor={rootRef}>
           {COMMAND_ITEMS.filter((c) =>
             aiInput.match(/^\/([\w-]*)$/) ? c.id.startsWith(aiInput.match(/^\/([\w-]*)$/)![1]) : true
           ).map((c) => (
@@ -105,11 +178,11 @@ export function WorkspaceComposer(props: {
               <span className="text-[12px] text-[#8a8a8a]">{c.description}</span>
             </button>
           ))}
-        </div>
+        </ComposerMenu>
       )}
 
       {sessionsMenuOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 flex max-h-60 flex-col overflow-hidden overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
+        <ComposerMenu anchor={rootRef}>
           <div className="sticky top-0 flex items-center justify-between border-b border-white/10 bg-[#1c1c1c] px-3 py-2">
             <span className="text-[11px] uppercase tracking-wider text-[#8a8a8a]">Agents</span>
             <button onClick={() => setSessionsMenuOpen(false)} className="text-[#8a8a8a] hover:text-white"><X className="size-3" /></button>
@@ -125,11 +198,11 @@ export function WorkspaceComposer(props: {
               <span className="block truncate text-[13px] text-[#e8e8e8]">{session.title}</span>
             </button>
           ))}
-        </div>
+        </ComposerMenu>
       )}
 
       {skillMenuOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 flex max-h-64 flex-col overflow-hidden overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
+        <ComposerMenu anchor={rootRef}>
           <div className="sticky top-0 bg-[#161616] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#8a8a8a]">Skills</div>
           {AI_SKILLS.filter((s) => skillQuery ? s.id.toLowerCase().includes(skillQuery.toLowerCase()) : true).map((s) => (
             <button
@@ -162,11 +235,11 @@ export function WorkspaceComposer(props: {
               <span className="truncate font-mono text-[12px] text-[#d0d0d0]">{f}</span>
             </button>
           ))}
-        </div>
+        </ComposerMenu>
       )}
 
       {fileSearchOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-48 overflow-y-auto rounded-xl border border-white/10 bg-[#1c1c1c] shadow-2xl">
+        <ComposerMenu anchor={rootRef}>
           {flattenTree(fileTree).filter((f) => fileSearchQuery ? f.name.toLowerCase().includes(fileSearchQuery.toLowerCase()) : true).slice(0, 10).map((f) => (
             <button
               key={f.path}
@@ -182,7 +255,7 @@ export function WorkspaceComposer(props: {
               <span className="truncate text-[13px]">{f.name}</span>
             </button>
           ))}
-        </div>
+        </ComposerMenu>
       )}
 
       <div className={`rounded-xl border bg-[#1e1e1e] ${agentModes[agentMode].border}`}>
@@ -321,7 +394,7 @@ export function WorkspaceComposer(props: {
                 </button>
               }
             />
-            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-40 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
+            <PopoverContent side={menuSide} align="start" collisionAvoidance={menuFlip} collisionPadding={12} className="z-[80] w-40 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
               {(Object.keys(agentModes) as AgentMode[]).map((id) => {
                 const mode = agentModes[id];
                 return (
@@ -352,7 +425,7 @@ export function WorkspaceComposer(props: {
                   </button>
                 }
               />
-              <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-36 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
+              <PopoverContent side={menuSide} align="start" collisionAvoidance={menuFlip} collisionPadding={12} className="z-[80] w-36 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
                 <button type="button" onClick={() => { setApprovalMode('auto'); setAccessOpen(false); }} className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-white/[0.06]">Auto</button>
                 <button type="button" onClick={() => { setApprovalMode('manual'); setAccessOpen(false); }} className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-white/[0.06]">Approve</button>
               </PopoverContent>
@@ -367,7 +440,7 @@ export function WorkspaceComposer(props: {
                 </button>
               }
             />
-            <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-56 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
+            <PopoverContent side={menuSide} align="start" collisionAvoidance={menuFlip} collisionPadding={12} className="z-[80] w-56 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8] shadow-2xl">
               {providers.length === 0 ? (
                 <div className="p-2">
                   <p className="text-[13px] text-[#f2f2f2]">Connect a model</p>
@@ -412,20 +485,20 @@ export function WorkspaceComposer(props: {
               )}
             </PopoverContent>
           </Popover>
-          <button
-            type="button"
-            title="Add context"
-            className="flex size-7 items-center justify-center rounded-md text-[13px] text-[#bdbdbd] hover:bg-white/[0.06]"
-            onClick={() => {
-              setAiInput((v) => `${v}${v.length && !v.endsWith(' ') ? ' ' : ''}@`);
-              setSkillMenuOpen(true);
-              setSkillQuery('');
-              aiTextareaRef.current?.focus();
-            }}
-          >
-            @
-          </button>
-          <div className="ml-auto shrink-0">
+          <div className="ml-auto flex shrink-0 items-center">
+            <button
+              type="button"
+              title="Add context"
+              className="flex size-7 items-center justify-center rounded-md text-[13px] text-[#bdbdbd] hover:bg-white/[0.06]"
+              onClick={() => {
+                setAiInput((v) => `${v}${v.length && !v.endsWith(' ') ? ' ' : ''}@`);
+                setSkillMenuOpen(true);
+                setSkillQuery('');
+                aiTextareaRef.current?.focus();
+              }}
+            >
+              @
+            </button>
             {isAgentRunning ? (
               <button
                 type="button"

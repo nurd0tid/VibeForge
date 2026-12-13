@@ -16,7 +16,17 @@ fs.cpSync(standalone, dest, { recursive: true });
 fs.cpSync(path.join(root, '.next', 'static'), path.join(dest, '.next', 'static'), { recursive: true });
 fs.cpSync(path.join(root, 'public'), path.join(dest, 'public'), { recursive: true });
 hoistNodeModules(path.join(dest, 'node_modules'));
+// Next also links external packages from .next/node_modules back to the
+// standalone pnpm store. Those links resolve to different relative paths in
+// the Intel and Apple Silicon apps, so the universal merge rejects the build.
+materializeEscapingLinks(dest);
 preparePty(path.join(dest, 'node_modules', 'node-pty'));
+const tracedModules = path.join(dest, '.next', 'node_modules');
+if (fs.existsSync(tracedModules)) {
+  for (const name of fs.readdirSync(tracedModules)) {
+    if (name.startsWith('node-pty')) preparePty(path.join(tracedModules, name));
+  }
+}
 pointServerAtItself(path.join(dest, 'server.js'));
 console.log('Staged the desktop server.');
 
@@ -93,6 +103,43 @@ function hoistNodeModules(nodeModules) {
   if (leftover.length) {
     console.error(`The desktop server still has links that would break after install:\n${leftover.join('\n')}`);
     process.exit(1);
+  }
+}
+
+function materializeEscapingLinks(rootDir) {
+  const rootReal = fs.realpathSync(rootDir);
+  let previous = '';
+  for (;;) {
+    const escaping = [];
+    walk(rootDir, (full, listed) => {
+      if (!listed.isSymbolicLink()) return;
+      let real = '';
+      try {
+        real = fs.realpathSync(full);
+      } catch {
+        escaping.push(full);
+        return;
+      }
+      if (real !== rootReal && !real.startsWith(rootReal + path.sep)) escaping.push(full);
+    });
+    const signature = escaping.sort().join('\n');
+    if (!signature) return;
+    if (signature === previous) {
+      console.error(`Could not copy these desktop server links into the app:\n${signature}`);
+      process.exit(1);
+    }
+    previous = signature;
+    for (const full of escaping) {
+      let real = '';
+      try {
+        real = fs.realpathSync(full);
+      } catch {
+        fs.rmSync(full, { force: true });
+        continue;
+      }
+      fs.rmSync(full, { recursive: true, force: true });
+      fs.cpSync(real, full, { recursive: true, dereference: true });
+    }
   }
 }
 

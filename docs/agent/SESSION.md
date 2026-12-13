@@ -18,6 +18,10 @@ Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`,
 
 ## Key Changes This Session
 
+### Mac universal package links — 2026-12-13
+
+`desktop/stage-server.cjs` now copies the traced `mysql2`, `pg`, `ssh2`, and `node-pty` folders into the desktop server instead of leaving links back to `.next/standalone`. Those links made the Intel and Apple Silicon file lists disagree, so the universal Mac build stopped before publish. The `v0.1.15` tag was already pushed and its Mac job failed.
+
 ### Saved VPS and database reconnect — 2026-12-13
 
 Opening Database or VPS restores the last saved profile and connects with the stored login. The editor is only for an actual change, and a blank password keeps the stored one. The YourDatabase VPS and its PostgreSQL database `your_db` are saved in the desktop connection file. The tunnel reaches schema `public`. Queries stay read-only until that option is turned off.

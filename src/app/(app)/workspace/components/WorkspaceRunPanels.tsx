@@ -143,12 +143,13 @@ export function WorkspaceProblems({ project, editor, checks, query, severities, 
     groups.set(problem.file, list);
   }
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const filesRef = useRef<string[]>([]);
   const skipCollapse = useRef(true);
-  filesRef.current = [...groups.keys()];
+  const groupFiles = [...groups.keys()];
   useEffect(() => {
     if (skipCollapse.current) { skipCollapse.current = false; return; }
-    setClosed(Object.fromEntries(filesRef.current.map((file) => [file, true])));
+    setClosed(Object.fromEntries(groupFiles.map((file) => [file, true])));
+    // groupFiles is read when Collapse All is clicked, not on every list change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapseAll]);
 
   return <div className="flex h-full min-h-0 flex-col">

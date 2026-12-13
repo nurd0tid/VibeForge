@@ -11,8 +11,8 @@ export type TerminalActions = {
 
 type Tab = { id: string; title: string; spec: TerminalSpec };
 
-export function TerminalWorkbench({ cwd, vpsId, active, agentSequence = 0, findQuery = '', actions }: {
-  cwd?: string; vpsId?: string; active: boolean; agentSequence?: number; findQuery?: string; actions?: RefObject<TerminalActions | null>;
+export function TerminalWorkbench({ cwd, vpsId, active, agentSequence = 0, findQuery = '', actionsRef }: {
+  cwd?: string; vpsId?: string; active: boolean; agentSequence?: number; findQuery?: string; actionsRef?: RefObject<TerminalActions | null>;
 }) {
   const [tabs, setTabs] = useState<Tab[]>(() => {
     if (cwd) return [{ id: 'shell-1', title: 'Shell 1', spec: { cwd } }];
@@ -43,12 +43,13 @@ export function TerminalWorkbench({ cwd, vpsId, active, agentSequence = 0, findQ
   }
 
   const displayed = agentVisible ? [...tabs, { id: 'agent', title: 'Agent', spec: agentSpec }] : tabs;
-  if (actions) {
-    actions.current = {
+  useEffect(() => {
+    if (!actionsRef) return;
+    actionsRef.current = {
       newTerminal: () => add(vpsId ? `SSH ${sequence + 1}` : undefined),
       killTerminal: () => { if (activeId) close(activeId); },
     };
-  }
+  });
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-[#111417] text-[#d9e1e8]">
       <div className="flex min-h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#181c20] px-2">

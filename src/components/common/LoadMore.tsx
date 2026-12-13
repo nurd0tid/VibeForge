@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 export function LoadMore({ hasMore, loading, onLoad }: { hasMore?: boolean; loading?: boolean; onLoad: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const onLoadRef = useRef(onLoad);
-  onLoadRef.current = onLoad;
+  useEffect(() => { onLoadRef.current = onLoad; }, [onLoad]);
 
   useEffect(() => {
     if (!hasMore || !ref.current) return;

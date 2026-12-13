@@ -207,7 +207,7 @@ export function WorkspaceBottom({
       <div className="min-h-0 flex-1 overflow-hidden bg-[#1e1e1e]">
         {terminalStarted && (
           <div className={tab === 'terminal' ? 'h-full' : 'hidden'}>
-            <TerminalWorkbench key={projectPath} cwd={projectPath} active={terminalOpen && tab === 'terminal'} agentSequence={agentSequence} findQuery={tab === 'terminal' ? query : ''} actions={terminalActions} />
+            <TerminalWorkbench key={projectPath} cwd={projectPath} active={terminalOpen && tab === 'terminal'} agentSequence={agentSequence} findQuery={tab === 'terminal' ? query : ''} actionsRef={terminalActions} />
           </div>
         )}
         {terminalOpen && tab === 'problems' && (

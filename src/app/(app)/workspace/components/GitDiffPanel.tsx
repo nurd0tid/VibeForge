@@ -1,113 +1,67 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
-import { Loader2 } from 'lucide-react';
+import type { GitChange } from '@/lib/git-parse';
 import { getLanguage } from './FileTreeNode';
 
-interface GitChange {
-  status: string;
-  file: string;
-}
+const DiffEditor = dynamic(() => import('@monaco-editor/react').then((module) => module.DiffEditor), { ssr: false });
+const groups = { staged: 'Staged', modified: 'Working tree', untracked: 'Untracked' } as const;
+type Section = keyof typeof groups;
 
-const MonacoDiffEditor = dynamic(
-  () => import('@monaco-editor/react').then((m) => m.DiffEditor),
-  { ssr: false }
-);
-
-export function GitDiffPanel({ projectPath, defaultBranch }: { projectPath: string; defaultBranch: string }) {
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [diffContent, setDiffContent] = useState<{ original: string; modified: string } | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const { data } = useQuery<{ branch: string; changes: GitChange[]; error?: string }>({
-    queryKey: ['git-status', projectPath],
-    queryFn: async () => {
-      if (!projectPath) return { branch: defaultBranch, changes: [] };
-      const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`);
-      if (!res.ok) return { branch: defaultBranch, changes: [], error: 'Failed to fetch' };
-      return res.json();
+export function GitDiffPanel({ projectPath, activePath }: { projectPath: string; activePath?: string | null }) {
+  const [selection, setSelection] = useState('');
+  const status = useQuery<{ isRepo: boolean; changes: GitChange[]; error?: string }>({
+    queryKey: ['git-status', projectPath], enabled: !!projectPath, staleTime: 10000,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`, { signal });
+      if (!response.ok) throw new Error('Could not read Git status.');
+      return response.json();
     },
-    enabled: !!projectPath,
-    refetchInterval: 10000,
   });
-
-  const changes = data?.changes || [];
-  const modifiedFiles = changes.filter(c => c.status.trim() !== '??' && c.status.trim() !== 'A').map(c => c.file);
-
-  useEffect(() => {
-    let active = true;
-    if (selectedFile && projectPath) {
-      setTimeout(() => { if (active) setIsLoading(true); }, 0);
-      fetch(`/api/workspace/git/diff?path=${encodeURIComponent(projectPath)}&file=${encodeURIComponent(selectedFile)}`)
-        .then(res => res.json())
-        .then(data => {
-          if (active && !data.error) {
-            setDiffContent(data);
-          }
-        })
-        .finally(() => { if (active) setIsLoading(false); });
-    } else {
-      setTimeout(() => { if (active) setDiffContent(null); }, 0);
+  const changes = (status.data?.changes ?? []).flatMap((change) => {
+    const sections: Section[] = [];
+    if (change.status === '??') sections.push('untracked');
+    else {
+      if (change.status[0] !== ' ') sections.push('staged');
+      if (change.status[1] !== ' ') sections.push('modified');
     }
-    return () => { active = false; };
-  }, [selectedFile, projectPath]);
+    return sections.map((section) => ({ ...change, section, key: `${section}:${change.file}` }));
+  });
+  const selected = changes.find((item) => item.key === selection)
+    || changes.find((item) => `${projectPath}/${item.file}` === activePath)
+    || changes[0];
+  const diff = useQuery<{ original: string; modified: string }>({
+    queryKey: ['git-file-diff', projectPath, selected?.key, status.dataUpdatedAt], enabled: Boolean(selected),
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ path: projectPath, file: selected.file, section: selected.section });
+      if (selected.originalFile && selected.section === 'staged') params.set('originalFile', selected.originalFile);
+      const response = await fetch(`/api/workspace/git/diff?${params}`, { signal });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not read this diff.');
+      return data;
+    },
+  });
+  const error = status.error?.message || status.data?.error || diff.error?.message;
+  if (!projectPath || status.isPending || error || !selected) return <p className={`p-3 text-xs ${error ? 'text-rose-300' : 'text-neutral-400'}`}>
+    {error || (!projectPath ? 'Open a project to inspect its changes.' : status.isPending ? 'Loading Git status…' : status.data?.isRepo ? 'Working tree clean.' : 'This folder is outside a Git repository.')}
+  </p>;
 
-  if (!projectPath) {
-    return <div className="p-3 text-xs text-[#888]">No project path configured.</div>;
-  }
-
-  if (modifiedFiles.length === 0) {
-    return <div className="p-3 text-xs text-[#888]">Working tree clean. Branch: <code className="text-[#4ec9b0]">{data?.branch || defaultBranch}</code></div>;
-  }
-
-  return (
-    <div className="flex flex-col h-full bg-[#1e1e1e]">
-      <div className="flex bg-[#252526] border-b border-[#1e1e1e] overflow-x-auto min-h-[30px] flex-shrink-0 scrollbar-none">
-        {modifiedFiles.map(file => (
-          <button
-            key={file}
-            className={`px-3 py-1.5 text-[11px] font-mono whitespace-nowrap border-r border-[#1e1e1e] transition-colors ${selectedFile === file ? 'bg-[#1e1e1e] text-white border-t-2 border-t-[#4ec9b0]' : 'text-[#888] hover:bg-[#2d2d2d]'}`}
-            onClick={() => setSelectedFile(file)}
-          >
-            {file.split(/[/\\]/).pop()}
-          </button>
-        ))}
-      </div>
-      <div className="flex-1 min-h-0 relative">
-        {!selectedFile ? (
-          <div className="flex items-center justify-center h-full text-xs text-[#555] p-4 text-center select-none">
-            Select a modified file from the tabs above to view its diff
-          </div>
-        ) : isLoading ? (
-          <div className="flex items-center justify-center h-full">
-            <Loader2 className="size-5 animate-spin text-[#888]" />
-          </div>
-        ) : diffContent ? (
-          <MonacoDiffEditor
-            height="100%"
-            language={getLanguage(selectedFile)}
-            theme="vs-dark"
-            original={diffContent.original}
-            modified={diffContent.modified}
-            options={{
-              readOnly: true,
-              minimap: { enabled: false },
-              fontSize: 12,
-              fontFamily: "'JetBrains Mono', 'Geist Mono', 'Fira Code', Menlo, monospace",
-              renderSideBySide: true,
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-              renderWhitespace: 'selection',
-            }}
-          />
-        ) : (
-          <div className="flex items-center justify-center h-full text-xs text-[#c74e39]">
-            Failed to load diff
-          </div>
-        )}
-      </div>
+  return <div className="flex h-full min-h-0 flex-col">
+    <label className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-1.5 text-xs text-neutral-300">Changed file
+      <select value={selected.key} onChange={(event) => setSelection(event.target.value)} className="min-w-0 max-w-[70%] rounded border border-white/10 bg-neutral-900 px-2 py-1">
+        {(Object.keys(groups) as Section[]).map((section) => {
+          const entries = changes.filter((item) => item.section === section);
+          return entries.length ? <optgroup key={section} label={groups[section]}>{entries.map((item) => <option key={item.key} value={item.key}>{item.file}</option>)}</optgroup> : null;
+        })}
+      </select>
+      <span className="text-neutral-400">{groups[selected.section]}</span>
+    </label>
+    <div className="min-h-0 flex-1">
+      {diff.isPending ? <p className="p-3 text-xs text-neutral-400">Loading diff…</p> : diff.data && <DiffEditor
+        height="100%" language={getLanguage(selected.file)} theme="vs-dark" original={diff.data.original} modified={diff.data.modified}
+        options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, automaticLayout: true }} />}
     </div>
-  );
+  </div>;
 }

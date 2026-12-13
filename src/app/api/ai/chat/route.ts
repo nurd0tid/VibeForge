@@ -12,7 +12,7 @@ import path from 'path';
 import { spawn } from 'child_process';
 import { setTimeout as delay } from 'timers/promises';
 
-function runAgentCommand(command: string, cwd: string, signal: AbortSignal): Promise<string> {
+function runAgentCommand(command: string, cwd: string, signal: AbortSignal, onOutput: (text: string) => void): Promise<string> {
   signal.throwIfAborted();
   const env = { ...process.env };
   delete env.PORT;
@@ -36,14 +36,20 @@ function runAgentCommand(command: string, cwd: string, signal: AbortSignal): Pro
     const timeout = setTimeout(() => {
       timedOut = true;
       stop();
-    }, 15000);
+    }, 120000);
     const cleanup = () => {
       clearTimeout(timeout);
       signal.removeEventListener('abort', stop);
     };
     signal.addEventListener('abort', stop, { once: true });
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout = (stdout + chunk).slice(0, 4000); });
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(0, 4000); });
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout = (stdout + chunk).slice(0, 4000);
+      onOutput(chunk);
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(0, 4000);
+      onOutput(chunk);
+    });
     child.once('error', (error) => {
       cleanup();
       reject(error);
@@ -51,28 +57,14 @@ function runAgentCommand(command: string, cwd: string, signal: AbortSignal): Pro
     child.once('close', (code) => {
       cleanup();
       if (signal.aborted) reject(signal.reason);
-      else if (timedOut) reject(new Error('Command timed out after 15 seconds.'));
+      else if (timedOut) reject(new Error('Command timed out after 120 seconds.'));
       else if (code !== 0) reject(new Error(`Command failed (exit code ${code})${stderr ? `\n${stderr}` : ''}`));
       else resolve((stdout + (stderr ? `\nSTDERR: ${stderr}` : '')).slice(0, 4000) || '(no output)');
     });
   });
 }
 
-let _debugLogPath: string | null = null;
-async function debugLog(workspaceRoot: string, ...args: unknown[]) {
-  try {
-    if (!_debugLogPath) {
-      const logDir = path.resolve(workspaceRoot || process.cwd(), '.vibeforge/agent-logs');
-      await fs.mkdir(logDir, { recursive: true });
-      _debugLogPath = path.join(logDir, 'chat_debug.log');
-    }
-    const ts = new Date().toISOString();
-    const msg = args.map(a => typeof a === 'string' ? a : JSON.stringify(a, null, 2)).join(' ');
-    await fs.appendFile(_debugLogPath, `[${ts}] ${msg}\n`, 'utf-8');
-  } catch {}
-}
-
-async function executeTool(name: string, args: Record<string, string>, projectRoot: string, activeProjectId: string | null, signal: AbortSignal): Promise<string> {
+async function executeTool(name: string, args: Record<string, string>, projectRoot: string, activeProjectId: string | null, signal: AbortSignal, onOutput: (text: string) => void): Promise<string> {
   signal.throwIfAborted();
   const resolve = (p: string) => path.resolve(projectRoot, p.replace(/^\//, ''));
 
@@ -93,7 +85,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
     }
     case 'run_command': {
       try {
-        return await runAgentCommand(args.command, projectRoot, signal);
+        return await runAgentCommand(args.command, projectRoot, signal, onOutput);
       } catch (e: unknown) { return `Error: ${e instanceof Error ? e.message : String(e)}`; }
     }
     case 'memory_list': {
@@ -433,13 +425,11 @@ When you need to use a tool, output the <tool_use> block. The system will execut
           const readOnlyTools = new Set(['list_directory', 'read_file', 'memory_list', 'memory_read', 'open_preview']);
           const canChangeProject = chatMode === 'agent' || chatMode === 'debug';
 
-          await debugLog(workspaceRoot, '>>> STARTING AGENT LOOP', { runId, skill });
 
           while (iteration < MAX_ITERATIONS) {
             signal.throwIfAborted();
             iteration++;
             emit('iteration', {});
-            await debugLog(workspaceRoot, `--- Iteration ${iteration} started ---`);
 
             // Build request body — omit max_tokens if -1 or 0 (= unlimited / provider default)
             const requestBody: Record<string, unknown> = {
@@ -489,10 +479,8 @@ When you need to use a tool, output the <tool_use> block. The system will execut
             const streamRes = await readStreamWithEmit(llmRes.body, (delta) => emit('content_stream', { delta }));
             signal.throwIfAborted();
             const responseText = streamRes.fullText;
-            await debugLog(workspaceRoot, `Iter ${iteration}: responseText length=${responseText.length}, snippet="${responseText.slice(0, 200)}"...`);
             
             if (!responseText.trim()) {
-              await debugLog(workspaceRoot, `Iter ${iteration}: EMPTY RESPONSE — chatMessages.length=${chatMessages.length}`);
               // Empty response from LLM — could be context too long, provider throttling, or bad format
               // Add a status update and try one more time with shorter context
               if (chatMessages.length > 10) {
@@ -562,8 +550,10 @@ When you need to use a tool, output the <tool_use> block. The system will execut
                   output = `${fileChange.before === null ? 'Created' : 'Edited'} ${args.path}`;
                 } else {
                   if (approval) emit('tool_running', { id, name });
-                  output = await executeTool(name, args, workspaceRoot, projectId, signal);
+                  if (name === 'run_command') emit('terminal_start', { id, command: args.command });
+                  output = await executeTool(name, args, workspaceRoot, projectId, signal, (text) => emit('terminal_output', { id, text }));
                   isError = /^Error\b/.test(output);
+                  if (name === 'run_command') emit('terminal_end', { id, failed: isError });
                 }
               } catch (error) {
                 signal.throwIfAborted();
@@ -577,7 +567,6 @@ When you need to use a tool, output the <tool_use> block. The system will execut
             }
 
             if (toolResultParts.length > 0) {
-              await debugLog(workspaceRoot, `Iter ${iteration}: user message pushed containing ${toolResultParts.length} tool results`);
               chatMessages.push({
                 role: 'user',
                 content: toolResultParts.join('\n\n'),
@@ -585,7 +574,6 @@ When you need to use a tool, output the <tool_use> block. The system will execut
             }
           }
 
-          await debugLog(workspaceRoot, `>>> LOOP FINISHED: iterations=${iteration}`);
           signal.throwIfAborted();
 
           if (runId) {
@@ -599,7 +587,6 @@ When you need to use a tool, output the <tool_use> block. The system will execut
           }
 
           emit('done', {});
-          await debugLog(workspaceRoot, '>>> emit(done) sent OK');
         } catch (e: unknown) {
           if (signal.aborted) {
             if (runId) {
@@ -611,22 +598,6 @@ When you need to use a tool, output the <tool_use> block. The system will execut
             return;
           }
           const rawMsg = e instanceof Error ? e.message : String(e);
-          await debugLog(workspaceRoot, '>>> CAUGHT ERROR:', rawMsg, e instanceof Error ? e.stack : '');
-          
-          try {
-            const logDir = path.resolve(workspaceRoot, '.vibeforge/agent-logs');
-            await fs.mkdir(logDir, { recursive: true });
-            const logPath = path.join(logDir, 'chat_error.log');
-            const logData = {
-              timestamp: new Date().toISOString(),
-              error: e instanceof Error ? { message: e.message, stack: e.stack } : String(e),
-              lastMessages: messages.slice(-2),
-            };
-            await fs.appendFile(logPath, JSON.stringify(logData, null, 2) + '\n\n', 'utf-8');
-          } catch (logErr) {
-            console.error('Failed to write chat_error.log', logErr);
-          }
-
           const isNetworkError = rawMsg === 'fetch failed' || rawMsg.includes('ECONNREFUSED') || rawMsg.includes('ENOTFOUND') || rawMsg.includes('network');
           const msg = isNetworkError 
             ? `Cannot connect to provider at ${url}. Check if the Base URL is correct and the server is reachable.`

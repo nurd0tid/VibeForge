@@ -12,6 +12,8 @@ interface UiState {
   openedFolder: OpenedFolder | null;
   recentFolders: OpenedFolder[];
   openFolder: (folder: OpenedFolder) => void;
+  appNavigationOpen: boolean;
+  setAppNavigationOpen: (open: boolean) => void;
   isTaskDrawerOpen: boolean;
   activeTaskId: string | null;
   openTaskDrawer: (id?: string) => void;
@@ -25,6 +27,8 @@ export const useUiStore = create<UiState>()(
       setActiveProjectId: (id) => set({ activeProjectId: id }),
       openedFolder: null,
       recentFolders: [],
+      appNavigationOpen: false,
+      setAppNavigationOpen: (open) => set({ appNavigationOpen: open }),
       openFolder: (folder) => set((state) => ({
         openedFolder: folder,
         recentFolders: [folder, ...(state.recentFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),

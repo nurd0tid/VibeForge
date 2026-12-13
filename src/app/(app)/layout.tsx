@@ -9,6 +9,7 @@ import { TaskDrawer } from "@/features/tasks/components/TaskDrawer";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { DesktopTitlebar } from "@/components/layout/DesktopTitlebar";
 import { UpdateNotice } from "@/components/layout/UpdateNotice";
+import { useUiStore } from "@/stores/ui.store";
 
 export default function AppLayout({
   children,
@@ -17,8 +18,10 @@ export default function AppLayout({
 }) {
   const pathname = usePathname();
   const isWorkspace = pathname === "/workspace" || pathname.startsWith("/workspace/");
+  const appNavigationOpen = useUiStore((state) => state.appNavigationOpen);
+  const setAppNavigationOpen = useUiStore((state) => state.setAppNavigationOpen);
   const { data: nocodbStatus } = useNocoDBStatus();
-  const showSetup = pathname !== '/settings' && !isWorkspace && nocodbStatus && !nocodbStatus.reachable;
+  const showSetup = !['/settings', '/database', '/vps'].includes(pathname) && !isWorkspace && nocodbStatus && !nocodbStatus.reachable;
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
@@ -31,7 +34,7 @@ export default function AppLayout({
         </div>
       )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {!isWorkspace && <Sidebar />}
+        {(!isWorkspace || appNavigationOpen) && <Sidebar onDismiss={isWorkspace ? () => setAppNavigationOpen(false) : undefined} />}
         <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${isWorkspace ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           {children}
         </main>

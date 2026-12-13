@@ -1,68 +1,67 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
+import { NextResponse } from 'next/server';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { resolveInsideProject } from '@/lib/project-path';
+import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
 
-const execAsync = promisify(exec);
+const execAsync = promisify(execFile);
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { action, path: projectPath, message, branch } = body;
-
-    if (!projectPath) {
-      return NextResponse.json({ error: 'Project path is required' }, { status: 400 });
-    }
-
-    const opts = { cwd: projectPath, timeout: 30000 };
+    const { action, path: projectPath, message, branch, file, includeUntracked, confirmed } = await request.json();
+    if (typeof projectPath !== 'string' || !projectPath) return NextResponse.json({ error: 'Project path is required' }, { status: 400 });
+    const git = async (args: string[]) => {
+      const { stdout, stderr } = await execAsync('git', args, { cwd: projectPath, timeout: 30000, signal: request.signal });
+      return stdout || stderr;
+    };
     let output = '';
-
     switch (action) {
-      case 'pull':
-        const { stdout: pullOut, stderr: pullErr } = await execAsync('git pull', opts);
-        output = pullOut || pullErr;
+      case 'pull': output = await git(['pull']); break;
+      case 'push': output = await git(['push']); break;
+      case 'fetch': output = await git(['fetch']); break;
+      case 'stage-all': output = await git(['add', '-A', '--', '.']); break;
+      case 'unstage-all': {
+        const head = await git(['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '');
+        output = await git(head.trim() ? ['reset', '--', '.'] : ['rm', '--cached', '-r', '-f', '--ignore-unmatch', '--', '.']);
         break;
-
-      case 'push':
-        const { stdout: pushOut, stderr: pushErr } = await execAsync('git push', opts);
-        output = pushOut || pushErr;
+      }
+      case 'discard-all': {
+        if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
+        if (confirmed !== true) return NextResponse.json({ error: 'Confirm discarding the working changes.' }, { status: 400 });
+        const index = await git(['ls-files', '-u', '--', '.']);
+        if (index) return NextResponse.json({ error: 'Resolve merge conflicts before discarding all working changes.' }, { status: 409 });
+        const args = ['stash', 'push', '--keep-index', '-m', 'VibeForge: discarded working changes'];
+        if (includeUntracked === true) args.push('--include-untracked');
+        output = await git([...args, '--', '.']);
         break;
-
-      case 'sync':
-        const { stdout: pullSyncOut } = await execAsync('git pull', opts);
-        const { stdout: pushSyncOut } = await execAsync('git push', opts);
-        output = [pullSyncOut, pushSyncOut].filter(Boolean).join('\n');
+      }
+      case 'sync': output = [await git(['pull']), await git(['push'])].filter(Boolean).join('\n'); break;
+      case 'commit': {
+        if (typeof message !== 'string' || !message.trim()) return NextResponse.json({ error: 'Commit message is required' }, { status: 400 });
+        await git(['add', '-A']);
+        output = await git(['commit', '-m', message]);
         break;
-
-      case 'commit':
-        if (!message) return NextResponse.json({ error: 'Commit message is required' }, { status: 400 });
-        const { stdout: addOut } = await execAsync('git add -A', opts);
-        const { stdout: commitOut, stderr: commitErr } = await execAsync(`git commit -m "${message.replace(/"/g, '\\"')}"`, opts);
-        output = [addOut, commitOut || commitErr].filter(Boolean).join('\n');
-        break;
-
-      case 'fetch':
-        const { stdout: fetchOut, stderr: fetchErr } = await execAsync('git fetch', opts);
-        output = fetchOut || fetchErr;
-        break;
-
+      }
       case 'checkout': {
         if (typeof branch !== 'string' || !/^[A-Za-z0-9._/-]+$/.test(branch) || branch.includes('..') || branch.startsWith('-')) {
           return NextResponse.json({ error: 'That branch name cannot be used' }, { status: 400 });
         }
-        const { stdout: checkoutOut, stderr: checkoutErr } = await execAsync(`git checkout ${branch}`, opts);
-        output = checkoutOut || checkoutErr;
+        output = await git(['checkout', branch]);
         break;
       }
-
+      case 'stage':
+      case 'unstage': {
+        if (typeof file !== 'string' || !file) return NextResponse.json({ error: 'A file is required' }, { status: 400 });
+        const target = resolveInsideProject(projectPath, file);
+        output = await git(['--literal-pathspecs', action === 'stage' ? 'add' : 'reset', '--', target]);
+        break;
+      }
       default:
-        return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400 });
+        return NextResponse.json({ error: 'Unknown Git action' }, { status: 400 });
     }
-
     return NextResponse.json({ ok: true, output });
-  } catch (error: any) {
-    return NextResponse.json({
-      ok: false,
-      error: error.stderr || error.message || 'Git action failed',
-    }, { status: 500 });
+  } catch (error) {
+    const failure = error as Error & { stderr?: string };
+    return NextResponse.json({ ok: false, error: failure.stderr || failure.message || 'Git action failed' }, { status: 500 });
   }
 }

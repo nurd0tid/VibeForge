@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -18,6 +18,8 @@ import {
   Settings,
   Menu,
   ChevronLeft,
+  Server,
+  Database,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -29,6 +31,8 @@ export const navItems = [
   { href: "/planner", label: "Planner", icon: CalendarRange },
   { href: "/schedule", label: "Schedule", icon: CalendarClock },
   { href: "/workspace", label: "Workspace", icon: Briefcase },
+  { href: "/vps", label: "VPS", icon: Server },
+  { href: "/database", label: "Database", icon: Database },
   { href: "/agents", label: "Agents", icon: Bot },
   { href: "/providers", label: "Providers", icon: Plug },
   { href: "/logs", label: "Logs", icon: ScrollText },
@@ -36,18 +40,9 @@ export const navItems = [
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
-export function Sidebar() {
+export function Sidebar({ onDismiss }: { onDismiss?: () => void }) {
   const pathname = usePathname();
-  const isWorkspace = pathname === "/workspace" || pathname.startsWith("/workspace/");
-  
-  // Default to collapsed in workspace, expanded elsewhere, but allow manual toggle
   const [isCollapsed, setIsCollapsed] = useState(false);
-
-  useEffect(() => {
-    // Auto-collapse when entering workspace, auto-expand when leaving (if user hasn't explicitly set it)
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsCollapsed(isWorkspace);
-  }, [isWorkspace]);
 
   return (
     <aside 
@@ -72,7 +67,8 @@ export function Sidebar() {
         </div>
         {!isCollapsed && (
           <button 
-            onClick={() => setIsCollapsed(true)}
+            aria-label="Close navigation"
+            onClick={onDismiss || (() => setIsCollapsed(true))}
             className="p-1 rounded-md text-sidebar-foreground/50 hover:text-sidebar-foreground hover:bg-sidebar-accent shrink-0"
           >
             <ChevronLeft className="size-4" />
@@ -96,6 +92,8 @@ export function Sidebar() {
           const content = (
             <Link
               href={href}
+              onClick={onDismiss}
+              aria-current={active ? 'page' : undefined}
               className={cn(
                 "flex items-center gap-3 rounded-md transition-colors h-10",
                 isCollapsed ? "justify-center px-0" : "px-3",

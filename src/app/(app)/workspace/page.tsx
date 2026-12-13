@@ -15,8 +15,13 @@ import {
 } from '@/components/ui/resizable';
 
 import { GitSourceControl } from './components/GitSourceControl';
-import { WorkspaceTerminal } from './components/WorkspaceTerminal';
+import { TerminalWorkbench } from '@/features/terminal/TerminalWorkbench';
+import { writeAgentTerminal } from '@/features/terminal/agent-output';
+import type { DiffOnMount } from '@monaco-editor/react';
+import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { GitDiffPanel } from './components/GitDiffPanel';
+import { WorkspaceAgentLogs, WorkspaceOutput, WorkspaceProblems, useWorkspaceChecks } from './components/WorkspaceRunPanels';
+import type { WorkspaceProblem } from '@/lib/workspace-diagnostics';
 import { FileTreeNode, FileTypeIcon } from './components/FileTreeNode';
 import type { FileNode } from './components/FileTreeNode';
 import { getLanguage, flattenTree } from './components/FileTreeNode';
@@ -55,7 +60,6 @@ import {
   RotateCw,
   MessageSquare,
 } from 'lucide-react';
-import { navItems } from '@/components/layout/Sidebar';
 
 const MonacoEditor = dynamic(
   () => import('@monaco-editor/react').then((m) => m.default),
@@ -94,13 +98,15 @@ function browserAddress(value: string) {
 
 export default function WorkspacePage() {
   const router = useRouter();
-  const { activeProjectId, openedFolder, openFolder, recentFolders } = useUiStore();
+  const { activeProjectId, openedFolder, openFolder, recentFolders, appNavigationOpen, setAppNavigationOpen } = useUiStore();
   const { data: project } = useProject(activeProjectId);
   const { data: nocodb, isPending: isNocoDBPending, isError: isNocoDBError } = useNocoDBStatus();
   const nocodbLabel = isNocoDBPending ? 'Checking' : isNocoDBError ? 'Offline'
     : !nocodb?.configured ? 'Off' : nocodb.reachable ? 'Sync' : 'Offline';
   const savedPath = project?.local_path || (project as unknown as Record<string, string>)?.['Local Path'] || '';
   const projectPath = openedFolder?.path || savedPath || '';
+  const checks = useWorkspaceChecks(projectPath);
+  const [editorDiagnostics, setEditorDiagnostics] = useState<Record<string, WorkspaceProblem[]>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const projectDefaultBranch = project?.default_branch || (project as unknown as Record<string, string>)?.['Default Branch'] || 'main';
   const openFiles = useWorkspaceStore(s => s.openFiles);
@@ -117,6 +123,7 @@ export default function WorkspacePage() {
   const isAgentRunning = useWorkspaceStore(s => s.isAgentRunning);
   const agentStatusText = useWorkspaceStore(s => s.agentStatusText);
   const approvalMode = useWorkspaceStore(s => s.approvalMode);
+  const planDraft = useWorkspaceStore(s => s.planDraft);
   const contextUsedTokens = useWorkspaceStore(s => s.contextUsedTokens);
   const contextLimit = useWorkspaceStore(s => s.contextLimit);
   const isAutoCompactEnabled = useWorkspaceStore(s => s.isAutoCompactEnabled);
@@ -124,18 +131,17 @@ export default function WorkspacePage() {
   // Actions (actions from Zustand never change, so read them once with getState)
   const {
     openFile, closeFile, closeAllFiles, closeOtherFiles, setActiveFile,
-    updateFileContent, markFileSaved, markFileDeleted, setActivePanel, setBottomTab,
+    updateFileContent, markFileSaved, markFileDeleted, markFileTag, setActivePanel, setBottomTab,
     addAiMessage, updateAiMessage, clearAiMessages,
     triggerCollapseAll, loadChatSession, deleteChatSession, newChatSession, saveChatSession,
     setAgentRunning, setAgentStatusText, setApprovalMode, setContextUsage,
-    setAutoCompactEnabled
+    setAutoCompactEnabled, setPlanDraft
   } = useWorkspaceStore.getState();
 
   const [aiInput, setAiInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [agentMode, setAgentMode] = useState<'agent' | 'plan' | 'ask' | 'debug'>('agent');
-  const [planDraft, setPlanDraft] = useState('');
   const [activityFilesOpen, setActivityFilesOpen] = useState(false);
   const [activityTermOpen, setActivityTermOpen] = useState(false);
   const followUpRef = useRef('');
@@ -150,6 +156,13 @@ export default function WorkspacePage() {
   const [browserDraft, setBrowserDraft] = useState('');
   const [workTab, setWorkTab] = useState<'code' | 'browser'>('code');
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalStarted, setTerminalStarted] = useState(false);
+  const [agentTerminalSequence, setAgentTerminalSequence] = useState(0);
+  const terminalPanel = useRef<PanelImperativeHandle>(null);
+  const terminalSized = useRef(false);
+  const [revealTarget, setRevealTarget] = useState<{ path: string; line: number; column?: number }>();
+  const [gitComparison, setGitComparison] = useState<AgentFileChange>();
+  const gitRequest = useRef<AbortController | null>(null);
   const [isRestoringChanges, setIsRestoringChanges] = useState(false);
   const [panelSearch, setPanelSearch] = useState('');
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
@@ -169,6 +182,7 @@ export default function WorkspacePage() {
   const activeRunRef = useRef<AbortController | null>(null);
   const commandRef = useRef<(command: { action?: string; path?: string; name?: string }) => void>(() => {});
   const editorInstRef = useRef<any>(null);
+  const diffEditor = useRef<Parameters<DiffOnMount>[0] | null>(null);
   const monacoRef = useRef<any>(null);
   const decorationsRef = useRef<any>(null);
 
@@ -176,6 +190,33 @@ export default function WorkspacePage() {
   const [explorerCtxMenu, setExplorerCtxMenu] = useState<{ path: string; isDir: boolean; x: number; y: number } | null>(null);
 
   const activeFile = openFiles.find((f) => f.path === activeFilePath);
+
+  useEffect(() => {
+    if (terminalOpen) {
+      setTerminalStarted(true);
+      const panel = terminalPanel.current;
+      if (panel && !terminalSized.current) {
+        panel.resize('28%');
+        terminalSized.current = true;
+      } else panel?.expand();
+    } else terminalPanel.current?.collapse();
+  }, [terminalOpen, projectPath, pickerOpen]);
+
+  useEffect(() => {
+    if (!revealTarget || revealTarget.path !== activeFilePath) return;
+    const frame = requestAnimationFrame(() => {
+      const editor = diffEditor.current?.getModifiedEditor() || editorInstRef.current;
+      const model = editor?.getModel();
+      if (!model) return;
+      const lineNumber = Math.max(1, Math.min(model.getLineCount(), revealTarget.line));
+      const column = Math.max(1, Math.min(model.getLineMaxColumn(lineNumber), revealTarget.column ?? 1));
+      editor.setPosition({ lineNumber, column });
+      editor.revealLineInCenter(lineNumber);
+      setCursorPos({ line: lineNumber, column });
+      editor.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealTarget, activeFilePath]);
 
   const cancelAgentRun = useCallback(() => {
     const store = useWorkspaceStore.getState();
@@ -325,14 +366,16 @@ export default function WorkspacePage() {
 
   const { data: gitInfo } = useQuery<{ isRepo?: boolean; branch?: string; ahead?: number; behind?: number; branches?: string[] }>({
     queryKey: ['git-status', projectPath],
-    queryFn: async () => {
-      const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`);
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`, { signal });
       if (!res.ok) return { isRepo: false, branch: '' };
       return res.json();
     },
     enabled: !!projectPath,
-    refetchInterval: 10000,
+    staleTime: 10000,
   });
+  const defaultCheck = fileTree.some((file) => file.name === 'pubspec.yaml') ? 'dart analyze --format machine'
+    : fileTree.some((file) => file.name === 'tsconfig.json') ? 'pnpm exec tsc --noEmit --pretty false' : '';
 
   // Check for deleted files whenever the file tree refreshes
   useEffect(() => {
@@ -496,6 +539,7 @@ export default function WorkspacePage() {
       });
       if (res.ok) {
         markFileSaved(activeFile.path);
+        void queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
       }
     } catch {
     } finally {
@@ -518,7 +562,6 @@ export default function WorkspacePage() {
   const resetChatControls = () => {
     cancelAgentRun();
     setAiInput('');
-    setPlanDraft('');
     setControlRequest(null);
     setShowInterruptedBanner(false);
   };
@@ -571,7 +614,7 @@ export default function WorkspacePage() {
     activeRunRef.current = controller;
     const replyId = crypto.randomUUID();
     setAgentRunning(true, 'Thinking...');
-    addAiMessage({ id: replyId, mode, status: 'running', role: 'assistant', content: '', model: effectiveModelId, provider: effectiveProviderName });
+    addAiMessage({ id: replyId, mode, status: 'running', role: 'assistant', content: '', model: effectiveModelId, provider: effectiveProviderName, workspacePath: projectPath, startedAt: new Date().toISOString() });
     saveChatSession();
     const sessionId = useWorkspaceStore.getState().activeChatSessionId;
     const ownsRun = () => activeRunRef.current === controller && useWorkspaceStore.getState().activeChatSessionId === sessionId;
@@ -679,10 +722,14 @@ export default function WorkspacePage() {
                     });
                   }
                 }
-                if (data.name === 'run_command') {
-                  setTerminalOpen(true);
-                  setBottomTab('terminal');
-                }
+              } else if (eventType === 'terminal_start') {
+                writeAgentTerminal(projectPath, `\r\n\x1b[33m$ ${data.command}\x1b[0m\r\n`);
+                if (!terminalOpen) { setTerminalOpen(true); setBottomTab('terminal'); }
+                setAgentTerminalSequence((value) => value + 1);
+              } else if (eventType === 'terminal_output') {
+                writeAgentTerminal(projectPath, data.text);
+              } else if (eventType === 'terminal_end') {
+                writeAgentTerminal(projectPath, data.failed ? '\r\n[command failed]\r\n' : '\r\n[command finished]\r\n');
               } else if (eventType === 'tool_running') {
                 const index = currentSteps.findIndex((step) => step.toolId === data.id);
                 if (index !== -1) currentSteps[index] = { ...currentSteps[index], needsApproval: false };
@@ -735,7 +782,7 @@ export default function WorkspacePage() {
               console.error('Failed to parse SSE JSON', e, dataStr);
             }
           }
-          if (canUpdate()) {
+          if (canUpdate() && parts.some((part) => !/^event: terminal_/.test(part))) {
             updateAiMessage(replyId, { steps: [...currentSteps], content: fullContent });
             if (appliedFileChange) saveChatSession();
           }
@@ -1135,7 +1182,7 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
           </div>
         );
       case 'git':
-        return <GitSourceControl projectPath={projectPath} defaultBranch={projectDefaultBranch} />;
+        return <GitSourceControl projectPath={projectPath} defaultBranch={projectDefaultBranch} onOpenChange={openGitChange} onDiscard={reloadAfterDiscard} />;
       case 'tasks':
         return (
           <WorkspaceTaskPanel 
@@ -1171,18 +1218,72 @@ Follow the @task-play-workflow skill rules. Read the memory bank and related fil
   ) ?? []);
   const pendingDiffs = collectAgentChanges(changesInChat);
   const reviewFiles = Array.from(pendingDiffs.keys());
-  const activeDiff = activeFile && pendingDiffs.get(activeFile.path);
+  const activeDiff = activeFile && (gitComparison?.path === activeFile.path ? gitComparison : pendingDiffs.get(activeFile.path));
   const showActivity = isAgentRunning || reviewFiles.length > 0 || terminalSteps.length > 0;
+
+  const openChange = (change: AgentFileChange) => {
+    gitRequest.current?.abort();
+    setGitComparison(undefined);
+    const store = useWorkspaceStore.getState();
+    if (store.openFiles.some((file) => file.path === change.path)) store.setActiveFile(change.path);
+    else store.openFile(change.path, change.path.split(/[/\\]/).pop() || 'file', change.after);
+    setEditorOpen(true);
+    setWorkTab('code');
+    setRevealTarget({ path: change.path, line: change.line ?? 1 });
+  };
 
   const openReview = (path = reviewFiles[0]) => {
     const change = pendingDiffs.get(path);
-    if (!change) return;
-    const store = useWorkspaceStore.getState();
-    if (store.openFiles.some((file) => file.path === path)) store.setActiveFile(path);
-    else store.openFile(path, path.split(/[/\\]/).pop() || 'file', change.after);
-    setEditorOpen(true);
-    setWorkTab('code');
-    setIsSidebarOpen(true);
+    if (change) openChange(change);
+  };
+
+  function reloadAfterDiscard(files: string[]) {
+    setGitComparison(undefined);
+    void refetchTree();
+    for (const name of files) {
+      const path = `${projectPath}/${name}`;
+      if (!useWorkspaceStore.getState().openFiles.some((entry) => entry.path === path)) continue;
+      void fetch(`/api/workspace/file?path=${encodeURIComponent(path)}`).then(async (response) => {
+        const current = useWorkspaceStore.getState().openFiles.find((entry) => entry.path === path);
+        if (!current || current.isDirty) return;
+        if (!response.ok) { closeFile(path); return; }
+        const data = await response.json();
+        updateFileContent(path, data.content);
+        markFileSaved(path);
+        markFileTag(path, null);
+      }).catch(() => toast.error('Could not refresh an open file after discard.'));
+    }
+  }
+
+  async function openProblem(problem: WorkspaceProblem) {
+    setGitComparison(undefined);
+    await handleFileClick(problem.file, problem.file.split(/[/\\]/).pop() || problem.file);
+    setRevealTarget({ path: problem.file, line: problem.line, column: problem.column });
+  }
+
+  async function openGitChange(file: string, section: 'staged' | 'modified' | 'untracked', originalFile?: string) {
+    gitRequest.current?.abort();
+    const controller = new AbortController();
+    gitRequest.current = controller;
+    try {
+      const query = new URLSearchParams({ path: projectPath, file, section });
+      if (originalFile && section === 'staged') query.set('originalFile', originalFile);
+      const response = await fetch(`/api/workspace/git/diff?${query}`, { signal: controller.signal });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not open the Git diff.');
+      if (controller.signal.aborted) return;
+      const change = { path: data.path, before: data.original, after: data.modified };
+      openChange(change);
+      setGitComparison(change);
+    } catch (error) {
+      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : 'Could not open the Git diff.');
+    }
+  }
+
+  const showAgentTerminal = () => {
+    setTerminalOpen(true);
+    setBottomTab('terminal');
+    setAgentTerminalSequence((value) => value + 1);
   };
 
   async function revertChanges(changes: AgentFileChange[]) {
@@ -1348,6 +1449,9 @@ const composer = (
       isAgentRunning={isAgentRunning}
       agentStatusText={agentStatusText}
       planDraft={planDraft}
+      approvalMode={approvalMode}
+      setApprovalMode={setApprovalMode}
+      showAgentTerminal={showAgentTerminal}
       setPlanDraft={setPlanDraft}
       setAgentMode={setAgentMode}
       handleSendAiMessage={handleSendAiMessage}
@@ -1419,13 +1523,14 @@ const composer = (
 
   if (!projectPath || pickerOpen) {
     return (
-      <ProjectHome
-        onOpened={(folder) => {
-          openFolder(folder);
-          setPickerOpen(false);
-        }}
-        onClose={projectPath ? () => setPickerOpen(false) : undefined}
-      />
+      <div className="relative h-full w-full">
+        <button type="button" aria-label="App navigation" aria-expanded={appNavigationOpen}
+          onClick={() => setAppNavigationOpen(!appNavigationOpen)} className="absolute left-3 top-3 z-10 rounded-md p-2 text-neutral-300 hover:bg-white/10"><Menu className="size-4" /></button>
+        <ProjectHome
+          onOpened={(folder) => { openFolder(folder); setPickerOpen(false); }}
+          onClose={projectPath ? () => setPickerOpen(false) : undefined}
+        />
+      </div>
     );
   }
 
@@ -1461,23 +1566,10 @@ const composer = (
             >
               <MessageSquare className="size-4" />
             </button>
-            <Popover>
-              <PopoverTrigger
-                render={
-                  <button title="App" className="flex size-7 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-white/[0.06] hover:text-white">
-                    <Menu className="size-4" />
-                  </button>
-                }
-              />
-              <PopoverContent side="bottom" align="start" className="w-52 border border-white/10 bg-[#1c1c1c] p-1 text-[#e8e8e8]">
-                {navItems.filter((item) => item.href !== '/workspace').map(({ href, label, icon: Icon }) => (
-                  <Link key={href} href={href} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-[#d4d4d4] hover:bg-white/[0.06]">
-                    <Icon className="size-4 text-[#8a8a8a]" />
-                    {label}
-                  </Link>
-                ))}
-              </PopoverContent>
-            </Popover>
+            <button type="button" title="App navigation" aria-expanded={appNavigationOpen} onClick={() => setAppNavigationOpen(!appNavigationOpen)}
+              className={`flex size-7 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-white/[0.06] hover:text-white ${appNavigationOpen ? 'bg-white/10' : ''}`}>
+              <Menu className="size-4" />
+            </button>
           </div>
           {isSidebarOpen && (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#161616]">
@@ -1488,12 +1580,11 @@ const composer = (
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <ResizablePanelGroup
-            key={`${terminalOpen ? 't' : 'n'}-${chatOpen ? 'a' : 'c'}`}
             id="agent-shell-vertical-v2"
               direction="vertical"
               className="h-full min-h-0"
           >
-            <ResizablePanel id="agent-main-pane-v2" defaultSize={terminalOpen ? "74%" : "100%"} minSize="40%">
+            <ResizablePanel id="agent-main-pane-v2" defaultSize="74%" minSize="35%">
               <div className="relative h-full w-full">
                 <div className="absolute inset-0">
                   <ResizablePanelGroup id="agent-shell-horizontal-v2" direction="horizontal" className="h-full">
@@ -1585,6 +1676,7 @@ const composer = (
                                       <span className={`truncate text-[12px] ${i === arr.length - 1 ? 'text-[#d6d6d6]' : 'text-[#8a8a8a]'}`}>{part}</span>
                     </span>
                                   ))}
+                    {gitComparison?.path === activeFile.path && <button type="button" onClick={() => setGitComparison(undefined)} className="ml-auto px-2 text-[11px] text-neutral-400 hover:text-white">Close Git diff</button>}
                     {activeFile.isDirty && !activeDiff && (
                                     <span className="ml-auto shrink-0 text-[11px] text-[#c8a15a]">{isSaving ? 'Saving…' : 'M'}</span>
                     )}
@@ -1599,18 +1691,49 @@ const composer = (
                         theme="vs-dark"
                         original={activeDiff.before ?? ''}
                         modified={activeDiff.after}
+                        onMount={(editor) => {
+                          diffEditor.current = editor;
+                          const modified = editor.getModifiedEditor();
+                          modified.onDidChangeCursorPosition(({ position }) => {
+                            setCursorPos({ line: position.lineNumber, column: position.column });
+                          });
+                          if (revealTarget?.path !== activeFile.path) return;
+                          const line = Math.min(modified.getModel()?.getLineCount() ?? 1, Math.max(1, revealTarget.line));
+                          modified.setPosition({ lineNumber: line, column: revealTarget.column ?? 1 });
+                          modified.revealLineInCenter(line);
+                          modified.focus();
+                        }}
                                       options={{ readOnly: true, minimap: { enabled: true }, fontSize: 13, fontFamily: "'JetBrains Mono', 'Geist Mono', Menlo, monospace", renderSideBySide: true, useInlineViewWhenSpaceIsLimited: false, scrollBeyondLastLine: false, automaticLayout: true, lineHeight: 20 }}
                       />
                     ) : (
                       <MonacoEditor
                         height="100%"
+                        path={activeFile.path}
                         language={getLanguage(activeFile.name)}
                         theme="vs-dark"
                         value={activeFile.content}
+                        onValidate={(markers) => {
+                          const items: WorkspaceProblem[] = markers.slice(0, 200).map((marker) => ({
+                            file: activeFile.path, line: marker.startLineNumber, column: marker.startColumn,
+                            severity: marker.severity === 8 ? 'error' : marker.severity === 4 ? 'warning' : 'info',
+                            source: marker.source || 'Editor', message: marker.message,
+                          }));
+                          setEditorDiagnostics((previous) => ({ ...previous, [activeFile.path]: items }));
+                        }}
                                       onChange={(value) => { if (value !== undefined) updateFileContent(activeFile.path, value); }}
                         onMount={(editor, monaco) => {
+                          diffEditor.current = null;
                           editorInstRef.current = editor;
                           monacoRef.current = monaco;
+                          if (revealTarget?.path === activeFile.path) {
+                            const model = editor.getModel();
+                            if (model) {
+                              const lineNumber = Math.max(1, Math.min(model.getLineCount(), revealTarget.line));
+                              const column = Math.max(1, Math.min(model.getLineMaxColumn(lineNumber), revealTarget.column ?? 1));
+                              editor.setPosition({ lineNumber, column });
+                              editor.revealLineInCenter(lineNumber);
+                            }
+                          }
                                         const pos = editor.getPosition();
                                         if (pos) setCursorPos({ line: pos.lineNumber, column: pos.column });
                                         editor.onDidChangeCursorPosition((event) => {
@@ -1675,6 +1798,7 @@ const composer = (
                       onCloseSession={closeChatSession}
                       onNewAgent={startNewAgent}
                       onRewind={rewindChat}
+                      onOpenChange={openChange}
                     />}
 
                   </ResizablePanelGroup>
@@ -1682,11 +1806,9 @@ const composer = (
                 </div>
               </ResizablePanel>
 
-            {terminalOpen && (
-              <>
-                <ResizableHandle className="h-px bg-white/10 transition-colors hover:bg-white/40" />
-                <ResizablePanel id="agent-terminal-pane-v2" defaultSize="26%" minSize="12%">
-                  <div className="relative h-full w-full bg-[#1e1e1e]">
+            <ResizableHandle disabled={!terminalOpen} className={`h-px bg-white/10 transition-colors hover:bg-white/40 ${terminalOpen ? '' : 'hidden'}`} />
+            <ResizablePanel id="agent-terminal-pane-v2" panelRef={terminalPanel} collapsible collapsedSize="0%" defaultSize="0%" minSize="12%">
+                  <div inert={!terminalOpen} className="relative h-full w-full bg-[#1e1e1e]">
                     <div className="absolute inset-0 flex flex-col">
                       <div className="flex h-[35px] shrink-0 items-stretch border-b border-white/[0.06] bg-[#181818] px-1">
                   {BOTTOM_TABS.map((tab) => {
@@ -1707,19 +1829,16 @@ const composer = (
                     </button>
                   </div>
                       <div className="min-h-0 flex-1 overflow-hidden">
-                        {bottomTab === 'terminal' && <WorkspaceTerminal cwd={projectPath || ''} />}
-                  {bottomTab === 'problems' && (
-                          <p className="px-4 py-2 text-[13px] text-[#858585]">No problems have been detected.</p>
-                        )}
-                        {bottomTab === 'output' && <p className="px-4 py-2 font-mono text-[13px] text-[#858585]">Output will appear here.</p>}
-                        {bottomTab === 'git-diff' && <GitDiffPanel projectPath={projectPath} defaultBranch={projectDefaultBranch} />}
-                        {bottomTab === 'agent-logs' && <p className="px-4 py-2 text-[13px] text-[#858585]">Agent runs show up in the chat.</p>}
+                        {terminalStarted && <div className={bottomTab === 'terminal' ? 'h-full' : 'hidden'}><TerminalWorkbench key={projectPath} cwd={projectPath} active={terminalOpen && bottomTab === 'terminal'} agentSequence={agentTerminalSequence} /></div>}
+                        {terminalOpen && bottomTab === 'problems' && <WorkspaceProblems project={projectPath} editor={openFiles.flatMap((file) => editorDiagnostics[file.path] ?? [])} checks={checks}
+                          defaultCheck={defaultCheck} onOpen={(problem) => void openProblem(problem)} onAnalyze={() => void checks.run(defaultCheck)} />}
+                        {terminalOpen && bottomTab === 'output' && <WorkspaceOutput key={projectPath} project={projectPath} checks={checks} defaultCheck={defaultCheck} />}
+                        {terminalOpen && bottomTab === 'git-diff' && <GitDiffPanel projectPath={projectPath} activePath={activeFilePath} />}
+                        {terminalOpen && bottomTab === 'agent-logs' && <WorkspaceAgentLogs project={projectPath} sessions={chatSessions} activeId={activeChatSessionId} activeMessages={aiMessages} onSelect={selectChatSession} />}
                 </div>
                   </div>
                 </div>
               </ResizablePanel>
-              </>
-            )}
             </ResizablePanelGroup>
           </div>
         </div>

@@ -18,5 +18,8 @@ export async function applyAgentFileEdit(root: string, name: 'edit_file' | 'writ
   await fs.mkdir(path.dirname(target), { recursive: true });
   signal.throwIfAborted();
   await fs.writeFile(target, after, 'utf8');
-  return { path: target, before, after };
+  const line = name === 'edit_file' && before
+    ? before.slice(0, before.indexOf(args.old_string)).split('\n').length
+    : 1;
+  return { path: target, before, after, line };
 }

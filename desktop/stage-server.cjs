@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { preparePty } = require('../scripts/prepare-pty.cjs');
 
 const root = path.join(__dirname, '..');
 const standalone = path.join(root, '.next', 'standalone');
@@ -15,6 +16,7 @@ fs.cpSync(standalone, dest, { recursive: true });
 fs.cpSync(path.join(root, '.next', 'static'), path.join(dest, '.next', 'static'), { recursive: true });
 fs.cpSync(path.join(root, 'public'), path.join(dest, 'public'), { recursive: true });
 hoistNodeModules(path.join(dest, 'node_modules'));
+preparePty(path.join(dest, 'node_modules', 'node-pty'));
 pointServerAtItself(path.join(dest, 'server.js'));
 console.log('Staged the desktop server.');
 

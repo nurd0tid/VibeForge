@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useUiStore } from '@/stores/ui.store';
+import type { AgentFileChange } from '@/lib/agent-changes';
+import { agentModes, type AgentMode } from '../agent/modes';
 import type { AgentStep } from '@/stores/workspace.store';
 import {
   Cpu,
@@ -19,9 +21,10 @@ import {
   Terminal,
   Brain,
   CornerUpLeft,
+  ArrowUpRight,
 } from 'lucide-react';
 
-export function ToolCallStep({ step, active }: { step: AgentStep; active?: boolean }) {
+export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; active?: boolean; onOpenChange?: (change: AgentFileChange) => void }) {
   const [expanded, setExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [decided, setDecided] = useState(false);
@@ -82,10 +85,12 @@ export function ToolCallStep({ step, active }: { step: AgentStep; active?: boole
     const removedLines = !step.isError && oldText ? String(oldText).replace(/\r?\n$/, '').split('\n') : [];
     const addedLines = !step.isError && newText ? String(newText).replace(/\r?\n$/, '').split('\n') : [];
     const previewLimit = expanded ? undefined : 8;
+    const change = step.reviewStatus !== 'reverted' ? step.fileChange : undefined;
 
     return (
       <div className="overflow-hidden rounded-xl border border-white/10 bg-[#161616]">
-        <button type="button" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.03]">
+        <div className="flex items-center">
+        <button type="button" aria-expanded={change ? undefined : expanded} onClick={() => change && onOpenChange ? onOpenChange(change) : setExpanded((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.05]">
           {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : step.isError ? <XCircle className="size-3.5 text-[#f85149] shrink-0" /> : actionIcon}
           <FileCode className="size-3.5 shrink-0 text-[#8a8a8a]" />
           <span className="truncate font-mono text-[12px] text-[#e6e6e6]">{fileName}</span>
@@ -94,7 +99,12 @@ export function ToolCallStep({ step, active }: { step: AgentStep; active?: boole
             {addedLines.length > 0 && <span className="text-[#3fb950]">+{addedLines.length}</span>}
             {removedLines.length > 0 && <span className="text-[#f85149]">−{removedLines.length}</span>}
           </span>
+          {change && <ArrowUpRight className="size-3 shrink-0 text-sky-300" />}
         </button>
+        {change && <button type="button" title="Expand patch" aria-label="Expand patch" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mr-2 shrink-0 rounded p-1 text-white/50 hover:bg-white/10">
+          <ChevronRight className={`size-3.5 ${expanded ? 'rotate-90' : ''}`} />
+        </button>}
+        </div>
         {(removedLines.length > 0 || addedLines.length > 0) && (
           <div className="max-h-64 overflow-auto border-t border-white/10 font-mono text-[12px] leading-5">
             {removedLines.slice(0, previewLimit).map((line, i) => (
@@ -265,10 +275,10 @@ function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void 
   try { data = JSON.parse(match[1]); } catch { return null; }
   if (!Array.isArray(data?.phases) || !data.phases.length) return null;
   return (
-    <div className="mb-4 overflow-hidden rounded-xl border border-white/10 bg-[#161616]">
+    <div className="mb-4 overflow-hidden rounded-xl border border-amber-400/30 bg-amber-950/30">
       <div className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2">
         <div>
-          <p className="text-[13px] font-medium text-[#f2f2f2]">Plan</p>
+          <p className="text-[13px] font-medium text-amber-200">Plan</p>
           {data.objective && <p className="text-[12px] text-[#8a8a8a]">{data.objective}</p>}
         </div>
         {onBuild && (
@@ -302,7 +312,7 @@ function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void 
   );
 }
 
-export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, isLast, onBuildPlan, onEdit, workedLabel }: { role: string; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean; onBuildPlan?: () => void; onEdit?: () => void; workedLabel?: string }) {
+export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, isLast, onBuildPlan, onEdit, workedLabel, mode, onOpenChange }: { role: string; mode?: AgentMode; onOpenChange?: (change: AgentFileChange) => void; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean; onBuildPlan?: () => void; onEdit?: () => void; workedLabel?: string }) {
   const isUser = role === 'user';
   const isSystem = role === 'system';
 
@@ -331,6 +341,9 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
 
   return (
     <div className="min-w-0 text-[14px] leading-relaxed text-[#e8e8e8]">
+      {mode && <span className={`mb-2 inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium ${agentModes[mode].accent} ${agentModes[mode].text}`}>
+        <span aria-hidden="true">{agentModes[mode].glyph}</span>{agentModes[mode].label}
+      </span>}
       {steps && steps.length > 0 && (
         <div className="mb-3 flex flex-col gap-2">
           {(() => {
@@ -348,7 +361,7 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
                 return;
               }
               flush(`explore-${idx}`);
-              if (step.type === 'tool_call') nodes.push(<ToolCallStep key={`tool-${idx}`} step={step} active={isLast} />);
+              if (step.type === 'tool_call') nodes.push(<ToolCallStep key={`tool-${idx}`} step={step} active={isLast} onOpenChange={onOpenChange} />);
             });
             flush('explore-end');
             return nodes;

@@ -2,7 +2,7 @@
 
 import type { RefObject } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronRight, FileCode, CheckCircle2, ArrowUp, Square, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileCode, CheckCircle2, ArrowUp, ListChecks, Square, X } from 'lucide-react';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { ContextUsageBar } from './ContextUsageBar';
@@ -13,7 +13,8 @@ import type { AgentStep, ChatSession } from '@/stores/workspace.store';
 import { getField } from '@/lib/nocodb-fields';
 import type { Provider } from '@/types';
 
-export type AgentMode = 'agent' | 'plan' | 'ask' | 'debug';
+import { agentModes, type AgentMode } from '../agent/modes';
+export type { AgentMode } from '../agent/modes';
 
 export function WorkspaceComposer(props: {
   commandMenuOpen: boolean;
@@ -56,6 +57,9 @@ export function WorkspaceComposer(props: {
   isRestoringChanges: boolean;
   interruptWithFollowUp: (text: string) => void;
   agentMode: AgentMode;
+  approvalMode: 'auto' | 'manual';
+  setApprovalMode: (mode: 'auto' | 'manual') => void;
+  showAgentTerminal: () => void;
   isEmptyChat: boolean;
   modeMenuOpen: boolean;
   setModeMenuOpen: (open: boolean) => void;
@@ -73,7 +77,7 @@ export function WorkspaceComposer(props: {
   contextLimit: number;
 }) {
   const {
-    commandMenuOpen, setCommandMenuOpen, aiInput, setAiInput, startNewAgent, setSessionsMenuOpen, clearAiMessages, aiTextareaRef, sessionsMenuOpen, chatSessions, loadChatSession, skillMenuOpen, setSkillMenuOpen, skillQuery, setSkillQuery, fileTree, fileSearchOpen, setFileSearchOpen, fileSearchQuery, setFileSearchQuery, isAgentRunning, agentStatusText, planDraft, setPlanDraft, setAgentMode, handleSendAiMessage, showActivity, terminalSteps, setActivityTermOpen, activityTermOpen, changedFiles, setActivityFilesOpen, activityFilesOpen, stopAgent, openReview, undoAll, keepAll, isRestoringChanges, interruptWithFollowUp, agentMode, isEmptyChat, modeMenuOpen, setModeMenuOpen, modelPopoverOpen, setModelPopoverOpen, modelLabel, providers, activeProviders, effectiveProviderId, activeModels, effectiveModelId, setSelectedProviderId, setSelectedModelId, contextUsedTokens, contextLimit,
+    commandMenuOpen, setCommandMenuOpen, aiInput, setAiInput, startNewAgent, setSessionsMenuOpen, clearAiMessages, aiTextareaRef, sessionsMenuOpen, chatSessions, loadChatSession, skillMenuOpen, setSkillMenuOpen, skillQuery, setSkillQuery, fileTree, fileSearchOpen, setFileSearchOpen, fileSearchQuery, setFileSearchQuery, isAgentRunning, agentStatusText, planDraft, setPlanDraft, setAgentMode, handleSendAiMessage, showActivity, terminalSteps, setActivityTermOpen, activityTermOpen, changedFiles, setActivityFilesOpen, activityFilesOpen, stopAgent, openReview, undoAll, keepAll, isRestoringChanges, interruptWithFollowUp, agentMode, approvalMode, setApprovalMode, showAgentTerminal, isEmptyChat, modeMenuOpen, setModeMenuOpen, modelPopoverOpen, setModelPopoverOpen, modelLabel, providers, activeProviders, effectiveProviderId, activeModels, effectiveModelId, setSelectedProviderId, setSelectedModelId, contextUsedTokens, contextLimit,
   } = props;
 
   return (
@@ -180,16 +184,16 @@ export function WorkspaceComposer(props: {
         </div>
       )}
 
-      <div className="rounded-2xl border border-white/10 bg-[#2a2a2a] shadow-[0_8px_30px_rgba(0,0,0,0.28)] focus-within:border-white/20">
+      <div className={`rounded-2xl border bg-[#24272a] shadow-[0_8px_30px_rgba(0,0,0,0.28)] ${agentModes[agentMode].accent.split(" ")[0]}`}>
         {isAgentRunning && (
           <div className="px-4 pt-3 text-[13px]">
-            <span className="vibeforge-wave-text">{agentStatusText || 'Thinking'}</span>
+            <span className={agentModes[agentMode].text}>{agentStatusText || 'Thinking'}</span>
           </div>
         )}
         {planDraft && (
-          <div className="border-b border-white/10 px-3 py-2">
-            <div className="mb-1 flex items-center justify-between">
-              <span className="text-[12px] text-[#bdbdbd]">Plan</span>
+          <div className="m-2 rounded-xl border border-amber-300/35 bg-amber-950/30 px-3 py-2">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold text-amber-200"><ListChecks className="size-4" />Plan draft</span>
               <button
                 type="button"
                 onClick={() => {
@@ -198,7 +202,7 @@ export function WorkspaceComposer(props: {
                   void handleSendAiMessage(`Implement this plan. Edit the project files to match it, and leave correct code alone.\n\n${planDraft}`, 'agent');
                 }}
                 disabled={isAgentRunning}
-                className="rounded-md bg-white px-2 py-0.5 text-[12px] font-medium text-black disabled:opacity-50"
+                className="rounded-md bg-amber-300 px-2.5 py-1 text-[12px] font-semibold text-neutral-950 disabled:opacity-50"
               >
                 Build
               </button>
@@ -207,7 +211,7 @@ export function WorkspaceComposer(props: {
               aria-label="Plan draft"
               value={planDraft}
               onChange={(event) => setPlanDraft(event.target.value)}
-              className="max-h-40 w-full resize-y bg-transparent text-[13px] leading-5 text-[#e8e8e8] outline-none"
+              className="max-h-48 w-full resize-y rounded border border-amber-300/10 bg-black/20 p-2 font-mono text-[12px] leading-5 text-amber-50 outline-none"
               rows={5}
             />
           </div>
@@ -220,6 +224,7 @@ export function WorkspaceComposer(props: {
                   <ChevronRight className={`size-3.5 transition-transform ${activityTermOpen ? 'rotate-90' : ''}`} />
                   {terminalSteps.length} background terminal{terminalSteps.length === 1 ? '' : 's'}
                 </button>
+                {activityTermOpen && <button type="button" onClick={showAgentTerminal} className="ml-7 rounded px-2 py-1 text-xs text-amber-200 hover:bg-white/10">Open Agent terminal</button>}
                 {activityTermOpen && terminalSteps.map((step, index) => (
                   <p key={`${step.toolId || index}`} className="truncate px-8 pb-1 font-mono text-[12px] text-[#9a9a9a]">{String(step.toolArgs?.command || 'command')}</p>
                 ))}
@@ -304,44 +309,50 @@ export function WorkspaceComposer(props: {
           className="w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[14px] leading-relaxed text-[#f2f2f2] outline-none placeholder:text-[#7a7a7a]"
           style={{ height: `${Math.min(180, Math.max(isEmptyChat ? 84 : 58, aiInput.split('\n').length * 22 + 36))}px` }}
         />
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <Popover open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
             <PopoverTrigger
               render={
-                <button type="button" className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[12px] text-[#e8e8e8] hover:bg-white/[0.06]">
-                  <span className="text-[14px] leading-none">{agentMode === 'agent' ? '∞' : agentMode === 'plan' ? '≡' : agentMode === 'debug' ? '◎' : '?'}</span>
-                  {agentMode === 'agent' ? 'Agent' : agentMode === 'plan' ? 'Plan' : agentMode === 'debug' ? 'Debug' : 'Ask'}
+                <button type="button" disabled={isAgentRunning} className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] ${agentModes[agentMode].accent} ${agentModes[agentMode].text}`}>
+                  <span aria-hidden="true">{agentModes[agentMode].glyph}</span>
+                  {agentModes[agentMode].label}
                   <ChevronDown className="size-3 text-[#777]" />
                 </button>
               }
             />
             <PopoverContent side={isEmptyChat ? 'bottom' : 'top'} align="start" className="z-[80] w-72 border border-white/10 bg-[#1f1f1f] p-1 text-[#e8e8e8] shadow-2xl">
-              {([
-                { id: 'agent' as const, label: 'Agent', glyph: '∞', hint: 'Edits files, runs commands, and ships the change.' },
-                { id: 'plan' as const, label: 'Plan', glyph: '≡', hint: 'Writes a plan you can edit, then build it.' },
-                { id: 'debug' as const, label: 'Debug', glyph: '◎', hint: 'Runs the failing command, then applies the smallest fix.' },
-                { id: 'ask' as const, label: 'Ask', glyph: '?', hint: 'Answers questions about the code. Does not edit.' },
-              ]).map((mode) => (
+              {(Object.keys(agentModes) as AgentMode[]).map((id) => {
+                const mode = agentModes[id];
+                return (
                 <button
-                  key={mode.id}
+                  key={id}
                   type="button"
-                  onClick={() => { setAgentMode(mode.id); setModeMenuOpen(false); }}
-                  className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-white/[0.06] ${agentMode === mode.id ? 'bg-white/[0.05]' : ''}`}
+                  onClick={() => { setAgentMode(id); setModeMenuOpen(false); }}
+                  className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-white/[0.06] ${agentMode === id ? 'bg-white/[0.05]' : ''}`}
                 >
-                  <span className="mt-0.5 w-4 text-[14px]">{mode.glyph}</span>
+                  <span className={`mt-0.5 w-4 text-[14px] ${mode.text}`}>{mode.glyph}</span>
                   <span>
-                    <span className="block text-[13px] text-[#f2f2f2]">{mode.label}</span>
+                    <span className={`block text-[13px] ${mode.text}`}>{mode.label}</span>
                     <span className="block text-[12px] text-[#8a8a8a]">{mode.hint}</span>
                   </span>
-                  {agentMode === mode.id && <CheckCircle2 className="ml-auto mt-0.5 size-3.5 shrink-0 text-[#d0d0d0]" />}
+                  {agentMode === id && <CheckCircle2 className="ml-auto mt-0.5 size-3.5 shrink-0 text-[#d0d0d0]" />}
                 </button>
-              ))}
+                );
+              })}
             </PopoverContent>
           </Popover>
+          <select aria-label="Agent permissions" disabled={isAgentRunning || agentMode === 'plan' || agentMode === 'ask'}
+            value={agentMode === 'plan' || agentMode === 'ask' ? 'read' : approvalMode}
+            onChange={(event) => setApprovalMode(event.target.value === 'auto' ? 'auto' : 'manual')}
+            className="max-w-28 shrink-0 rounded-md bg-[#1a1c1e] px-1.5 py-1 text-xs text-neutral-200 disabled:opacity-70">
+            {(agentMode === 'plan' || agentMode === 'ask') && <option value="read">Read only</option>}
+            <option value="manual">Ask to approve</option>
+            <option value="auto">Full access</option>
+          </select>
           <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
             <PopoverTrigger
               render={
-                <button className="inline-flex max-w-[200px] items-center gap-1 rounded-full px-2 py-1 text-[12px] text-[#bdbdbd] hover:bg-white/[0.06]">
+                <button title={modelLabel} className="inline-flex min-w-0 max-w-[200px] flex-1 basis-12 items-center gap-1 rounded-full px-2 py-1 text-[12px] text-[#bdbdbd] hover:bg-white/[0.06]">
                   <span className="truncate">{modelLabel}</span>
                   <ChevronDown className="size-3 shrink-0 text-[#777]" />
                 </button>
@@ -409,7 +420,7 @@ export function WorkspaceComposer(props: {
           >
             @
           </button>
-          <div className="ml-auto">
+          <div className="ml-auto shrink-0">
             {isAgentRunning ? (
               <button
                 type="button"

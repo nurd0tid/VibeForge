@@ -121,6 +121,7 @@ async function ensureServer() {
     VIBEFORGE_ENV_FILE: envFilePath(),
     ...(app.isPackaged && {
       VIBEFORGE_PROVIDER_CONFIG_FILE: path.join(app.getPath('userData'), 'providers.local.json'),
+      VIBEFORGE_CONNECTIONS_FILE: path.join(app.getPath('userData'), 'connections.local.json'),
     }),
   };
 

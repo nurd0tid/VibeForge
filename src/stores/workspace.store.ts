@@ -30,6 +30,8 @@ export interface AgentStep {
 
 export interface AiMessage {
   id?: string;
+  workspacePath?: string;
+  startedAt?: string;
   mode?: 'agent' | 'plan' | 'ask' | 'debug';
   status?: 'running' | 'stopped' | 'completed' | 'failed';
   role: 'user' | 'assistant' | 'system';
@@ -44,6 +46,7 @@ export interface ChatSession {
   title: string;
   messages: AiMessage[];
   createdAt: string;
+  planDraft?: string;
 }
 
 type SidePanel = 'explorer' | 'search' | 'git' | 'tasks';
@@ -58,6 +61,7 @@ interface WorkspaceState {
   collapseAllTrigger: number;
   chatSessions: ChatSession[];
   activeChatSessionId: string | null;
+  planDraft: string;
   isAgentRunning: boolean;
   agentStatusText: string;
   activeTodoList: AgentTodoList | null;
@@ -87,6 +91,7 @@ interface WorkspaceState {
   updateAiMessage: (id: string, update: Partial<Pick<AiMessage, 'content' | 'steps' | 'status'>>) => void;
   markAgentChanges: (sessionId: string | null, changes: Set<AgentFileChange>, status: 'kept' | 'reverted') => void;
   clearAiMessages: () => void;
+  setPlanDraft: (draft: string) => void;
   triggerCollapseAll: () => void;
   saveChatSession: () => void;
   loadChatSession: (id: string) => void;
@@ -123,6 +128,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       aiMessages: [...INITIAL_MESSAGES],
       chatSessions: [],
       activeChatSessionId: null,
+      planDraft: '',
       isAgentRunning: false,
       agentStatusText: 'Analyzing your request...',
       activeTodoList: null,
@@ -247,13 +253,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set({
           aiMessages: [...INITIAL_MESSAGES],
           activeChatSessionId: null,
+          planDraft: '',
           contextUsedTokens: 0,
         });
       },
+      setPlanDraft: (draft) => set({ planDraft: draft }),
       triggerCollapseAll: () => set((state) => ({ collapseAllTrigger: state.collapseAllTrigger + 1 })),
 
       saveChatSession: () => {
-        const { aiMessages, activeChatSessionId, chatSessions } = get();
+        const { aiMessages, activeChatSessionId, chatSessions, planDraft } = get();
         const nonInitial = aiMessages.filter((m) => m.role !== 'assistant' || m.content !== INITIAL_MESSAGES[0].content);
         if (nonInitial.length === 0) return;
 
@@ -263,7 +271,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (activeChatSessionId) {
           const newSessions = chatSessions.map((s) =>
             s.id === activeChatSessionId
-              ? { ...s, messages: [...aiMessages], title }
+              ? { ...s, messages: [...aiMessages], title, planDraft }
               : s
           );
           set({ chatSessions: newSessions });
@@ -274,6 +282,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             title,
             messages: [...aiMessages],
             createdAt: new Date().toISOString(),
+            planDraft,
           };
           const newSessions = [newSession, ...chatSessions];
           set({
@@ -293,6 +302,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set({
           aiMessages: [...session.messages],
           activeChatSessionId: id,
+          planDraft: session.planDraft ?? '',
           contextUsedTokens: estTokens,
         });
       },
@@ -306,6 +316,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             chatSessions: filtered,
             ...(wasActive ? {
               activeChatSessionId: null,
+              planDraft: '',
               aiMessages: [...INITIAL_MESSAGES],
               contextUsedTokens: 0,
             } : {}),
@@ -318,6 +329,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set({
           aiMessages: [...INITIAL_MESSAGES],
           activeChatSessionId: null,
+          planDraft: '',
           contextUsedTokens: 0,
         });
       },
@@ -400,6 +412,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       name: 'vibeforge-workspace',
       partialize: (state) => ({
         activeChatSessionId: state.activeChatSessionId,
+        planDraft: state.planDraft,
         // Full file snapshots live in IndexedDB with the saved chat session.
         aiMessages: state.aiMessages.map((message) => ({
           ...message,

@@ -13,6 +13,7 @@ import { InterruptedTaskBanner } from './InterruptedTaskBanner';
 import { ControlRequestCard } from './ControlRequestCard';
 import type { AiMessage } from '@/stores/workspace.store';
 import type { AgentMode } from './WorkspaceComposer';
+import type { AgentFileChange } from '@/lib/agent-changes';
 
 export function WorkspaceChatPane(props: {
   isEmptyChat: boolean;
@@ -57,13 +58,14 @@ export function WorkspaceChatPane(props: {
   onCloseSession: (id: string) => void;
   onNewAgent: () => void;
   onRewind: (index: number, mode: 'keep' | 'revert') => void;
+  onOpenChange: (change: AgentFileChange) => void;
 }) {
   const {
     isEmptyChat, chatTitle, isAgentRunning, setBrowserOpen, setWorkTab, approvalMode, setApprovalMode,
     isAutoCompactEnabled, setAutoCompactEnabled, clearAiMessages, composer, aiScrollContainerRef,
     visibleMessages, setAgentMode, planDraft, handleSendAiMessage, agentStatusText, aiEndRef, controlRequest,
     setControlRequest, setBrowserUrl, setBrowserDraft, aiMessages, showInterruptedBanner, handleResumeTask, setShowInterruptedBanner,
-    onClose, sessions, activeSessionId, onSelectSession, onCloseSession, onNewAgent, onRewind,
+    onClose, sessions, activeSessionId, onSelectSession, onCloseSession, onNewAgent, onRewind, onOpenChange,
   } = props;
   const [rewindIndex, setRewindIndex] = useState<number | null>(null);
   const [skipRewindAsk, setSkipRewindAsk] = useState(false);
@@ -187,10 +189,10 @@ export function WorkspaceChatPane(props: {
                                   <div className="flex flex-col gap-3">
                                     <div className="flex items-center justify-between gap-3">
                                       <div>
-                                        <p className="text-[13px] text-[#f0f0f0]">Auto approve</p>
-                                        <p className="text-[11px] text-[#8a8a8a]">Apply edits without a prompt</p>
+                                        <p className="text-[13px] text-[#f0f0f0]">Full access</p>
+                                        <p className="text-[11px] text-[#8a8a8a]">Apply edits and run commands without a prompt</p>
                                       </div>
-                                      <Switch checked={approvalMode === 'auto'} onCheckedChange={(checked) => setApprovalMode(checked ? 'auto' : 'manual')} />
+                                      <Switch aria-label="Full access" disabled={isAgentRunning} checked={approvalMode === 'auto'} onCheckedChange={(checked) => setApprovalMode(checked ? 'auto' : 'manual')} />
                                     </div>
                                     <div className="flex items-center justify-between gap-3">
                                       <div>
@@ -267,6 +269,8 @@ export function WorkspaceChatPane(props: {
                                       role={msg.role}
                                       content={msg.content}
                                       steps={msg.steps}
+                                      mode={msg.mode}
+                                      onOpenChange={onOpenChange}
                                       model={msg.model}
                                       provider={msg.provider}
                                       isLast={lastAssistant && isAgentRunning}

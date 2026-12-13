@@ -2,6 +2,7 @@ export interface AgentFileChange {
   path: string;
   before: string | null;
   after: string;
+  line?: number;
 }
 
 export function collectAgentChanges(changes: AgentFileChange[]) {

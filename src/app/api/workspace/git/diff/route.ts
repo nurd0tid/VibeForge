@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import path from 'path';
+import { resolveInsideProject } from '@/lib/project-path';
 
-const execAsync = promisify(exec);
+const execAsync = promisify(execFile);
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,27 +18,18 @@ export async function GET(request: NextRequest) {
     }
 
     const resolvedProjectPath = path.resolve(projectPath);
-    const resolvedFilePath = path.join(resolvedProjectPath, file);
-
-    // 1. Get HEAD content (original)
-    let original = '';
-    try {
-      const { stdout } = await execAsync(`git show HEAD:${file}`, { cwd: resolvedProjectPath });
-      original = stdout;
-    } catch {
-      // If it's a new untracked file, original is empty
-      original = '';
-    }
-
-    // 2. Get current working tree content (modified)
-    let modified = '';
-    try {
-      modified = await fs.readFile(resolvedFilePath, 'utf8');
-    } catch {
-      modified = '';
-    }
-
-    return NextResponse.json({ original, modified });
+    const resolvedFilePath = resolveInsideProject(resolvedProjectPath, file);
+    const source = searchParams.get('originalFile') || file;
+    resolveInsideProject(resolvedProjectPath, source);
+    const section = searchParams.get('section');
+    const readGit = (revision: string, name: string) => execAsync('git', ['show', `${revision}:${name}`], {
+      cwd: resolvedProjectPath, timeout: 8000, signal: request.signal, maxBuffer: 2 * 1024 * 1024,
+    }).then(({ stdout }) => stdout).catch(() => '');
+    const [original, modified] = await Promise.all([
+      section === 'untracked' ? '' : readGit(section === 'modified' ? '' : 'HEAD', source),
+      section === 'staged' ? readGit('', file) : fs.readFile(resolvedFilePath, { encoding: 'utf8', signal: request.signal }).catch(() => ''),
+    ]);
+    return NextResponse.json({ path: resolvedFilePath, original, modified });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });

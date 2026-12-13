@@ -42,6 +42,8 @@ The app is not signed. The first time macOS says it is from an unidentified deve
 - **Integrated Task Management**: A Kanban board with "Play Task" functionality, multi-select batch play, Pending/Done filter tabs, and an AI Task Creator.
 - **Memory Bank**: `/init-memory` writes the project brain into `.vibeforge/`, including the brief, the next action, locked modules, and an append-only daily log. The guide is [docs/agent/VIBE_CODING.md](./docs/agent/VIBE_CODING.md).
 - **Provider Agnostic**: Use any provider! OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Mistral, Groq, Ollama, LM Studio, or any OpenAI-compatible endpoint.
+- **VPS Workbench**: Save multiple SSH hosts, open interactive shell tabs, and inspect CPU load, memory, disk usage, uptime, and processes from the sidebar.
+- **Database Workbench**: Explore schemas, tables, views, functions, and procedures in PostgreSQL or MySQL. Run SQL over a direct connection or a saved VPS tunnel.
 - **NocoDB Persistence**: All your Projects, Tasks, Daily Logs, Weekly Logs, Schedules, and Agent Runs are securely synced to NocoDB (Cloud or Self-Hosted). Use AI skills like `@create-task` and `@schedule` to instantly convert plans into NocoDB records.
 - **Auto/Manual Diff Approval**: Toggle in Settings. Manual mode requires your explicit approval for code changes, while Auto mode applies them instantly.
 - **Context Management**: Visual token usage progress bar, automatic context compaction at 90% threshold, and manual `/compact` command.
@@ -127,6 +129,18 @@ VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **No
 
 `pnpm dev` runs VibeForge in a browser. The desktop installer includes the workspace and checks GitHub for a newer release on launch. **Update** downloads the installer and opens it. **Later** dismisses the notice, and **VibeForge → Check for Updates** runs the check again.
 
+### VPS and Database
+
+Open the workspace menu to show the app sidebar. In **VPS**, save a host, compare the detected SSH fingerprint with a trusted copy, and open a shell or process monitor. In **Database**, save a PostgreSQL or MySQL profile. Select a saved VPS as the tunnel when the database address only resolves from the remote host. Queries start in read-only mode, and profiles and their credentials are stored locally in the app data folder.
+
+Database profiles accept host and port, connection URIs, and local Unix sockets. Use **Test connection** before saving and supply a trusted CA certificate when the server uses a private CA. The schema browser shows table columns, indexes, constraints, triggers, and supported views and routines. The query tool can run selected SQL, explain execution plans, recall queries from the current session, and export displayed results as CSV.
+
+### Workspace panels
+
+**Output** runs workspace commands and shows stdout, stderr, and exit status. Select **Agent commands** to follow commands from a chat run. **Problems** combines editor diagnostics with Dart, Flutter, and TypeScript analysis output. Select a problem to jump to its source. **Git Diff** compares staged, working, or untracked files, and **Agent Logs** opens recorded runs in their original chats.
+
+**Discard All** in Source Control keeps staged work and saves discarded working changes to a Git stash. The confirmation lets you include untracked files.
+
 ### Publishing an update
 
 Installed apps only notice an update after a published GitHub Release exists, with a version higher than the one they have, and with the `.dmg` and `.exe` attached. A draft release does not notify anyone.
@@ -135,7 +149,7 @@ Installed apps only notice an update after a published GitHub Release exists, wi
 2. Commit that change and push `main`.
 3. Run `pnpm release`. That command runs typecheck, lint, tests, and the production build. It creates the tag only if those pass.
 
-That creates and pushes the matching tag, such as `v0.1.14`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
+That creates and pushes the matching tag, such as `v0.1.15`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
 
 ---
 

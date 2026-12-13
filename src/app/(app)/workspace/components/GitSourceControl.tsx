@@ -1,269 +1,167 @@
 'use client';
 
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, FileCode, GitCommit, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  FileMinus,
-  FilePlus,
-  FileQuestion,
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  RefreshCw,
-  GitCommit,
-  AlertTriangle,
-  CheckCircle2,
-} from 'lucide-react';
+import type { GitChange, GitGraphRow } from '@/lib/git-parse';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import { useWorkspaceStore } from '@/stores/workspace.store';
+import { GitHistory } from './GitHistory';
 
-interface GitChange {
-  status: string;
-  file: string;
+type Section = 'staged' | 'modified' | 'untracked';
+type Status = { isRepo: boolean; branch: string; remote?: string; changes: GitChange[]; error?: string; ahead?: number; behind?: number };
+type Action = 'pull' | 'push' | 'sync' | 'commit' | 'stage' | 'unstage' | 'stage-all' | 'unstage-all' | 'discard-all';
+
+function Fold({ label, count, open, toggle, children }: { label: string; count?: number; open: boolean; toggle: () => void; children: ReactNode }) {
+  return (
+    <section className="border-t border-white/10">
+      <button type="button" aria-expanded={open} onClick={toggle} className="flex w-full items-center gap-1 px-2 py-1.5 text-left text-xs text-neutral-300 hover:bg-white/5">
+        <ChevronRight className={`size-3.5 ${open ? 'rotate-90' : ''}`} />{label}
+        {count !== undefined && <span className="ml-auto rounded bg-white/10 px-1.5 text-[10px]">{count}</span>}
+      </button>
+      {open && children}
+    </section>
+  );
 }
 
-interface GitCommit {
-  hash: string;
-  parents: string[];
-  subject: string;
-}
+const labels = { staged: 'Staged Changes', modified: 'Changes', untracked: 'Untracked' } as const;
+const sections = Object.keys(labels) as Section[];
 
-export function GitSourceControl({ projectPath, defaultBranch }: { projectPath: string; defaultBranch: string }) {
+export function GitSourceControl({ projectPath, defaultBranch, onOpenChange, onDiscard }: {
+  projectPath: string; defaultBranch: string; onOpenChange: (file: string, section: Section, originalFile?: string) => void;
+  onDiscard: (files: string[]) => void;
+}) {
   const [commitMessage, setCommitMessage] = useState('');
-  const [isActionRunning, setIsActionRunning] = useState(false);
-  
-  const { data, isLoading, refetch } = useQuery<{ isRepo?: boolean; branch: string; remote?: string; changes: GitChange[]; commits?: GitCommit[]; error?: string; ahead?: number; behind?: number }>({
-    queryKey: ['git-status', projectPath],
-    queryFn: async () => {
-      if (!projectPath) return { isRepo: false, branch: defaultBranch, changes: [] };
-      const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`);
-      if (!res.ok) return { isRepo: false, branch: defaultBranch, changes: [], error: 'Failed to fetch' };
+  const [busy, setBusy] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [includeUntracked, setIncludeUntracked] = useState(false);
+  const [open, setOpen] = useState({ staged: true, modified: true, untracked: true, graph: false });
+  const [limits, setLimits] = useState({ staged: 75, modified: 75, untracked: 75 });
+  const client = useQueryClient();
+  const status = useQuery<Status>({
+    queryKey: ['git-status', projectPath], enabled: Boolean(projectPath), staleTime: 10000,
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/workspace/git/status?path=${encodeURIComponent(projectPath)}`, { signal });
+      if (!res.ok) throw new Error('Could not read Git status.');
       return res.json();
     },
-    enabled: !!projectPath,
-    refetchInterval: 10000,
   });
+  const graph = useQuery<{ rows: GitGraphRow[] }>({
+    queryKey: ['git-graph', projectPath], enabled: Boolean(open.graph && status.data?.isRepo), staleTime: 30000,
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/workspace/git/status?view=graph&path=${encodeURIComponent(projectPath)}`, { signal });
+      if (!res.ok) throw new Error('Could not read Git history.');
+      return res.json();
+    },
+  });
+  const grouped = useMemo(() => {
+    const changes: Record<Section, GitChange[]> = { staged: [], modified: [], untracked: [] };
+    for (const item of status.data?.changes || []) {
+      if (item.status === '??') changes.untracked.push(item);
+      else {
+        if (item.status[0] !== ' ') changes.staged.push(item);
+        if (item.status[1] !== ' ') changes.modified.push(item);
+      }
+    }
+    return changes;
+  }, [status.data?.changes]);
 
-  const runGitAction = async (action: 'pull' | 'push' | 'sync' | 'commit') => {
-    if (!projectPath) {
-      toast.error('No project path configured');
+  async function run(action: Action, file?: string) {
+    if (busy || !projectPath || (action === 'commit' && !commitMessage.trim())) return;
+    const discarded = [...grouped.modified, ...(includeUntracked ? grouped.untracked : [])].map((entry) => entry.file);
+    if (action === 'discard-all' && useWorkspaceStore.getState().openFiles.some((entry) => entry.isDirty && discarded.some((name) => entry.path === `${projectPath}/${name}`))) {
+      toast.error('Save or close files with unsaved editor changes before discarding.');
       return;
     }
-    if (action === 'commit' && !commitMessage.trim()) {
-      toast.error('Commit message is required');
-      return;
-    }
-
-    setIsActionRunning(true);
-    const actionPromise = fetch('/api/workspace/git/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action,
-        path: projectPath,
-        message: action === 'commit' ? commitMessage.trim() : undefined,
-      }),
-    });
-
-    toast.promise(actionPromise, {
-      loading: `Running git ${action}...`,
-      success: async (res) => {
-        const body = await res.json();
-        if (!res.ok || !body.ok) {
-          throw new Error(body.error || 'Action failed');
-        }
-        if (action === 'commit') {
-          setCommitMessage('');
-        }
-        refetch();
-        return `Git ${action} succeeded`;
-      },
-      error: (err) => err.message || `Git ${action} failed`,
-    });
-
+    setBusy(true);
     try {
-      await actionPromise;
-    } catch {} finally {
-      setIsActionRunning(false);
-    }
-  };
+      const response = await fetch('/api/workspace/git/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-VibeForge-Client': 'workbench' },
+        body: JSON.stringify({ action, path: projectPath, file, confirmed: discardOpen, includeUntracked, message: action === 'commit' ? commitMessage.trim() : undefined }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Git action failed.');
+      if (action === 'commit') setCommitMessage('');
+      if (action === 'discard-all') { setDiscardOpen(false); onDiscard(discarded); }
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['git-status', projectPath] }),
+        client.invalidateQueries({ queryKey: ['git-graph', projectPath] }),
+        client.invalidateQueries({ queryKey: ['git-file-diff', projectPath] }),
+      ]);
+      toast.success(action === 'discard-all' ? 'Working changes saved to Git stash' : `Git ${action.replaceAll('-', ' ')} completed`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Git action failed.');
+    } finally { setBusy(false); }
+  }
 
-  const isRepo = !!data?.isRepo;
-  const branch = data?.branch || (isRepo ? defaultBranch : '');
-  const changes = data?.changes || [];
-  const commits = data?.commits || [];
-  const gitError = data?.error;
-
-  const staged = changes.filter(c => {
-    const x = c.status[0];
-    return x !== ' ' && x !== '?';
-  });
-  const unstaged = changes.filter(c => {
-    const y = c.status[1];
-    return y !== ' ' && c.status[0] !== '?';
-  });
-  const untracked = changes.filter(c => c.status.trim() === '??');
-
-  const getStatusIcon = (status: string) => {
-    const s = status.trim();
-    if (s.includes('D')) return <FileMinus className="size-3.5 text-[#c74e39]" />;
-    if (s.includes('M')) return <FilePlus className="size-3.5 text-[#e2c08d]" />;
-    if (s.includes('A') || s.includes('?')) return <FilePlus className="size-3.5 text-[#73c991]" />;
-    if (s.includes('R')) return <FilePlus className="size-3.5 text-[#4fc1ff]" />;
-    return <FileQuestion className="size-3.5 text-[#888]" />;
-  };
-
-  const getStatusBadge = (status: string): { letter: string; color: string } => {
-    const s = status.trim();
-    if (s.includes('D')) return { letter: 'D', color: '#c74e39' };
-    if (s.includes('M')) return { letter: 'M', color: '#e2c08d' };
-    if (s.includes('A')) return { letter: 'A', color: '#73c991' };
-    if (s.includes('R')) return { letter: 'R', color: '#4fc1ff' };
-    if (s === '??') return { letter: 'U', color: '#73c991' };
-    return { letter: s[0] || '?', color: '#888' };
-  };
-
+  const info = status.data;
+  const error = status.error?.message || info?.error;
   return (
-    <div className="flex h-full flex-col bg-[#161616]">
-      <div className="flex h-9 items-center justify-between px-3">
-        <span className="text-[11px] font-medium uppercase tracking-wide text-[#bbbbbb]">
-          Source Control
-        </span>
-        <div className="flex items-center gap-1">
-          <button onClick={() => runGitAction('pull')} disabled={isActionRunning} title="Pull" className="text-[#888] hover:text-[#cccccc] transition-colors disabled:opacity-40">
-            <ArrowDown className="size-3.5" />
-          </button>
-          <button onClick={() => runGitAction('push')} disabled={isActionRunning} title="Push" className="text-[#888] hover:text-[#cccccc] transition-colors disabled:opacity-40">
-            <ArrowUp className="size-3.5" />
-          </button>
-          <button onClick={() => runGitAction('sync')} disabled={isActionRunning} title="Sync (Pull + Push)" className="text-[#888] hover:text-[#cccccc] transition-colors disabled:opacity-40">
-            <ArrowUpDown className="size-3.5" />
-          </button>
-          <button onClick={() => refetch()} title="Refresh" className="text-[#888] hover:text-[#cccccc] transition-colors">
-            <RefreshCw className={`size-3 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
+    <div className="flex h-full min-h-0 flex-col bg-[#161616]">
+      <header className="flex h-9 shrink-0 items-center justify-between px-3">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-neutral-300">Source Control</span>
+        <div className="flex gap-1 text-neutral-400">
+          {([{ label: 'Pull', icon: ArrowDown, action: 'pull' }, { label: 'Push', icon: ArrowUp, action: 'push' }, { label: 'Sync', icon: ArrowUpDown, action: 'sync' }] as const).map(({ label, icon: Icon, action }) => (
+            <button key={action} type="button" title={label} disabled={busy || !info?.isRepo} onClick={() => void run(action)} className="rounded p-0.5 hover:bg-white/10 disabled:opacity-35"><Icon className="size-3.5" /></button>
+          ))}
+          <button type="button" title="Refresh Git" onClick={() => { void status.refetch(); if (open.graph) void graph.refetch(); }} className="rounded p-0.5 hover:bg-white/10"><RefreshCw className={`size-3.5 ${status.isFetching ? 'animate-spin' : ''}`} /></button>
         </div>
-      </div>
-
-      <div className="border-b border-white/10 px-3 py-2">
-        <p className="text-[13px] text-[#e8e8e8]">{isRepo ? branch || 'git' : 'No git repository'}</p>
-        <p className="truncate text-[11px] text-[#8a8a8a]">
-          {isRepo
-            ? `${data?.remote ? data.remote.replace(/^https?:\/\//, '').replace(/\.git$/, '') : 'Local repository'}${(data?.ahead || data?.behind) ? `  ↑${data?.ahead || 0} ↓${data?.behind || 0}` : ''}`
-            : 'This folder is not connected to git.'}
-        </p>
-      </div>
-
-      <div className="px-2 py-2 border-b border-[#1e1e1e]">
-        <div className="flex gap-1">
-          <input
-            type="text"
-            value={commitMessage}
-            onChange={(e) => setCommitMessage(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') runGitAction('commit');
-            }}
-            placeholder="Commit message"
-            className="flex-1 bg-[#3c3c3c] text-[#cccccc] text-xs px-2 py-1.5 rounded border border-[#3c3c3c] focus:border-[#007acc] outline-none min-w-0"
-          />
-          <button
-            onClick={() => runGitAction('commit')}
-            disabled={isActionRunning || !commitMessage.trim()}
-            title="Commit All"
-            className="flex flex-shrink-0 items-center gap-1 rounded bg-white px-2 py-1 text-[10px] text-black transition-colors hover:bg-[#e8e8e8] disabled:opacity-40"
-          >
-            <GitCommit className="size-3" />
-            Commit
-          </button>
+      </header>
+      {info?.isRepo && (
+        <div className="space-y-2 border-b border-white/10 p-2">
+          <p className="truncate px-1 text-xs text-neutral-300">{info.branch || defaultBranch} · ↑{info.ahead || 0} ↓{info.behind || 0}</p>
+          <div className="flex gap-1">
+            <input value={commitMessage} onChange={(event) => setCommitMessage(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void run('commit'); }}
+              placeholder="Commit message" className="min-w-0 flex-1 rounded border border-white/10 bg-neutral-800 px-2 py-1.5 text-xs outline-none focus:border-sky-400/60" />
+            <button type="button" title="Commit all changes" disabled={busy || !commitMessage.trim()} onClick={() => void run('commit')} className="rounded bg-white/10 px-2 text-xs hover:bg-white/20 disabled:opacity-40"><GitCommit className="size-4" /></button>
+          </div>
+          <div className="flex items-center gap-1 text-xs">
+            <button className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-white/10 disabled:opacity-40" type="button" disabled={busy || (!grouped.modified.length && !grouped.untracked.length)} onClick={() => void run('stage-all')}><Plus className="size-3" />Stage All</button>
+            <button className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-white/10 disabled:opacity-40" type="button" disabled={busy || !grouped.staged.length} onClick={() => void run('unstage-all')}><Minus className="size-3" />Unstage All</button>
+            <button className="flex items-center gap-1 rounded px-1.5 py-1 text-rose-300 hover:bg-white/10 disabled:opacity-40" type="button" disabled={busy || (!grouped.modified.length && !grouped.untracked.length)} onClick={() => { setIncludeUntracked(!grouped.modified.length); setDiscardOpen(true); }}><Undo2 className="size-3" />Discard All</button>
+          </div>
         </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto">
-        {!projectPath ? (
-          <div className="p-4 text-center">
-            <p className="px-3 text-[13px] leading-5 text-[#9a9a9a]">Open a project with a local folder before using source control.</p>
-          </div>
-        ) : !isRepo ? (
-          <div className="p-4 text-center">
-            <p className="text-[13px] leading-5 text-[#9a9a9a]">Open a folder that contains a git repository to see changes and history.</p>
-          </div>
-        ) : gitError && changes.length === 0 ? (
-          <div className="p-4 text-center">
-            <AlertTriangle className="size-6 text-[#cc6633] mx-auto mb-2" />
-            <p className="text-xs text-[#888]">{gitError}</p>
-          </div>
-        ) : changes.length === 0 ? (
-          <div className="p-4 text-center">
-            <CheckCircle2 className="size-6 text-[#73c991] mx-auto mb-2" />
-            <p className="text-xs text-[#888]">Working tree clean</p>
-            <p className="text-[10px] text-[#555] mt-1">No uncommitted changes</p>
-          </div>
-        ) : (
-          <div>
-            {staged.length > 0 && (
-              <>
-                <div className="px-3 py-1.5 text-[10px] text-[#888] uppercase tracking-widest border-b border-[#1e1e1e] flex items-center justify-between">
-                  <span>Staged Changes</span>
-                  <span className="text-[#4ec9b0]">{staged.length}</span>
-                </div>
-                {staged.map((change, i) => (
-                  <div key={`s-${i}`} className="flex items-center gap-2 px-3 py-1 hover:bg-[#2a2d2e] transition-colors cursor-pointer group">
-                    {getStatusIcon(change.status)}
-                    <span className="text-xs text-[#cccccc] truncate flex-1 font-mono">{change.file}</span>
-                    <span className="text-[9px] font-bold font-mono" style={{ color: getStatusBadge(change.status).color }}>{getStatusBadge(change.status).letter}</span>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {status.isLoading && <p className="p-3 text-xs text-neutral-400">Loading Git status…</p>}
+        {error && <p role="alert" className="p-3 text-xs text-rose-300">{error}</p>}
+        {!status.isLoading && !error && !info?.isRepo && <p className="p-3 text-xs text-neutral-400">Open a Git repository to view its changes.</p>}
+        {info?.isRepo && (
+          <>
+            {!error && !info.changes.length && <p className="px-3 py-2 text-xs text-neutral-400">Working tree clean</p>}
+            {sections.map((section) => (
+              <Fold key={section} label={labels[section]} count={grouped[section].length} open={open[section]} toggle={() => setOpen((value) => ({ ...value, [section]: !value[section] }))}>
+                {(open[section] ? grouped[section].slice(0, limits[section]) : []).map((change) => (
+                  <div key={change.file} className="flex items-center gap-1 pr-1 hover:bg-white/5">
+                    <button type="button" title={change.file} onClick={() => onOpenChange(change.file, section, change.originalFile)} className="flex min-w-0 flex-1 items-center gap-1.5 py-1 pl-4 text-left text-xs">
+                      <FileCode className="size-3.5 shrink-0 text-neutral-400" /><span className="truncate">{change.file}</span><span className="ml-auto shrink-0 text-amber-300">{section === 'untracked' ? 'U' : section === 'staged' ? change.status[0] : change.status[1]}</span>
+                    </button>
+                    <button type="button" aria-label={`${section === 'staged' ? 'Unstage' : 'Stage'} ${change.file}`} disabled={busy} onClick={() => void run(section === 'staged' ? 'unstage' : 'stage', change.file)} className="rounded p-1 text-neutral-400 hover:bg-white/10 disabled:opacity-40">{section === 'staged' ? <Minus className="size-3" /> : <Plus className="size-3" />}</button>
                   </div>
                 ))}
-              </>
-            )}
-            {unstaged.length > 0 && (
-              <>
-                <div className="px-3 py-1.5 text-[10px] text-[#888] uppercase tracking-widest border-b border-[#1e1e1e] flex items-center justify-between">
-                  <span>Changes</span>
-                  <span className="text-[#e2c08d]">{unstaged.length}</span>
-                </div>
-                {unstaged.map((change, i) => (
-                  <div key={`u-${i}`} className="flex items-center gap-2 px-3 py-1 hover:bg-[#2a2d2e] transition-colors cursor-pointer group">
-                    {getStatusIcon(change.status)}
-                    <span className="text-xs text-[#cccccc] truncate flex-1 font-mono">{change.file}</span>
-                    <span className="text-[9px] font-bold font-mono" style={{ color: getStatusBadge(change.status).color }}>{getStatusBadge(change.status).letter}</span>
-                  </div>
-                ))}
-              </>
-            )}
-            {untracked.length > 0 && (
-              <>
-                <div className="px-3 py-1.5 text-[10px] text-[#888] uppercase tracking-widest border-b border-[#1e1e1e] flex items-center justify-between">
-                  <span>Untracked Files</span>
-                  <span className="text-[#888]">{untracked.length}</span>
-                </div>
-                {untracked.map((change, i) => (
-                  <div key={`ut-${i}`} className="flex items-center gap-2 px-3 py-1 hover:bg-[#2a2d2e] transition-colors cursor-pointer group">
-                    <FilePlus className="size-3.5 text-[#73c991]" />
-                    <span className="text-xs text-[#cccccc] truncate flex-1 font-mono">{change.file}</span>
-                    <span className="text-[9px] font-bold font-mono text-[#73c991]">U</span>
-                  </div>
-                ))}
-              </>
-            )}
-          </div>
-        )}
-        {isRepo && commits.length > 0 && (
-          <div className="border-t border-white/10">
-            <div className="px-3 py-1.5 text-[10px] uppercase tracking-widest text-[#888]">Graph</div>
-            {commits.map((commit, index) => (
-              <div key={commit.hash} className="flex items-start gap-2 px-3 py-1">
-                <span className="flex w-3 flex-col items-center">
-                  <span className={`mt-1 size-2 rounded-full ${commit.parents.length > 1 ? 'bg-[#d2a8ff]' : 'bg-[#7ee787]'}`} />
-                  {index < commits.length - 1 && <span className="mt-1 h-4 w-px bg-white/15" />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] text-[#d0d0d0]">{commit.subject}</span>
-                  <span className="font-mono text-[10px] text-[#6a6a6a]">{commit.hash}{commit.parents.length > 1 ? ' merge' : ''}</span>
-                </span>
-              </div>
+                {grouped[section].length > limits[section] && <button type="button" className="px-4 py-1 text-xs text-sky-300" onClick={() => setLimits((value) => ({ ...value, [section]: value[section] + 75 }))}>Show 75 more</button>}
+              </Fold>
             ))}
-          </div>
+            <Fold label="Graph" open={open.graph} toggle={() => setOpen((value) => ({ ...value, graph: !value.graph }))}>
+              {graph.isFetching && <p className="px-4 py-2 text-xs text-neutral-400">Loading history…</p>}
+              {graph.error && <p role="alert" className="p-3 text-xs text-rose-300">{graph.error.message}</p>}
+              {open.graph && graph.data && <GitHistory rows={graph.data.rows} />}
+            </Fold>
+          </>
         )}
       </div>
+      <Dialog open={discardOpen} onOpenChange={setDiscardOpen}>
+        <DialogContent>
+          <DialogTitle>Discard working changes?</DialogTitle>
+          <DialogDescription>VibeForge saves the discarded changes to a Git stash and keeps staged work in the index.</DialogDescription>
+          {grouped.untracked.length > 0 && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeUntracked} onChange={(event) => setIncludeUntracked(event.target.checked)} />Include {grouped.untracked.length} untracked files</label>}
+          <DialogFooter>
+            <button type="button" className="rounded border px-3 py-1.5" onClick={() => setDiscardOpen(false)}>Cancel</button>
+            <button type="button" className="rounded bg-rose-700 px-3 py-1.5 text-white disabled:opacity-40" disabled={busy || (!grouped.modified.length && !includeUntracked)} onClick={() => void run('discard-all')}>Discard changes</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

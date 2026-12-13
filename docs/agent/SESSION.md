@@ -18,6 +18,61 @@ Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`,
 
 ## Key Changes This Session
 
+### Saved VPS and database reconnect — 2026-12-13
+
+Opening Database or VPS restores the last saved profile and connects with the stored login. The editor is only for an actual change, and a blank password keeps the stored one. The YourDatabase VPS and its PostgreSQL database `your_db` are saved in the desktop connection file. The tunnel reaches schema `public`. Queries stay read-only until that option is turned off.
+
+Changed files
+
+- `src/features/remote/client.ts`, `src/features/remote/ConnectionProfiles.tsx`, `src/features/terminal/TerminalWorkbench.tsx`, `src/app/(app)/database/page.tsx`, and `src/app/(app)/vps/page.tsx`.
+
+### Source Control, workspace panels, and live database validation — 2026-12-13
+
+Source Control has Stage All, Unstage All, and Discard All. Discard retains the index, confirms whether to include untracked files, and leaves a recoverable Git stash. The lazy-loaded history renders colored branch and merge lanes with commit metadata. Git Diff opens the active changed file or the first available change and can select staged, working tree, and untracked variants.
+
+Output streams workspace tasks and agent commands. Problems shows Monaco markers and parsed Dart, Flutter, and TypeScript diagnostics and opens the affected location. Agent Logs lists runs and tool outcomes from local chat history, grouped by project. The bottom panel closes independently of shell sessions. Chat no longer creates debug artifacts in the Git working tree.
+
+Database now supports connection URI imports, Unix sockets, a custom TLS CA, connection tests before save, SSH key passphrases, and an available system SSH agent. The PostgreSQL and MySQL/MariaDB browser groups supported objects and shows indexes, constraints, and triggers. The query tool supports selection, EXPLAIN, session history, and CSV export of displayed rows.
+
+Mac Intel desktop evidence
+
+- The Git fixture included staged, unstaged, and untracked changes plus a merge. Desktop actions and packaged API checks verified bulk stage/unstage, stash-backed discard with staged work preserved, and correct diffs for each file state. The graph was inspected visually.
+- A real Dart analysis run produced a type error in Output and Problems. Selecting the problem opened Monaco at line 1, column 27. The packaged runner also stopped a process before its delayed write. A Debug fixture produced a command failure visible in the Agent Logs and Agent commands output channels.
+- The VPS application configuration supplied valid credentials. The packaged UI reached the real PostgreSQL server through SSH, opened `public` and table metadata, and ran a constant read-only query. No production writes were made. The live test profiles were removed from isolated application data.
+- Packaged tests covered MySQL pre-save connection and metadata, MariaDB queries, both Unix socket transports, and PostgreSQL custom-CA TLS with an untrusted-CA failure case. Desktop UI verified URI import and the MySQL Test connection button.
+- The production build, TypeScript, and 16 automated tests passed. ESLint reported 0 errors and 69 warnings. The tested build was installed in `/Applications/VibeForge.app`. The previous build is retained in `release/workspace-panels/previous-installed/`.
+
+Changed files
+
+- Git and panel UI — `src/app/(app)/workspace/{page.tsx,components/GitDiffPanel.tsx,components/GitHistory.tsx,components/GitSourceControl.tsx,components/WorkspaceRunPanels.tsx}`, `src/app/api/workspace/git/{action,status}/route.ts`, and `src/lib/git-parse.ts`.
+- Output, diagnostics, and logs — `src/app/api/workspace/terminal/run/route.ts`, `src/app/api/ai/chat/route.ts`, `src/stores/workspace.store.ts`, `src/lib/workspace-diagnostics.ts`, and `src/lib/workspace-diagnostics.test.ts`.
+- Database and SSH — `src/app/(app)/database/page.tsx`, `src/app/api/remote/database/route.ts`, `src/features/remote/{client.ts,ConnectionProfiles.tsx}`, `src/lib/remote/{profiles,database,ssh}.ts`, and `src/lib/database-read-only.ts`.
+- Documentation — `README.md`, `docs/agent/NEXT_ACTION.md`, and `docs/agent/SESSION.md`.
+
+### Workspace, SSH, and database workbenches — 2026-12-13
+
+The workspace hamburger opens the app sidebar. Plan, Ask, and Debug have separate visual treatments, and Build uses the edited draft from its own chat. Changed-file cards open Monaco on the edited line. Agent command output streams into the terminal panel alongside independent interactive shells. Source Control loads its branch graph on demand and folds staged, modified, and untracked files independently.
+
+VPS and Database live in the sidebar. VPS profiles pin SSH host keys and expose interactive shell tabs, a process monitor, and Linux resource snapshots. Database profiles connect directly or via a saved VPS and open PostgreSQL/MySQL schemas, relations, routines, and SQL results. Read-only query mode runs in a read-only transaction and rejects statements that could otherwise commit writes or export server-side files.
+
+| Scenario | Mac desktop evidence |
+|---|---|
+| Chat and editor | Saved and tested a local provider with NocoDB off. The fixture received the edited Plan in Build. The draft survived switching chats. Ask blocked edits and shell commands. Debug showed the failed command and its patch. The chat card selected line 90 in Monaco. Allow and Skip applied only the approved edit. Stop and switching chats ended the slow provider requests within about 1.2 and 1.5 seconds. |
+| Terminal and Git | Two native PTYs ran concurrently with independent directories. Verified input, resize, and Ctrl+C. Desktop UI showed Agent output and separate shell tabs. Verified collapsible Git sections, staging and unstaging a filename with spaces, opening a staged diff, and merge/branch lanes in the on-demand graph. |
+| Live VPS | Verified fingerprint enforcement, password login, interactive `whoami`, live resource metrics, and `htop` in a separate tab. A mismatched host key was rejected before authentication. |
+| Database | Separate PostgreSQL and MySQL containers passed direct and SSH tunnel tests, including schema discovery, table columns, view and function catalogs, routine definitions, SQL results, and read-only DML/DDL rejection. Ran a function in both database UIs and saw `42`. The provided VPS tunnel reached its PostgreSQL server, which rejected authentication for the supplied database account. |
+
+Production build and Mac Intel packaging passed. TypeScript passed, all 15 automated tests passed, and ESLint reported 0 errors and 67 warnings. The packaged app was installed locally. It has no Developer ID signature. The previous installation was retained in `release/workbench-mac/previous-installed/`. Chat was tested with a local provider fixture. Test-only live connection profiles were removed from the isolated desktop data folder.
+
+Changed files
+
+- Desktop and dependencies — `desktop/main.cjs`, `desktop/stage-server.cjs`, `next.config.ts`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, and `scripts/prepare-pty.cjs`.
+- Workspace — `src/app/(app)/workspace/page.tsx`, `agent/modes.ts`, `components/AiMessageBubble.tsx`, `components/GitSourceControl.tsx`, `components/WorkspaceChatPane.tsx`, `components/WorkspaceComposer.tsx`, and `src/stores/workspace.store.ts`. Removed `components/WorkspaceTerminal.tsx`.
+- Terminal and agent — `src/app/api/ai/chat/route.ts`, `src/app/api/workspace/terminal/session/route.ts`, `src/features/terminal/TerminalView.tsx`, `src/features/terminal/TerminalWorkbench.tsx`, `src/features/terminal/agent-output.ts`, `src/lib/agent-changes.ts`, `src/lib/agent-file-edit.ts`, and `src/lib/remote/terminal.ts`.
+- Git — `src/app/api/workspace/git/action/route.ts`, `src/app/api/workspace/git/diff/route.ts`, `src/app/api/workspace/git/status/route.ts`, `src/lib/git-parse.ts`, and `src/lib/git-parse.test.ts`.
+- Navigation and remote workbenches — `src/app/(app)/layout.tsx`, `src/app/(app)/database/page.tsx`, `src/app/(app)/vps/page.tsx`, `src/components/layout/Sidebar.tsx`, `src/stores/ui.store.ts`, `src/app/api/remote/{database,profiles,vps}/route.ts`, `src/features/remote/{client.ts,ConnectionProfiles.tsx}`, `src/lib/remote/{database,local-request,profiles,ssh,vps}.ts`, `src/lib/database-read-only.ts`, and `src/lib/database-read-only.test.ts`.
+- Documentation — `README.md`, `docs/agent/NEXT_ACTION.md`, and `docs/agent/SESSION.md`.
+
 ### Repository cleanup and desktop agent E2E — 2026-12-12
 
 Root agent instructions now start at [AGENTS.md](../../AGENTS.md). The implementation workflow, bootstrap prompt, recovery steps, session notes, and backlog live under `docs/agent/`. Claude and Cursor use short pointers. The README lists all 23 mentions from the workspace menu and documents the desktop release flow.

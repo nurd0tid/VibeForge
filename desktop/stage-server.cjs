@@ -1,10 +1,12 @@
 const fs = require('fs');
 const path = require('path');
+const { createRequire } = require('module');
 const { preparePty } = require('../scripts/prepare-pty.cjs');
 
 const root = path.join(__dirname, '..');
 const standalone = path.join(root, '.next', 'standalone');
 const dest = path.join(__dirname, 'server');
+const planted = new Set();
 
 if (!fs.existsSync(path.join(standalone, 'server.js'))) {
   console.error('Missing .next/standalone. Run pnpm build first.');
@@ -19,7 +21,7 @@ fs.cpSync(path.join(root, 'public'), path.join(dest, 'public'), { recursive: tru
 // inside the pnpm store, and that store is removed below.
 plantPackage('material-icon-theme');
 plantPackage('prettier');
-plantPackage('mysql2');
+plantPackage('mysql2', root, true);
 hoistNodeModules(path.join(dest, 'node_modules'));
 // Next also links external packages from .next/node_modules back to the
 // standalone pnpm store. Those links resolve to different relative paths in
@@ -35,12 +37,31 @@ if (fs.existsSync(tracedModules)) {
 pointServerAtItself(path.join(dest, 'server.js'));
 console.log('Staged the desktop server.');
 
-const planted = new Set();
+function locatePackage(name, from) {
+  const base = from ? path.join(from, 'package.json') : path.join(root, 'package.json');
+  try {
+    const entry = createRequire(base).resolve(name);
+    let dir = path.dirname(entry);
+    while (true) {
+      const manifest = path.join(dir, 'package.json');
+      if (fs.existsSync(manifest) && JSON.parse(fs.readFileSync(manifest, 'utf8')).name === name) return dir;
+      const parent = path.dirname(dir);
+      if (parent === dir) return null;
+      dir = parent;
+    }
+  } catch {
+    return null;
+  }
+}
 
-function plantPackage(name) {
+function plantPackage(name, from, nested) {
   if (planted.has(name)) return;
+  const source = locatePackage(name, from) || locatePackage(name, root);
+  if (!source) {
+    console.error(`Could not find ${name} to include in the desktop server.`);
+    process.exit(1);
+  }
   planted.add(name);
-  const source = fs.realpathSync(path.join(root, 'node_modules', name));
   const destination = path.join(dest, 'node_modules', name);
   fs.rmSync(destination, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -54,13 +75,10 @@ function plantPackage(name) {
       fs.cpSync(source, full, { recursive: true, dereference: true });
     }
   }
+  if (!nested) return;
   // A copied package does not bring the pnpm siblings it requires.
-  // Those have to sit in the server node_modules or the installed app
-  // crashes while loading the driver.
-  const manifest = path.join(source, 'package.json');
-  if (!fs.existsSync(manifest)) return;
-  const dependencies = JSON.parse(fs.readFileSync(manifest, 'utf8')).dependencies || {};
-  for (const dependency of Object.keys(dependencies)) plantPackage(dependency);
+  const dependencies = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).dependencies || {};
+  for (const dependency of Object.keys(dependencies)) plantPackage(dependency, source, true);
 }
 
 function packageEntries(directory) {

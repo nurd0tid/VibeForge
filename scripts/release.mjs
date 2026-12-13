@@ -5,6 +5,19 @@ function run(command) {
   return execSync(command, { encoding: 'utf8' }).trim();
 }
 
+function publishedRelease(tag) {
+  try {
+    const raw = execSync(`gh release view ${tag} --json isDraft`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return !JSON.parse(raw).isDraft;
+  } catch (error) {
+    const message = String(error.stderr || '');
+    if (/release not found/i.test(message)) return false;
+    console.error('Could not check whether this version was already published.');
+    if (message.trim()) console.error(message.trim());
+    process.exit(1);
+  }
+}
+
 const app = JSON.parse(readFileSync('package.json', 'utf8'));
 const desktop = JSON.parse(readFileSync('desktop/package.json', 'utf8'));
 
@@ -32,13 +45,24 @@ if (branch.includes('[ahead')) {
 }
 
 const tag = `v${app.version}`;
-try {
-  run(`git rev-parse --verify refs/tags/${tag}`);
-  console.error(`${tag} already exists.`);
-  console.error('Raise the version in package.json and desktop/package.json, commit, push, then run pnpm release again.');
-  process.exit(1);
-} catch {
-  // The tag is free.
+const hasLocalTag = () => {
+  try {
+    execSync(`git rev-parse --verify --quiet refs/tags/${tag}`, { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+const hasRemoteTag = () => Boolean(run(`git ls-remote --tags origin refs/tags/${tag}`));
+if (hasLocalTag() || hasRemoteTag()) {
+  if (publishedRelease(tag)) {
+    console.error(`${tag} is already published.`);
+    console.error('Raise the version in package.json and desktop/package.json, commit, push, then run pnpm release again.');
+    process.exit(1);
+  }
+  console.log(`${tag} did not publish. Replacing that tag with the current commit.`);
+  if (hasRemoteTag()) execSync(`git push origin :refs/tags/${tag}`, { stdio: 'inherit' });
+  if (hasLocalTag()) execSync(`git tag -d ${tag}`, { stdio: 'inherit' });
 }
 
 execSync(`git tag ${tag}`, { stdio: 'inherit' });

@@ -145,11 +145,13 @@ Database profiles accept host and port, connection URIs, and local Unix sockets.
 
 Installed apps only notice an update after a published GitHub Release exists, with a version higher than the one they have, and with the `.dmg` and `.exe` attached. A draft release does not notify anyone.
 
-1. Set the same higher version in `package.json` and `desktop/package.json`. For an upgrade from `0.1.16`, use `0.1.16`.
+1. For a new update, set the same higher version in `package.json` and `desktop/package.json`.
 2. Commit that change and push `main`.
 3. Run `pnpm release`. That command runs typecheck, lint, tests, and the production build. It creates the tag only if those pass.
 
-That creates and pushes the matching tag, such as `v0.1.16`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
+That pushes the matching tag, such as `v0.1.16`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
+
+If that build fails, keep the same version. The next `pnpm release` replaces the unpublished tag. Raise the version only after a release has actually been published.
 
 ---
 

@@ -18,6 +18,10 @@ Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`,
 
 ## Key Changes This Session
 
+### Retry a failed release on the same version — 2026-12-13
+
+The Mac merge rejected `node-pty`'s `spawn-helper` because that binary has no `.node` or `.dylib` suffix. `x64ArchFiles` now includes it. `pnpm release` replaces an unpublished tag instead of requiring a higher version. `v0.1.16` is the current version and its Mac job failed before this fix.
+
 ### Mac universal package links — 2026-12-13
 
 `desktop/stage-server.cjs` now copies the traced `mysql2`, `pg`, `ssh2`, and `node-pty` folders into the desktop server instead of leaving links back to `.next/standalone`. Those links made the Intel and Apple Silicon file lists disagree, so the universal Mac build stopped before publish. The `v0.1.16` tag was already pushed and its Mac job failed.

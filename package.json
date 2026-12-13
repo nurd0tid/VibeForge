@@ -120,7 +120,7 @@
       "icon": "public/icon.png",
       "identity": null,
       "artifactName": "VibeForge-${version}-mac.${ext}",
-      "x64ArchFiles": "*.{node,dylib}",
+      "x64ArchFiles": "{*.node,*.dylib,spawn-helper}",
       "target": [
         { "target": "dmg", "arch": ["universal"] },
         { "target": "zip", "arch": ["universal"] },

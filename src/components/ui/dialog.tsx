@@ -39,6 +39,8 @@ function DialogOverlay({
   )
 }
 
+const subscribeNever = () => () => {}
+
 function DialogContent({
   className,
   children,
@@ -47,8 +49,8 @@ function DialogContent({
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
 }) {
-  const [mounted, setMounted] = React.useState(false)
-  React.useEffect(() => { setMounted(true) }, [])
+  // Portals render only on the client: nothing during server rendering and hydration.
+  const mounted = React.useSyncExternalStore(subscribeNever, () => true, () => false)
   if (!mounted) return null
   return (
     <DialogPortal>
@@ -125,7 +127,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-heading text-base leading-none font-medium",
+        "font-heading pr-8 text-base leading-none font-medium", // pr-8: a long title stops before the Close button
         className
       )}
       {...props}

@@ -5,12 +5,16 @@ import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  // The resolved theme, so toasts always match the app even when it follows the system setting.
+  const { resolvedTheme } = useTheme()
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={(resolvedTheme === "light" ? "light" : "dark") as ToasterProps["theme"]}
       className="toaster group"
+      // In the empty title bar strip (macOS) or at the top edge: never over a composer, a Save button or the status bar.
+      position="top-center"
+      offset={{ top: 4 }}
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />
@@ -34,11 +38,13 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          "--width": "min(560px, 60vw)",
+          WebkitAppRegion: "no-drag",
         } as React.CSSProperties
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast: "cn-toast px-3! py-2!",
         },
       }}
       {...props}

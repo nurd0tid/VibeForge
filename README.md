@@ -1,248 +1,132 @@
 # VibeForge
 
-![VibeForge Banner](./public/banner.png)
+![VibeForge](./public/banner.png)
 
-**VibeForge** is an open-source AI coding workspace. The window is an agent chat with an editor, file tree, terminal, and in-app browser beside it. Tasks, plans, schedules, and logs stay in NocoDB once you connect it. A memory bank in the project folder lets a later model continue the work without the old chat.
+VibeForge is a free, open-source, local-first desktop workspace for designing, building and shipping apps. It brings these tools into one window, all working on the same project:
 
-You can open the app before any of that is configured. Connect a model when you want the agent to run. Connect NocoDB when you want projects and tasks to be saved.
+- a design editor;
+- a visual Flutter builder;
+- a code editor with an AI agent;
+- an API client;
+- Docker, database and SSH workbenches;
+- task planning.
 
-## Who it is for
+No account is required, and the core tools run on your own computer.
 
-VibeForge is for a person who wants the coding agent on their own computer, next to the files it is changing. A chat window can suggest a patch, then the person still has to copy it into the project. VibeForge opens the folder, lets the agent read and edit it, and can wait for approval before anything is written.
+## Showcase
 
-It is not a hosted IDE. You bring your own model key. Task tracking in NocoDB is optional.
+### Design Studio
 
-## Try it
+A three-screen finance app designed from a blank document in Design Studio. It uses components, auto layout, vectors and images, and every layer stays editable.
 
-A folder on your computer is enough to open the workspace. A model key is the next step, and only when you want the agent to answer. NocoDB is optional.
+![Design Studio: building the finance design (12× speed)](./docs/overview/evidence/acceptance/design-finance-recording/video/finance-design-creation-12x.gif)
 
-**Without cloning this repository**
+![Design Studio: the finished, editable finance design](./docs/overview/evidence/acceptance/design-finance-recording/screenshots/finance-05-all-screens.png)
 
-Open the [latest release](https://github.com/nurd0tid/VibeForge/releases/latest). Leave the two Source code links alone.
+The editable design file and its images are in [`design-finance-recording/`](./docs/overview/evidence/acceptance/design-finance-recording/). The GIF is a 12× time-lapse of the real GUI run, scripted with the same controls a user clicks.
 
-- Mac, Intel or Apple Silicon: `VibeForge-0.1.18-mac.dmg`. Open it, then drag VibeForge to Applications. The `.zip` and `.tar.gz` beside it are the same app.
-- Windows: `VibeForge-0.1.18-windows.exe`. Open it and the app installs.
-- Linux is not in this release. Clone the repository and run the commands below.
+### Flutter Builder
 
-The app is not signed. The first time macOS says it is from an unidentified developer, right-click VibeForge and choose Open.
+The same finance app was built by hand in Flutter Builder, widget by widget, rather than converted from the design. It has:
 
-**Inside the app**
+- reusable components;
+- real navigation between the three screens;
+- working chart tabs and a deposit-method choice;
+- responsive layout;
+- generated Dart that runs with the standard Flutter tools.
 
-1. Choose **Open project** and pick a folder.
-2. Open **Providers** and connect one model. Until you do, the agent cannot reply.
-3. Stop there. Projects, tasks, and logs stay empty until NocoDB is connected in Settings.
+![Flutter Builder: building the finance app](./docs/overview/evidence/acceptance/builder-finance-manual/builder-build.gif)
 
----
+![Flutter Builder: the finished app in the Builder](./docs/overview/evidence/acceptance/builder-finance-manual/builder.png)
 
-## 🌟 Key Features
+The editable Builder project and the complete Flutter source project are in [`builder-finance-manual/`](./docs/overview/evidence/acceptance/builder-finance-manual/). All financial data in these examples is fictional.
 
-- **Workspace IDE**: A fully featured environment with a file explorer, Monaco Editor, multi-tab editing, built-in terminal, and Git source control.
-- **AI Agent Chat**: A streaming AI assistant with autonomous tool execution. Features a structured diff viewer (inline + side-by-side) with Accept/Reject controls and active context tracking.
-- **Transparent Agent Activity**: Actionable tool-call cards showing file reads, edits, folder browsing, terminal commands, and memory bank operations—all organized in collapsible accordions.
-- **Integrated Task Management**: A Kanban board with "Play Task" functionality, multi-select batch play, Pending/Done filter tabs, and an AI Task Creator.
-- **Memory Bank**: `/init-memory` writes the project brain into `.vibeforge/`, including the brief, the next action, locked modules, and an append-only daily log. The guide is [docs/agent/VIBE_CODING.md](./docs/agent/VIBE_CODING.md).
-- **Provider Agnostic**: Use any provider! OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Mistral, Groq, Ollama, LM Studio, or any OpenAI-compatible endpoint.
-- **VPS Workbench**: Save multiple SSH hosts, open interactive shell tabs, and inspect CPU load, memory, disk usage, uptime, and processes from the sidebar.
-- **Database Workbench**: Explore schemas, tables, views, functions, and procedures in PostgreSQL or MySQL. Run SQL over a direct connection or a saved VPS tunnel.
-- **NocoDB Persistence**: All your Projects, Tasks, Daily Logs, Weekly Logs, Schedules, and Agent Runs are securely synced to NocoDB (Cloud or Self-Hosted). Use AI skills like `@create-task` and `@schedule` to instantly convert plans into NocoDB records.
-- **Auto/Manual Diff Approval**: Toggle in Settings. Manual mode requires your explicit approval for code changes, while Auto mode applies them instantly.
-- **Context Management**: Visual token usage progress bar, automatic context compaction at 90% threshold, and manual `/compact` command.
-- **MCP Support**: Configure external Model Context Protocol (MCP) servers in Settings to extend the agent's capabilities (e.g., direct docs fetching via Context7).
-- **23 Agent Skill Mentions**: Select workflow instructions and references from the chat's `@` menu.
+## What is inside
 
-## Preview
+| Workbench | What it does |
+|---|---|
+| **Design Studio** | An infinite canvas with pages, frames, layers and the usual shapes, pen and vector editing. It has fills, strokes and effects; text; auto layout and constraints; components, instances and variants; and prototyping. It exports PNG (with transparency), JPG, SVG and PDF, and can import `.fig` files. A design works on its own, or can be linked to a project. |
+| **Flutter Builder** | A widget palette and tree, a device canvas with a device catalog, and an inspector. It has reusable components, state, actions and navigation, and API data binding. It turns designs into Flutter pages through a review step. The output is ordinary Dart that you can edit by hand without losing those changes. It also has a Flutter Web preview, and runs on devices and simulators through your own Flutter SDK. |
+| **Code Workspace** | Monaco editor with TypeScript and Dart language servers (diagnostics, go to definition, references, rename with preview, symbols), file explorer, search, Git, terminal, problems and output panels, and an in-app browser. An AI agent edits through reviewable diffs. |
+| **AI agent** | Works in every workbench, with its own tools for each. It uses your own provider: OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Groq, Ollama, LM Studio or any OpenAI-compatible endpoint. It asks for approval before it writes, and keeps project memory in `.vibeforge/`. |
+| **API Workbench** | Collections, environments and variables; HTTP, GraphQL (with schema browser) and WebSocket. It also has auth, tests, a collection runner, history, and cURL and Postman import and export. No project is needed. |
+| **Docker Workbench** | Containers, images, volumes, networks, Compose stacks, logs, a shell inside containers, and metrics. It works with OrbStack, Docker Desktop, Colima, Rancher Desktop, Podman, Docker Engine or WSL 2. VibeForge never changes your global Docker context. |
+| **Database and VPS** | PostgreSQL and MySQL with SSH tunnels, a schema browser and read-only-first queries. SSH hosts with fingerprint checks, shells, monitoring, SFTP files, process signals and port forwards. |
+| **Planning** | Projects, a Kanban board with "Play Task" (the agent works the task), a planner, a schedule and logs. These are stored in NocoDB when you connect one, and are optional. |
+| **Setup Center** | Detects Flutter, Android, Xcode, CocoaPods, Docker, Git and Node.js. It explains what is missing and guides each installation. Nothing is installed without your approval. |
 
-![Workspace](./docs/readme/workspace.png)
+## Install
 
-The first screen asks which project to open. Pick a folder on this computer, or clone a repository. Connect GitHub on that screen to see your own repos, including private ones.
+Download the latest build from [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases/latest):
 
-![Projects](./docs/readme/projects.png)
+- **macOS:** the `.dmg`. Open it and drag VibeForge to Applications. The build is not signed, so the first time, right-click the app and choose **Open**.
+- **Windows:** the `.exe` installer.
+- **Linux:** no build yet. Run it from source (below).
 
-Projects, tasks, and logs stay quiet until NocoDB is connected in Settings. An empty list is the first-run state, not a failure.
+The installed app checks GitHub for new releases. **Update** downloads the new installer.
 
-![Providers](./docs/readme/providers.png)
+Optional tools, each needed only for its own workbench:
 
-Connect a model from Providers. The workspace can plan and edit after that. Settings is where the NocoDB base is saved, and it stays on "Not set" until the test succeeds.
+- the [Flutter SDK](https://docs.flutter.dev/get-started/install) for running Flutter apps;
+- a Docker engine for the Docker Workbench;
+- a model provider for the AI agent;
+- [NocoDB](https://nocodb.com) to save projects and tasks.
 
-## 🛠️ Tech Stack
+The Setup Center inside the app checks each of these.
 
-| Layer | Technology |
-|-------|-----------|
-| **Framework** | Next.js 16 (App Router) |
-| **UI** | React 19, Tailwind CSS v4, shadcn/ui (via `@base-ui/react`) |
-| **State** | Zustand (Persisted) |
-| **Data Fetching**| TanStack React Query |
-| **Editor** | Monaco Editor (`@monaco-editor/react`) |
-| **Database** | NocoDB REST API v1 |
-| **Icons** | Lucide React |
-
----
-
-## 🚀 Getting Started
-
-### Open the app first
-
-Download a build from [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases), or run `pnpm dev` from this repo and open [http://localhost:3456](http://localhost:3456). The workspace opens even when NocoDB is not connected. Dashboard, Projects, Tasks, Planner, Schedule, Logs, and Agents stay empty until Settings has a base that answers.
-
-### NocoDB, when you want projects and logs saved
-
-VibeForge stores projects, tasks, plans, schedules, logs, and agent runs in **NocoDB**. Skip this until you need those pages.
-
-#### Option A: NocoDB Cloud (Easiest & Free)
-1. Go to [app.nocodb.com](https://app.nocodb.com/) and Sign Up/Log In.
-2. Create a new **Base** (database).
-3. Get your API token from: **Team & Settings → Tokens → Add Token**.
-4. Your Base URL is `https://app.nocodb.com`.
-5. Get your `Workspace ID` and `Base ID` from the URL: `https://app.nocodb.com/#/nc/{WORKSPACE_ID}/{BASE_ID}`.
-
-#### Option B: Self-Hosted (Docker)
-1. Run NocoDB locally:
-   ```bash
-   docker run -d --name nocodb -p 8080:8080 nocodb/nocodb:latest
-   ```
-2. Open [http://localhost:8080](http://localhost:8080) and create an account, workspace, and base.
-3. Get your API token from **Team & Settings → Tokens → Add Token**.
-4. Extract IDs from the URL as above. Your Base URL is `http://localhost:8080`.
-
-### Setup Instructions
-
-1. **Install Dependencies**
-   ```bash
-   pnpm install
-   ```
-
-2. **Run the App**
-   ```bash
-   pnpm dev
-   ```
-   Open [http://localhost:3456](http://localhost:3456), then choose **Open project**. Port **3456** keeps the workspace off the port your own projects usually use.
-
-3. **Connect a model** from Providers when you want the agent to reply. This is the only required configuration after the folder.
-
-4. **Optional: save projects and tasks in NocoDB.** Open Settings, enter the base URL, workspace ID, base ID, and API token, then choose Save and test. Until that connection answers, Projects, Tasks, Planner, and Schedule stay empty.
-
-### Desktop app
-
-`pnpm dev` runs VibeForge in a browser. The desktop installer includes the workspace and checks GitHub for a newer release on launch. **Update** downloads the installer and opens it. **Later** dismisses the notice, and **VibeForge → Check for Updates** runs the check again.
-
-### VPS and Database
-
-Open the workspace menu to show the app sidebar. In **VPS**, save a host, compare the detected SSH fingerprint with a trusted copy, and open a shell or process monitor. In **Database**, save a PostgreSQL or MySQL profile. Select a saved VPS as the tunnel when the database address only resolves from the remote host. Queries start in read-only mode, and profiles and their credentials are stored locally in the app data folder.
-
-Database profiles accept host and port, connection URIs, and local Unix sockets. Use **Test connection** before saving and supply a trusted CA certificate when the server uses a private CA. The schema browser shows table columns, indexes, constraints, triggers, and supported views and routines. The query tool can run selected SQL, explain execution plans, recall queries from the current session, and export displayed results as CSV.
-
-### Workspace panels
-
-**Output** runs workspace commands and shows stdout, stderr, and exit status. Select **Agent commands** to follow commands from a chat run. **Problems** combines editor diagnostics with Dart, Flutter, and TypeScript analysis output. Select a problem to jump to its source. **Git Diff** compares staged, working, or untracked files, and **Agent Logs** opens recorded runs in their original chats.
-
-**Discard All** in Source Control keeps staged work and saves discarded working changes to a Git stash. The confirmation lets you include untracked files.
-
-### Publishing an update
-
-Installed apps only notice an update after a published GitHub Release exists, with a version higher than the one they have, and with the `.dmg` and `.exe` attached. A draft release does not notify anyone.
-
-1. For a new update, set the same higher version in `package.json` and `desktop/package.json`.
-2. Commit that change and push `main`.
-3. Run `pnpm release`. That command runs typecheck, lint, tests, and the production build. It creates the tag only if those pass.
-
-That pushes the matching tag, such as `v0.1.18`. GitHub Actions builds and publishes the Mac and Windows installers. The update card appears in older desktop builds after the release is published.
-
-If that build fails, keep the same version. The next `pnpm release` replaces the unpublished tag. Raise the version only after a release has actually been published.
-
----
-
-## ⚡ Performance Optimization
-
-For the fastest, most lightweight workspace experience (especially when streaming large outputs), we highly recommend running the production build:
+## Run from source
 
 ```bash
-pnpm build
-pnpm start
+pnpm install
+pnpm dev
 ```
 
-*This drastically reduces memory usage, eliminates hot-reloads, and provides a near-instant IDE response.*
+```bash
+pnpm desktop
+```
 
----
+`pnpm dev` serves the app at `http://localhost:3456`; `pnpm desktop` opens the desktop window against it. To build a local macOS installer for your own architecture, run `pnpm desktop:installer:mac`. It needs Node.js and Rust (with Cargo), and the output is under `release/`.
 
-## ⌨️ Shortcuts & Commands
+| Command | Purpose |
+|---|---|
+| `pnpm run typecheck` | TypeScript |
+| `pnpm run lint` | ESLint |
+| `pnpm test` | Unit tests |
+| `pnpm build` | Production build |
 
-### Workspace Shortcuts
+## First steps
+
+1. Choose **Open project** and pick a folder, or open Design Studio or the API Workbench, which need no folder.
+2. Open **Providers** and add a model when you want the agent to work.
+3. To keep projects, tasks and logs, open **Settings** and connect NocoDB: NocoDB Cloud, or self-hosted with `docker run -d --name nocodb -p 8080:8080 nocodb/nocodb:latest`.
+
+## Shortcuts
+
 | Shortcut | Action |
-|----------|--------|
-| `Ctrl+S` / `Cmd+S` | Save active file |
-| `Enter` | Send chat message |
-| `Shift+Enter` | New line in chat |
-| `@` | Trigger skill/file context menu |
-| `#` | Trigger file search |
-| `/` | Trigger command menu |
+|---|---|
+| `⌘⇧P` / `Ctrl+Shift+P` | Command palette (navigation and actions) |
+| `⌘N` / `Ctrl+N` | New agent chat |
+| `⌘O` / `Ctrl+O` | Open folder |
+| `⌘P` / `Ctrl+P` | Go to file |
+| `⌘J` / `Ctrl+J` | Toggle the terminal |
+| `⌘S` / `Ctrl+S` | Save |
+| `⌘,` / `Ctrl+,` | Settings |
 
-### Chat Commands
-| Command | Action |
-|---------|--------|
-| `/new` | Start a new chat session |
-| `/clear` | Clear conversation history |
-| `/sessions` | View saved sessions |
-| `/compact` | Compress LLM context |
-| `/mcp-list` | View connected MCP servers |
-| `/init-memory` | Initialize memory bank for current project |
+Menu commands work from every page. In chat, `/` opens commands (`/compact`, `/init-memory` and others), `@` opens skills and `#` attaches a file.
 
-### AI Skills (@ mentions)
-| Skill | Action |
-|-------|--------|
-| `@create-task` | Parse a plan or `#file.md` and create atomic tasks in NocoDB. Tasks appear on the `/tasks` Kanban board. |
-| `@schedule` | Parse a plan or `#file.md` and create schedule records in NocoDB. Schedules appear on the `/schedule` page. |
-| `@planning` | Generate a structured development plan from an objective. |
-| `@review-code` | Review code changes for quality and correctness. |
-| `@debugging` | Debug and fix errors using Doubt-Driven Development. |
-| `@update-memory-bank` | Update the project memory bank (UMB). |
-| `@task-play-workflow` | Execute the full task play workflow. |
-| `@audit` | Review the change against the project memory and the done criteria. |
-| `@security` | Check secrets, auth, and logs without printing secret values. |
-| `@cicd` | Review the release and deploy path. |
-| `@api` | Review an API change for contracts and errors. |
-| `@next-action` | Write the single next move into the memory bank. |
-| `@daily-log` | Append a session to the daily log. |
-| `@update-context` | Update project context. |
-| `@context-engineering` | Review and optimize project context. |
-| `@frontend-ui-engineering` | Build UI components and pages. |
-| `@structured-file-editing` | Edit files with search and replace. |
-| `@diff-viewer` | Review code changes. |
-| `@nocodb-persistence` | Work with NocoDB records. |
-| `@mcp-tooling` | Work with MCP server tools. |
-| `@regression-guard` | Check for regressions. |
-| `@documentation-update` | Update project documentation. |
-| `@definition-of-done` | Verify the task's completion criteria. |
+## Architecture
 
----
+Electron and Next.js 16 (React 19, Tailwind CSS v4, shadcn/ui on Base UI) form the shell. A local server, reachable only from the app window, handles the file, Git, terminal, database and Docker work. Native work, such as SSH, Docker, Flutter, API requests and `.fig` parsing, runs in the Electron main process behind validated IPC. A Rust visual core handles design geometry. Credentials stay in local app data and are never sent to the model without consent. More in [docs/architecture/system-architecture.md](./docs/architecture/system-architecture.md).
 
-## 🤖 AI Provider Setup
+## Documentation
 
-1. Navigate to the **Providers** page in VibeForge.
-2. Click **Add Provider**. Select a preset (OpenAI, Anthropic, Gemini, etc.) or use Custom.
-3. Enter your Base URL, API Key, and Default Model.
-4. Set Context Window and Max Output Tokens (use `-1` for provider defaults).
-5. Click **Test Connection** to verify it works, then save.
+- Start at [INDEX.md](./INDEX.md).
+- Contributors and AI agents: [AGENTS.md](./AGENTS.md).
+- The product requirements: the [master contract](./docs/overview/VIBEFORGE_MASTER_CONTRACT_V4.md).
+- What is built and verified: the [feature ledger](./docs/overview/FEATURE_PARITY_LEDGER.md).
 
----
+## License and credit
 
-## 📖 Documentation
+VibeForge is released under the [MIT License](./LICENSE). It was created by Muhamad Nur ([nurd0tid](https://github.com/nurd0tid)). Official builds are free on [GitHub Releases](https://github.com/nurd0tid/VibeForge/releases). Copies distributed by others are not official releases. See [NOTICE](./NOTICE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-All documentation is browsable directly inside the **Docs** page within the app. Categories include:
-- Architecture & Tech Stack
-- AI & MCP Integration
-- AI Agent Workflows & Skills
-- UI/UX Standards
-- Database Schemas
-- Prompt Templates & Checklists
-
-## License
-
-VibeForge is released under the [MIT License](./LICENSE). You can use it, change it, and contribute to it.
-
-## 🤝 Contributing
-
-Contributions are heavily encouraged! Before submitting a Pull Request, please read our [CONTRIBUTING.md](./CONTRIBUTING.md) and ensure you align with the rules set in `AGENTS.md`.
-
----
-
-*Built for developers who want the power of autonomous AI with the safety of a structured, observable environment.*
+Contributions are welcome; read [CONTRIBUTING.md](./CONTRIBUTING.md) first.

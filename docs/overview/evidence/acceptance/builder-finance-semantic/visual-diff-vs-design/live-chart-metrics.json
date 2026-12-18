@@ -1,0 +1,23 @@
+{
+  "reference": "docs/overview/evidence/acceptance/design-finance-components/exports/Live Chart@2x.png",
+  "threshold": 40,
+  "window": 8,
+  "screens": {
+    "live-chart": {
+      "mae": 29.98,
+      "mismatch_pct": 18.95,
+      "ssim": 0.6996,
+      "export": "docs/overview/evidence/acceptance/builder-finance-semantic/web-runtime/375x812/Live Chart.png",
+      "reference_rect": [
+        0,
+        0,
+        750,
+        1624
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  }
+}

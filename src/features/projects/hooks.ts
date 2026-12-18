@@ -1,12 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Project, NocoDBListResponse } from '@/types';
+import { responseError } from '@/lib/response-error';
 
 export function useProjects() {
   return useQuery({
     queryKey: ['projects'],
     queryFn: async () => {
-      const res = await fetch('/api/projects');
-      if (!res.ok) throw new Error('Failed to fetch projects');
+      const res = await fetch('/api/projects?limit=200');
+      if (!res.ok) throw await responseError(res, 'Failed to fetch projects');
       return res.json() as Promise<NocoDBListResponse<Project>>;
     },
   });
@@ -17,7 +18,7 @@ export function useProject(id: string | null) {
     queryKey: ['projects', id],
     queryFn: async () => {
       const res = await fetch(`/api/projects/${id}`);
-      if (!res.ok) throw new Error('Failed to fetch project');
+      if (!res.ok) throw await responseError(res, 'Failed to fetch project');
       return res.json() as Promise<Project>;
     },
     enabled: !!id,
@@ -33,7 +34,7 @@ export function useCreateProject() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('Failed to create project');
+      if (!res.ok) throw await responseError(res, 'Failed to create project');
       return res.json() as Promise<Project>;
     },
     onSuccess: () => {
@@ -51,7 +52,7 @@ export function useUpdateProject() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('Failed to update project');
+      if (!res.ok) throw await responseError(res, 'Failed to update project');
       return res.json() as Promise<Project>;
     },
     onSuccess: (_, variables) => {
@@ -68,10 +69,13 @@ export function useDeleteProject() {
       const res = await fetch(`/api/projects/${id}`, {
         method: 'DELETE',
       });
-      if (!res.ok) throw new Error('Failed to delete project');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `The server answered ${res.status}.`);
+      return data as { removed?: Record<string, number> };
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      // The project's own records went with it.
+      for (const key of ['projects', 'tasks', 'plans', 'schedules', 'logs', 'agents']) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 }

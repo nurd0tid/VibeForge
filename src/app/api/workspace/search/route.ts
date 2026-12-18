@@ -1,127 +1,76 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { z } from 'zod';
+import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
+import { FileAccessError, projectRoot } from '@/lib/workspace-file-access';
+import { replaceInFiles, SearchError, searchWorkspace, undoReplace, type SearchSummary } from '@/lib/workspace-search';
 
-const skipDirectories = new Set(['node_modules', '.git', '.next', 'dist', 'release', 'coverage', '.turbo', 'out', 'build']);
-const binaryExtensions = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'pdf', 'zip', 'gz', 'woff', 'woff2', 'ttf', 'mp4', 'mp3', 'wasm', 'exe', 'dmg', 'node']);
+// Workspace search and replace (Code Workspace, Search view). Search streams NDJSON: one line per file with matches,
+// then a summary. Replace writes only the files and matches shown in the preview, and can be undone.
+const flags = { matchCase: z.boolean().default(false), wholeWord: z.boolean().default(false), regex: z.boolean().default(false), preserveCase: z.boolean().default(false) };
+const root = z.string().min(1).max(4096);
+const query = z.string().min(1).max(2000);
+const input = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('search'), path: root, query, replace: z.string().max(10000).optional(), include: z.string().max(2000).default(''), exclude: z.string().max(2000).default(''),
+    useExcludeSettings: z.boolean().default(true), files: z.array(z.string().max(4096)).max(500).nullable().default(null),
+    buffers: z.record(z.string().max(4096), z.string().max(4 * 1024 * 1024)).default({}), ...flags,
+  }),
+  z.object({
+    action: z.literal('replace'), path: root, query, replace: z.string().max(10000), ...flags,
+    files: z.array(z.object({ file: z.string().max(4096), hash: z.string().max(64), skip: z.array(z.number().int().min(0)).max(10000).optional() })).min(1).max(5000),
+  }),
+  z.object({ action: z.literal('undo'), path: root, id: z.string().max(80) }),
+]);
 
-type Match = { file: string; line: number; text: string; start: number; end: number };
-
-function inside(root: string, target: string) {
-  const resolved = path.resolve(target);
-  return resolved === root || resolved.startsWith(root + path.sep);
+function failure(error: unknown) {
+  if (error instanceof FileAccessError) return Response.json({ error: error.message }, { status: error.status });
+  if (error instanceof SearchError) return Response.json({ error: error.message }, { status: 400 });
+  return Response.json({ error: error instanceof Error ? error.message : 'Search failed.' }, { status: 500 });
 }
 
-function patternList(value: string) {
-  return value.split(',').map((item) => item.trim()).filter(Boolean).map((item) => {
-    const source = `^${item.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`;
-    return new RegExp(source, 'i');
-  });
-}
-
-function listed(relativePath: string, patterns: RegExp[], fallback: boolean) {
-  if (!patterns.length) return fallback;
-  const base = path.basename(relativePath);
-  return patterns.some((pattern) => pattern.test(relativePath) || pattern.test(base));
-}
-
-function matcher(query: string, options: { matchCase: boolean; wholeWord: boolean; regex: boolean }) {
-  const source = options.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(options.wholeWord ? `\\b(?:${source})\\b` : source, options.matchCase ? 'g' : 'gi');
-}
-
-async function filesUnder(root: string, include: RegExp[], exclude: RegExp[], skip: Set<string>, only: string[] | null) {
-  if (only) return only.filter((file) => inside(root, file));
-  const found: string[] = [];
-  const queue = [root];
-  while (queue.length && found.length < 4000) {
-    const directory = queue.shift();
-    if (!directory) break;
-    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (found.length >= 4000) break;
-      const full = path.join(directory, entry.name);
-      if (!inside(root, full)) continue;
-      const relative = path.relative(root, full);
-      if (entry.isDirectory()) {
-        if (!skip.has(entry.name) && !listed(relative, exclude, false)) queue.push(full);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      const extension = entry.name.split('.').pop()?.toLowerCase() || '';
-      if (entry.name === '.env' || entry.name.startsWith('.env.') || binaryExtensions.has(extension) || !listed(relative, include, true) || listed(relative, exclude, false)) continue;
-      found.push(full);
-    }
-  }
-  return found;
-}
-
-function withCase(sample: string, replacement: string) {
-  if (!sample) return replacement;
-  if (sample === sample.toUpperCase()) return replacement.toUpperCase();
-  if (sample === sample.toLowerCase()) return replacement.toLowerCase();
-  if (sample[0] === sample[0].toUpperCase() && sample.slice(1) === sample.slice(1).toLowerCase()) return replacement.charAt(0).toUpperCase() + replacement.slice(1).toLowerCase();
-  return replacement;
-}
-
-function clip(text: string, start: number, end: number) {
-  if (text.length <= 180) return { text, start, end };
-  const from = Math.max(0, start - 60);
-  const to = Math.min(text.length, end + 90);
-  return { text: text.slice(from, to), start: start - from, end: end - from };
-}
-
-async function readText(file: string) {
-  const info = await stat(file);
-  if (info.size > 1_000_000) return '';
-  const content = await readFile(file, 'utf8');
-  return content.includes('\u0000') ? '' : content;
-}
-
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
+  if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
+  const parsed = input.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: 'Enter a search query for an open project folder.' }, { status: 400 });
+  const data = parsed.data;
   try {
-    const body = await request.json();
-    const project = typeof body.path === 'string' ? path.resolve(body.path) : '';
-    const query = typeof body.query === 'string' ? body.query : '';
-    const replacement = typeof body.replace === 'string' ? body.replace : '';
-    const include = patternList(typeof body.include === 'string' ? body.include : '');
-    const exclude = patternList(typeof body.exclude === 'string' ? body.exclude : '');
-    const options = { matchCase: Boolean(body.matchCase), wholeWord: Boolean(body.wholeWord), regex: Boolean(body.regex), preserveCase: Boolean(body.preserveCase) };
-    const skip = body.useExcludeSettings === false ? new Set(['.git']) : skipDirectories;
-    const only = body.onlyOpenEditors && Array.isArray(body.files) ? body.files.filter((file: unknown): file is string => typeof file === 'string') : null;
-    if (!project || !query) return NextResponse.json({ error: 'Choose a folder and enter a search query.' }, { status: 400 });
-    const info = await stat(project).catch(() => null);
-    if (!info?.isDirectory()) return NextResponse.json({ error: 'Open a project folder before searching.' }, { status: 400 });
-    let expression: RegExp;
-    try { expression = matcher(query, options); }
-    catch { return NextResponse.json({ error: 'The regular expression is not valid.' }, { status: 400 }); }
-
-    const matches: Match[] = [];
-    let replaced = 0;
-    for (const file of await filesUnder(project, include, exclude, skip, only)) {
-      const content = await readText(file);
-      if (!content) continue;
-      expression.lastIndex = 0;
-      if (body.replaceAll) {
-        if (!expression.test(content)) continue;
-        expression.lastIndex = 0;
-        const next = content.replace(expression, (sample) => options.preserveCase ? withCase(sample, replacement) : replacement);
-        if (next !== content) {
-          await writeFile(file, next);
-          replaced += 1;
-        }
-        continue;
-      }
-      const lines = content.split(/\r?\n/);
-      for (let index = 0; index < lines.length && matches.length < 200; index += 1) {
-        expression.lastIndex = 0;
-        const found = expression.exec(lines[index]);
-        if (!found) continue;
-        matches.push({ file, line: index + 1, ...clip(lines[index], found.index, found.index + found[0].length) });
-      }
+    const real = await projectRoot(data.path);
+    // Results use the folder spelling the client opened (it may be a link, such as /tmp on macOS).
+    const client = data.path.replace(/[\\/]+$/, '');
+    const toReal = (file: string) => (file.startsWith(client) ? real + file.slice(client.length) : file);
+    const toClient = (file: string) => (file.startsWith(real) ? client + file.slice(real.length) : file);
+    if (data.action === 'undo') {
+      const result = await undoReplace(real, data.id);
+      return Response.json({ restored: result.restored.map(toClient), changed: result.changed.map(toClient) });
     }
-    return NextResponse.json(body.replaceAll ? { replaced } : { matches, truncated: matches.length >= 200 });
+    if (data.action === 'replace') {
+      const result = await replaceInFiles(real, data, data.files.map((item) => ({ ...item, file: toReal(item.file) })));
+      return Response.json({ undoId: result.undoId, outcomes: result.outcomes.map((item) => ({ ...item, file: toClient(item.file) })) });
+    }
+    const buffers = Object.fromEntries(Object.entries(data.buffers).map(([file, text]) => [toReal(file), text]));
+    const generator = searchWorkspace(real, { ...data, files: data.files?.map(toReal) ?? null, buffers }, undefined, request.signal);
+    // Validate the expression before the stream starts, so a bad pattern is a plain 400.
+    const first = await generator.next();
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const write = (value: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+        try {
+          let next = first;
+          while (!next.done) {
+            write({ type: 'file', ...next.value, file: toClient(next.value.file) });
+            next = await generator.next();
+          }
+          write({ type: 'done', ...(next.value as SearchSummary) });
+        } catch (error) {
+          if (!request.signal.aborted) write({ type: 'error', error: error instanceof Error ? error.message : 'Search failed.' });
+        } finally {
+          try { controller.close(); } catch { /* the client went away */ }
+        }
+      },
+      cancel() { void generator.return({ files: 0, matches: 0, searched: 0, truncated: true, durationMs: 0 }); },
+    });
+    return new Response(body, { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store, no-transform' } });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Search failed.' }, { status: 500 });
+    return failure(error);
   }
 }

@@ -1,0 +1,14 @@
+instances 17 widgets 492 -> 440
+components [{"name":"StockRow","params":["logo","ticker","company","price","change"],"uses":2},{"name":"Tab","params":["label"],"uses":2},{"name":"MethodCard","params":["badgeColor","glyph","glyphColor","title"],"uses":3}]
+Index card: 1 instance differs from the component in more than text and colors (overridden strokes, shadows, sizes or a missing fill or border), so it stays as editable widgets.
+Index card: only one instance converts to the same widgets, so it stays as editable widgets rather than a one-use component.
+Stock row: 1 instance differs from the component in more than text and colors (overridden strokes, shadows, sizes or a missing fill or border), so it stays as editable widgets.
+StockRow: 2 instances share the component; logo, ticker, company, price, change are parameters.
+Tab: 2 instances differ from the component in more than text and colors (overridden strokes, shadows, sizes or a missing fill or border), so they stay as editable widgets.
+Tab: 2 instances share the component; label is a parameter.
+Header: 1 instance differs from the component in more than text and colors (overridden strokes, shadows, sizes or a missing fill or border), so it stays as editable widgets.
+Header: only one instance converts to the same widgets, so it stays as editable widgets rather than a one-use component.
+Method card: 1 instance differs from the component in more than text and colors (overridden strokes, shadows, sizes or a missing fill or border), so it stays as editable widgets.
+MethodCard: 3 instances share the component; badgeColor, glyph, glyphColor, title are parameters.
+Bottom navigation: 1 instance differs from the component in more than text and colors (overridden strokes, shadows, sizes or a missing fill or border), so it stays as editable widgets.
+Bottom navigation: only one instance converts to the same widgets, so it stays as editable widgets rather than a one-use component.

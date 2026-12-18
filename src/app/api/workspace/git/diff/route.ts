@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { execFile } from 'child_process';
+import { childEnvironment } from '@/lib/child-env';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import path from 'path';
@@ -22,8 +23,9 @@ export async function GET(request: NextRequest) {
     const source = searchParams.get('originalFile') || file;
     resolveInsideProject(resolvedProjectPath, source);
     const section = searchParams.get('section');
-    const readGit = (revision: string, name: string) => execAsync('git', ['show', `${revision}:${name}`], {
-      cwd: resolvedProjectPath, timeout: 8000, signal: request.signal, maxBuffer: 2 * 1024 * 1024,
+    // `rev:./name` is relative to the project folder, which may be a sub-folder of the repository.
+    const readGit = (revision: string, name: string) => execAsync('git', ['show', `${revision}:./${name.split(path.sep).join('/').replace(/^\.\//, '')}`], {
+      cwd: resolvedProjectPath, env: childEnvironment(), timeout: 8000, signal: request.signal, maxBuffer: 2 * 1024 * 1024,
     }).then(({ stdout }) => stdout).catch(() => '');
     const [original, modified] = await Promise.all([
       section === 'untracked' ? '' : readGit(section === 'modified' ? '' : 'HEAD', source),

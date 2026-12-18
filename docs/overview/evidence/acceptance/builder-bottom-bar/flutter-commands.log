@@ -1,0 +1,16 @@
+# 2026-12-14T19:03:27Z Flutter 3.47.4 • channel stable • https://github.com/flutter/flutter.git
+$ flutter analyze
+No issues found! (ran in 3.8s)
+$ flutter test
++0: loading /Users/cloudnow/WORK/VibeForge/docs/overview/evidence/acceptance/builder-bottom-bar/project/test/bottom_bar_test.dart
++0: the slot bar sits on the bottom edge of a short page and a long page: small phone 320x568
++1: the slot bar sits on the bottom edge of a short page and a long page: phone 375x812
++2: the slot bar sits on the bottom edge of a short page and a long page: large phone 430x932
++3: the slot bar sits on the bottom edge of a short page and a long page: phone landscape 812x375
++4: the slot bar sits on the bottom edge of a short page and a long page: tablet 768x1024
++5: the slot bar sits on the bottom edge of a short page and a long page: desktop 1280x800
++6: reproduction: a bar drawn inside a short body floats up under the content
++7: the bar clears the bottom safe area and keeps its place with large text
++8: the keyboard shrinks the body and covers the bar, as on a phone
++9: switching tabs through the bar never stacks routes, and each tab keeps its scroll position
+exit 0

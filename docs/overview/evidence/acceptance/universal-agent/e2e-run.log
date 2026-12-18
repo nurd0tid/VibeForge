@@ -1,0 +1,14 @@
+PASS the collapsed agent launcher appears in the immersive Design Studio without taking canvas room
+PASS the dock opens beside the canvas with the Design Studio session, provider select and fixture model
+PASS the agent creates an editable frame, a text layer inside it and auto layout through design commands
+PASS the user undoes and redoes the agent change in the editor and edits the frame in the inspector
+PASS undo from the action history refuses when the design changed after the agent action
+PASS Ask mode refuses a write tool and the design stays unchanged
+PASS a destructive tool shows its exact target and is denied without changing the design
+PASS in Flutter Builder the agent reads the page, adds a Button to the Column, sets its label and analyzes
+PASS in API Workbench the agent opens and sends a request to a local fixture; a host the user never used is refused
+PASS a destructive Docker tool always asks, even with automatic approval, and Deny leaves the engine untouched
+PASS Stop cancels a running agent turn
+PASS each workbench keeps its own session; the dock collapses and reopens with the keyboard shortcut
+
+12 Agent dock journeys passed in Electron (darwin x64).

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRecord, updateRecord, deleteRecord } from '@/lib/nocodb';
+import { getRecord, updateRecord, deleteRecord, storageErrorStatus } from '@/lib/nocodb';
 import { toNocoDBFields, fromNocoDBFields, TASK_PLAN_FIELD_MAP } from '@/lib/nocodb-fields';
 import type { TaskPlan } from '@/types';
 
@@ -15,7 +15,7 @@ export async function GET(
     return NextResponse.json(fromNocoDBFields<TaskPlan>(record, TASK_PLAN_FIELD_MAP));
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: storageErrorStatus(error) });
   }
 }
 
@@ -31,7 +31,7 @@ export async function PATCH(
     return NextResponse.json(fromNocoDBFields<TaskPlan>(record, TASK_PLAN_FIELD_MAP));
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: storageErrorStatus(error) });
   }
 }
 
@@ -45,6 +45,6 @@ export async function DELETE(
     return new NextResponse(null, { status: 204 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: storageErrorStatus(error) });
   }
 }

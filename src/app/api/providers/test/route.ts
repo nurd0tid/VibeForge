@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveApiKey } from '@/lib/local-config';
+import { connectionKey } from '@/lib/ai/connection-key';
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { providerId, type, baseUrl, apiKeyMode, apiKeyEnvName, directApiKey } = body;
 
-    const apiKey = resolveApiKey(providerId || 'test', apiKeyMode, apiKeyEnvName, directApiKey);
+    const apiKey = await connectionKey({ providerId, baseUrl, apiKeyMode, apiKeyEnvName, directApiKey });
 
     // Simple test based on type
     if (type === 'openai' || type === 'openai-compatible' || type === 'openrouter' || type === 'azure-openai' || type === 'groq' || type === 'mistral' || type === '9router' || type === 'together' || type === 'fireworks' || type === 'deepseek' || type === 'moonshot' || type === 'xai' || type === 'perplexity' || type === 'cerebras' || type === 'lm-studio' || type === 'litellm' || type === 'opencode' || type === 'zen') {
@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
         headers['Authorization'] = `Bearer ${apiKey}`;
       }
 
-      const res = await fetch(url, { headers, method: 'GET', signal: AbortSignal.timeout(10000) });
+      const res = await fetch(url, { headers, method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (!res.ok) {
         return NextResponse.json({ success: false, error: `API returned ${res.status}: ${res.statusText}` }, { status: res.status });
       }
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
          'x-api-key': apiKey,
          'anthropic-version': '2023-06-01'
        };
-       const res = await fetch(url, { headers, method: 'GET', signal: AbortSignal.timeout(10000) });
+       const res = await fetch(url, { headers, method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000) });
        if (!res.ok) {
          return NextResponse.json({ success: false, error: `API returned ${res.status}: ${res.statusText}` }, { status: res.status });
        }
@@ -41,8 +41,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (type === 'gemini') {
-      const url = `${baseUrl}/models?key=${apiKey}`;
-      const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(10000) });
+      // The key goes in a header, never in the URL, so it cannot end up in logs.
+      const url = `${baseUrl}/models`;
+      const res = await fetch(url, { method: 'GET', redirect: 'error', headers: apiKey ? { 'x-goog-api-key': apiKey } : {}, signal: AbortSignal.timeout(10000) });
       if (!res.ok) {
         return NextResponse.json({ success: false, error: `API returned ${res.status}: ${res.statusText}` }, { status: res.status });
       }

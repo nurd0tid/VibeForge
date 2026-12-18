@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { confirmDelete } from '@/lib/confirm-delete';
@@ -52,6 +52,13 @@ import {
 import { toast } from 'sonner';
 import type { Project } from '@/types';
 
+// The Select shows the chosen status's label, not its stored value.
+const PROJECT_STATUSES = [
+  { value: 'active', label: 'Active' },
+  { value: 'planning', label: 'Planning' },
+  { value: 'archived', label: 'Archived' },
+];
+
 function getField(obj: Record<string, unknown>, snake: string, title: string): string {
   return (obj?.[snake] || obj?.[title] || '') as string;
 }
@@ -81,14 +88,14 @@ function GitStatusIndicator({ status }: { status: string }) {
   switch (status) {
     case 'clean':
       return (
-        <span className="inline-flex items-center gap-1 text-[10px] text-green-600 dark:text-green-400 font-medium">
+        <span className="inline-flex items-center gap-1 text-[10px] text-green-700 dark:text-green-400 font-medium">
           <CheckCircle2 className="size-3" />
           Clean
         </span>
       );
     case 'dirty':
       return (
-        <span className="inline-flex items-center gap-1 text-[10px] text-yellow-600 dark:text-yellow-400 font-medium">
+        <span className="inline-flex items-center gap-1 text-[10px] text-yellow-700 dark:text-yellow-400 font-medium">
           <AlertCircle className="size-3" />
           Changes
         </span>
@@ -183,7 +190,7 @@ function ProjectDetailSheet({
               {localPath ? (
                 <div className="flex items-center gap-2">
                   <code className="text-xs font-mono bg-muted px-2 py-1 rounded flex-1 truncate">{localPath}</code>
-                  <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={() => copyToClipboard(localPath, 'Path')}>
+                  <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label="Copy the local path" title="Copy the local path" onClick={() => copyToClipboard(localPath, 'Path')}>
                     <Copy className="size-3" />
                   </Button>
                 </div>
@@ -197,7 +204,7 @@ function ProjectDetailSheet({
               {repoUrl ? (
                 <div className="flex items-center gap-2">
                   <code className="text-xs font-mono bg-muted px-2 py-1 rounded flex-1 truncate">{repoUrl}</code>
-                  <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={() => copyToClipboard(repoUrl, 'Repository URL')}>
+                  <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label="Copy the repository URL" title="Copy the repository URL" onClick={() => copyToClipboard(repoUrl, 'Repository URL')}>
                     <Copy className="size-3" />
                   </Button>
                 </div>
@@ -262,6 +269,7 @@ function ProjectDetailSheet({
               size="sm"
               onClick={() => onRefreshGit(project)}
               disabled={isRefreshingGit || !localPath}
+              title={localPath ? undefined : 'This project has no folder on this computer'}
             >
               <RefreshCw className={`size-3.5 mr-1.5 ${isRefreshingGit ? 'animate-spin' : ''}`} />
               Refresh Git
@@ -314,7 +322,7 @@ export default function ProjectsPage() {
     register,
     handleSubmit,
     setValue,
-    watch,
+    getValues,
     control,
     reset,
     formState: { errors },
@@ -333,7 +341,7 @@ export default function ProjectsPage() {
     },
   });
 
-  const localPathValue = watch('local_path');
+  const localPathValue = useWatch({ control, name: 'local_path' });
 
   const onSubmit = (values: ProjectFormValues) => {
     createProject.mutate(values, {
@@ -360,11 +368,19 @@ export default function ProjectsPage() {
   const handleDelete = async (id: number) => {
     const project = data?.list.find((item) => item.Id === id);
     const path = project ? getField(project as unknown as Record<string, unknown>, 'local_path', 'Local Path') : '';
-    const result = await confirmDelete('Delete this project?', 'The project record is removed. Files on disk stay where they are.');
+    // Name exactly what goes with the project; if the count cannot be read, say so rather than guess.
+    const counts = await fetch(`/api/projects/${id}/records`).then(async (res) => (res.ok ? (await res.json()).counts as Record<string, number> : undefined)).catch(() => undefined);
+    const labels: Record<string, string> = { tasks: 'task', task_plans: 'plan', schedules: 'schedule item', daily_logs: 'daily log', weekly_logs: 'weekly log', agent_runs: 'agent run' };
+    const owned = counts ? Object.entries(counts).filter(([, count]) => count > 0).map(([table, count]) => `${count} ${labels[table] ?? table}${count === 1 ? '' : 's'}`) : undefined;
+    const detail = owned === undefined
+      ? 'Its tasks, plans, schedules, logs and agent runs are removed with it (their number could not be read). Files on disk stay where they are.'
+      : owned.length ? `Also removed: ${owned.join(', ')}. Files on disk stay where they are.` : 'It has no tasks, plans, schedules, logs or agent runs. Files on disk stay where they are.';
+    const result = await confirmDelete('Delete this project?', detail);
     if (result.isConfirmed) {
       deleteProject.mutate(id, {
-        onSuccess: () => {
-          toast.success('Project deleted');
+        onSuccess: (data) => {
+          const removed = Object.values(data?.removed ?? {}).reduce((sum, count) => sum + count, 0);
+          toast.success(removed ? `Project deleted with ${removed} related record${removed === 1 ? '' : 's'}` : 'Project deleted');
           if (activeProjectId === String(id)) setActiveProjectId(null);
           if (openedFolder && (openedFolder.projectId === String(id) || (path && openedFolder.path === path))) closeFolder();
           setDetailProject(null);
@@ -515,7 +531,7 @@ export default function ProjectsPage() {
 
     const basename = folderPath.split(/[/\\]/).filter(Boolean).pop();
     if (basename) {
-      if (!watch('name')) {
+      if (!getValues('name')) {
         setValue('name', basename);
         setValue('slug', basename.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
       }
@@ -552,7 +568,7 @@ export default function ProjectsPage() {
 
         const basename = data.currentPath.split(/[/\\]/).filter(Boolean).pop();
         if (basename) {
-          if (!watch('name')) {
+          if (!getValues('name')) {
             setValue('name', basename);
             setValue('slug', basename.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
           }
@@ -650,7 +666,7 @@ export default function ProjectsPage() {
                     </span>
                   )}
                   {validationStatus === 'valid' && (
-                    <span className="text-xs text-green-500 flex items-center gap-1">
+                    <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1">
                       <Check className="size-3" /> {validationMsg}
                     </span>
                   )}
@@ -699,14 +715,12 @@ export default function ProjectsPage() {
                   control={control}
                   name="status"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select items={PROJECT_STATUSES} value={field.value} onValueChange={field.onChange}>
                       <SelectTrigger>
                         <SelectValue placeholder="Select status" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="active">Active</SelectItem>
-                        <SelectItem value="planning">Planning</SelectItem>
-                        <SelectItem value="archived">Archived</SelectItem>
+                        {PROJECT_STATUSES.map((status) => <SelectItem key={status.value} value={status.value}>{status.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   )}
@@ -741,6 +755,7 @@ export default function ProjectsPage() {
                 size="sm"
                 onClick={handleGoUp}
                 disabled={!parentPath || parentPath === folderPath}
+                title={!parentPath || parentPath === folderPath ? 'This is the top folder' : undefined}
                 className="gap-1"
               >
                 <CornerLeftUp className="size-3" /> Go Up
@@ -770,7 +785,7 @@ export default function ProjectsPage() {
                       onClick={() => handleNavigateFolder(dir)}
                       className="w-full text-left px-3 py-2 hover:bg-muted flex items-center gap-2 text-sm transition-colors"
                     >
-                      <Folder className="size-4 text-blue-500 fill-blue-500" />
+                      <Folder className="size-4 text-blue-700 dark:text-blue-400 fill-blue-500" />
                       <span className="truncate">{dir}</span>
                     </button>
                   ))}
@@ -790,7 +805,8 @@ export default function ProjectsPage() {
         </DialogContent>
       </Dialog>
 
-      {isLoading ? (
+      {/* The server always renders the skeleton; keep it until hydration ends, or a list that arrived early mismatches it. */}
+      {isLoading || !hasHydrated ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {[1, 2, 3].map((i) => (
             <Card key={i} className="h-48">
@@ -818,7 +834,7 @@ export default function ProjectsPage() {
           <p className="text-sm text-muted-foreground mt-2 max-w-sm mb-6">
             {openedFolder
               ? `${openedFolder.name} is already open in the workspace. Save it here to attach tasks, plans, and schedules.`
-              : 'Save a project when you want tasks, plans, and logs kept. Connect NocoDB in Settings first.'}
+              : 'Save a project when you want tasks, plans, and logs kept. They are stored on this computer unless you choose NocoDB in Settings → Data Storage.'}
           </p>
           <Button onClick={openedFolder ? () => {
             const name = openedFolder.name;
@@ -865,7 +881,7 @@ export default function ProjectsPage() {
                   <p className="truncate font-mono text-xs text-muted-foreground">{remote || 'No git remote'}</p>
                 </CardContent>
                 <CardFooter className="flex items-center justify-between gap-2 border-t pt-4">
-                  <Button size="sm" disabled={!localPath} onClick={() => handleOpenWorkspace(project)}>Open</Button>
+                  <Button size="sm" disabled={!localPath} title={localPath ? undefined : 'This project has no folder on this computer'} onClick={() => handleOpenWorkspace(project)}>Open</Button>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -873,7 +889,7 @@ export default function ProjectsPage() {
                   >
                     New window
                   </Button>
-                  <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" onClick={() => handleDelete(project.Id)}>
+                  <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" aria-label={`Delete ${getField(project as unknown as Record<string, unknown>, 'name', 'Name') || 'project'}`} title="Delete project" onClick={() => handleDelete(project.Id)}>
                     <Trash2 className="size-3.5" />
                   </Button>
                 </CardFooter>

@@ -1,4 +1,4 @@
-import { get, set, del } from 'idb-keyval';
+import { get, set } from 'idb-keyval';
 
 const SESSIONS_KEY = 'vibeforge-chat-sessions';
 

@@ -1,0 +1,23 @@
+{
+  "reference": "docs/overview/evidence/acceptance/design-finance-components/exports/Home@2x.png",
+  "threshold": 40,
+  "window": 8,
+  "screens": {
+    "home": {
+      "mae": 10.29,
+      "mismatch_pct": 5.96,
+      "ssim": 0.8582,
+      "export": "docs/overview/evidence/acceptance/builder-finance/web-runtime/Home.png",
+      "reference_rect": [
+        0,
+        0,
+        750,
+        1624
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  }
+}

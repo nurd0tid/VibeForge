@@ -1,0 +1,22 @@
+PASS Readiness reports the stopped OrbStack engine with its real start command
+PASS Start OrbStack from the engine-stopped card brings the engine to ready
+PASS Context orbstack is selected inside VibeForge only and reports a ready engine
+PASS Pull nginx:alpine with streamed progress and see it in the image list
+PASS Tag the image and inspect its layer history
+PASS Create and start a container from the form with port, env, volume, label and restart policy
+PASS Inspector shows the published port with a working Open in browser link
+PASS Environment tab masks the secret-looking variable
+PASS Logs follow new requests and search filters the bounded buffer
+PASS Stats tab streams real CPU and memory counters
+PASS Exec runs a command in the container and shows its output and exit code
+PASS Pause, resume, restart, stop, start and force-remove with confirmations naming context and container
+PASS Create, inspect and delete volumes with confirmation
+PASS Compose up with the tools profile starts web, db and db-check; nginx serves the fixture page
+PASS Compose logs follow one service and restart restarts one service
+PASS Container list groups the stack under its Compose project
+PASS Create a network, connect and disconnect a stack container, and remove the network
+PASS System shows disk usage, label-filtered cleanup candidates and the live event stream
+PASS Compose down with volumes removes every stack container and volume after confirmation
+PASS Remove the test tag and the pulled image with confirmation
+
+20 Docker journeys passed in Electron (darwin x64).

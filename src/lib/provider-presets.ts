@@ -20,7 +20,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'openai',
     name: 'OpenAI',
     type: 'openai',
-    description: 'GPT-4o, GPT-4, o1, o3',
+    description: 'GPT and reasoning models from OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     apiKeyEnvDefault: 'OPENAI_API_KEY',
     apiKeyMode: 'env',
@@ -48,7 +48,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'anthropic',
     name: 'Anthropic',
     type: 'anthropic',
-    description: 'Claude 4, 3.5 Sonnet, Opus, Haiku',
+    description: 'Claude models from Anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
     apiKeyEnvDefault: 'ANTHROPIC_API_KEY',
     apiKeyMode: 'env',
@@ -62,7 +62,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'gemini',
     name: 'Google Gemini',
     type: 'gemini',
-    description: 'Gemini 2.5, 2.0, 1.5 Pro/Flash',
+    description: 'Gemini models from Google',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     apiKeyEnvDefault: 'GOOGLE_AI_API_KEY',
     apiKeyMode: 'env',
@@ -104,7 +104,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'mistral',
     name: 'Mistral AI',
     type: 'openai-compatible',
-    description: 'Mistral Large, Medium, Codestral',
+    description: 'General and code models from Mistral',
     baseUrl: 'https://api.mistral.ai/v1',
     apiKeyEnvDefault: 'MISTRAL_API_KEY',
     apiKeyMode: 'env',
@@ -160,7 +160,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'deepseek',
     name: 'DeepSeek',
     type: 'openai-compatible',
-    description: 'DeepSeek-V3, DeepSeek Coder',
+    description: 'Chat and reasoning models from DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKeyEnvDefault: 'DEEPSEEK_API_KEY',
     apiKeyMode: 'env',
@@ -174,7 +174,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'moonshot',
     name: 'Moonshot',
     type: 'openai-compatible',
-    description: 'Moonshot Kimi models',
+    description: 'Kimi models from Moonshot',
     baseUrl: 'https://api.moonshot.cn/v1',
     apiKeyEnvDefault: 'MOONSHOT_API_KEY',
     apiKeyMode: 'env',
@@ -314,7 +314,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: '9router',
     name: '9Router',
     type: '9router',
-    description: 'Multi-model router (opus-sonnet-gemini)',
+    description: 'Local router in front of several providers',
     baseUrl: 'https://api.9router.ai/v1',
     apiKeyEnvDefault: 'NINE_ROUTER_API_KEY',
     apiKeyMode: 'env',
@@ -342,4 +342,14 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
 
 export function getPresetById(id: string): ProviderPreset | undefined {
   return PROVIDER_PRESETS.find(p => p.id === id);
+}
+
+/**
+ * The preset a saved provider opens with in Edit: its saved presetId, else the preset whose id or type matches the
+ * stored type (records saved before presetId existed carry only a type), else Custom. Never undefined, so Edit can save.
+ */
+export function presetForStored(presetId: string | undefined, storedType: string | undefined): ProviderPreset {
+  return (presetId ? getPresetById(presetId) : undefined)
+    ?? (storedType ? getPresetById(storedType) ?? PROVIDER_PRESETS.find((preset) => preset.type === storedType) : undefined)
+    ?? getPresetById('custom')!;
 }

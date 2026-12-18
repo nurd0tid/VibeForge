@@ -1,0 +1,9 @@
+PASS About shows VibeForge 0.1.18, creator credit and MIT License
+PASS View license shows the LICENSE file verbatim and Escape closes it
+PASS Third-party notices lists all 580 packages
+PASS Filtering by "geist" leaves one package and expanding it shows the SIL OFL text
+PASS A filter with no match shows the empty state
+PASS Escape closes the notices dialog
+PASS Repository link targets the official repository in a new window (main process opens it externally)
+
+7 About journeys passed in Electron (darwin x64).

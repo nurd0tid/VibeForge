@@ -1,52 +1,41 @@
-import { connectSsh } from './ssh';
+import { connectSsh, execSsh } from './ssh.ts';
 import type { VpsProfile } from './profiles';
+import { metricsCommand, parseMetrics, parseProcesses, processListCommand, signalCommand } from './remote-parse.ts';
 
-const metricsCommand = [
-  'export LC_ALL=C',
-  "printf 'HOST\\n'; hostname",
-  "printf 'KERNEL\\n'; uname -srmo",
-  "printf 'OS\\n'; awk -F= '$1 == \"PRETTY_NAME\" {gsub(/\"/,\"\",$2); print $2; exit}' /etc/os-release",
-  "printf 'CPU\\n'; getconf _NPROCESSORS_ONLN; awk -F ': *' '/^(model name|Hardware)/ {print $2; exit}' /proc/cpuinfo",
-  "printf 'STATS\\n'; head -n 1 /proc/stat; cat /proc/loadavg; cat /proc/uptime",
-  "printf 'MEMORY\\n'; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print $1, $2}' /proc/meminfo",
-  "printf 'DISK\\n'; df -kP / | tail -n 1",
-  "printf 'PROCESSES\\n'; ps -eo pid,pcpu,pmem,comm --sort=-pcpu | head -n 13",
-].join('\n');
-
-export async function getVpsMetrics(profile: VpsProfile, requestSignal: AbortSignal) {
-  const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(12000)]);
+async function withSsh<T>(profile: VpsProfile, requestSignal: AbortSignal, timeout: number, work: (connection: Awaited<ReturnType<typeof connectSsh>>, signal: AbortSignal) => Promise<T>) {
+  const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(timeout)]);
   const connection = await connectSsh(profile, signal);
-  try {
-    const raw = await new Promise<string>((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      connection.exec(metricsCommand, (error, stream) => {
-        if (error) return reject(error);
-        let text = '';
-        stream.setEncoding('utf8').on('data', (value: string) => { text = (text + value).slice(0, 16384); });
-        stream.on('error', reject);
-        stream.once('close', (code: number) => code ? reject(new Error('The server could not read system metrics.')) : resolve(text));
-      });
-    });
-    const groups = Object.fromEntries(raw.trim().split(/(?:^|\n)(HOST|KERNEL|OS|CPU|STATS|MEMORY|DISK|PROCESSES)\n/)
-      .slice(1).flatMap((value, index, parts) => index % 2 === 0 ? [[value, parts[index + 1].trim().split('\n')]] : []));
-    const [cpu, load, uptime] = groups.STATS ?? [];
-    const counters = cpu?.split(/\s+/).slice(1, 9).map(Number) || [];
-    const memory = Object.fromEntries((groups.MEMORY ?? []).map((line) => line.replace(':', '').split(/\s+/)));
-    const disk = groups.DISK?.[0]?.split(/\s+/);
-    return {
-      hostname: groups.HOST?.[0], kernel: groups.KERNEL?.[0], os: groups.OS?.[0], cores: Number(groups.CPU?.[0]) || 0,
-      cpuModel: groups.CPU?.[1], uptime: Number(uptime?.split(' ')[0]) || 0,
-      cpuTotal: counters.reduce((sum, value) => sum + value, 0), cpuIdle: (counters[3] || 0) + (counters[4] || 0),
-      load: load?.split(/\s+/).slice(0, 3) || [],
-      memory: { total: Number(memory.MemTotal) || 0, available: Number(memory.MemAvailable) || 0 },
-      swap: { total: Number(memory.SwapTotal) || 0, available: Number(memory.SwapFree) || 0 },
-      disk: { total: Number(disk?.[1]) || 0, available: Number(disk?.[3]) || 0 },
-      processes: (groups.PROCESSES ?? []).slice(1).map((line) => {
-        const [pid, cpu, memory, ...name] = line.trim().split(/\s+/);
-        return { pid, cpu, memory, name: name.join(' ') };
-      }),
-    };
-  } finally {
-    connection.end();
-  }
+  try { return await work(connection, signal); }
+  finally { connection.end(); }
+}
+
+export function getVpsMetrics(profile: VpsProfile, requestSignal: AbortSignal) {
+  return withSsh(profile, requestSignal, 12000, async (connection, signal) => {
+    const { stdout } = await execSsh(connection, metricsCommand, signal, 65536);
+    if (!stdout.includes('HOST\n')) throw new Error('The server could not read system metrics.');
+    return parseMetrics(stdout);
+  });
+}
+
+export function listVpsProcesses(profile: VpsProfile, requestSignal: AbortSignal) {
+  return withSsh(profile, requestSignal, 12000, async (connection, signal) => {
+    const { code, stdout, stderr } = await execSsh(connection, processListCommand, signal, 2 << 20);
+    const processes = parseProcesses(stdout);
+    if (code && !processes.length) throw new Error(stderr.trim() || 'The server could not list processes.');
+    return { processes, truncated: processes.length >= 4000 };
+  });
+}
+
+/** Send `signal` to one process as the SSH user; the server's own permissions decide whether it is allowed. */
+export function signalVpsProcess(profile: VpsProfile, pid: unknown, processSignal: unknown, requestSignal: AbortSignal) {
+  const command = signalCommand(pid, processSignal);
+  return withSsh(profile, requestSignal, 12000, async (connection, signal) => {
+    const { code, stderr } = await execSsh(connection, `export LC_ALL=C; ${command}`, signal);
+    if (code) {
+      const reason = stderr.trim().replace(/^.*kill:\s*/i, '');
+      throw new Error(/not permitted/i.test(reason) ? `The server did not allow signaling process ${pid}: ${reason}`
+        : /no such process/i.test(reason) ? `Process ${pid} is no longer running.` : reason || `kill exited with ${code}.`);
+    }
+    return { pid, signal: processSignal };
+  });
 }

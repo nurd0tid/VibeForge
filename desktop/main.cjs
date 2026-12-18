@@ -1,9 +1,19 @@
-const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, nativeImage, shell, ipcMain, nativeTheme, session } = require('electron');
 const { spawn } = require('child_process');
+const { createHash, randomBytes } = require('node:crypto');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const path = require('path');
+const { selectUpdateInstaller } = require('./update-assets.cjs');
+const { makeInventory } = require('./docker-inventory.cjs');
+const { observeResources } = require('./resource-monitor.cjs');
+const { makeDesignWorkbench } = require('./design-workbench.cjs');
+const { makeFlutterBuilder, makeDartFormatter, makePubAdd } = require('./flutter-builder.cjs');
+const { makeFlutterDevices } = require('./flutter-devices.cjs');
+const { makeApiWorkbench } = require('./api-workbench.cjs');
+const { makeServerSecretKey } = require('./server-secret-key.cjs');
+const { makeFlutterWebPreview, partition: flutterPreviewPartition } = require('./flutter-web-preview.cjs');
 
 let port = 3456;
 
@@ -20,18 +30,219 @@ let quitting = false;
 let pendingNotice = null;
 let downloadingUpdate = false;
 let snoozedVersion = null;
+const serverChallenge = randomBytes(32).toString('hex');
+const expectedServerProof = createHash('sha256').update(serverChallenge).digest('hex');
+const docker = makeInventory();
+const secretKey = makeServerSecretKey({ getSafeStorage: () => require('electron').safeStorage, getUserData: () => app.getPath('userData') });
+const sampleResources = observeResources(() => app.getAppMetrics(), () => serverProcess);
+// Track C (API Workbench): profile storage, OS-encrypted secret variables and a native save dialog for exports.
+const apiWorkbench = makeApiWorkbench({
+  getWorkspaceOrigin: () => pageUrl('/'),
+  getUserData: () => app.getPath('userData'),
+  safeStorage: require('electron').safeStorage,
+  chooseSaveFile: async (defaultName) => {
+    const result = await dialog.showSaveDialog(mainWindow, { title: 'Export from API Workbench', defaultPath: path.join(app.getPath('documents'), defaultName) });
+    return result.canceled ? null : result.filePath ?? null;
+  },
+});
+const designFilters = [{ name: 'VibeForge design', extensions: ['vfdesign.json', 'json'] }];
+const design = makeDesignWorkbench(() => {
+  const binary = process.platform === 'win32' ? 'vibeforge-visual-core.exe' : 'vibeforge-visual-core';
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'server', binary)
+    : path.join(__dirname, '..', 'crates', 'visual-core', 'target', 'release', binary);
+}, undefined, {
+  getUserData: () => app.getPath('userData'),
+  chooseOpenFile: async () => {
+    const result = await dialog.showOpenDialog(mainWindow, { title: 'Open design', properties: ['openFile'], filters: designFilters });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  },
+  chooseSaveFile: async (defaultName) => {
+    const result = await dialog.showSaveDialog(mainWindow, { title: 'Save design as', defaultPath: path.join(app.getPath('documents'), defaultName), filters: designFilters });
+    return result.canceled ? null : result.filePath ?? null;
+  },
+  // Read only when the user pastes in Design Studio. Tests keep their own, so they leave the user's clipboard alone.
+  clipboard: process.env.VIBEFORGE_E2E_CLIPBOARD === 'memory' ? undefined : {
+    readText: () => clipboard.readText(),
+    writeText: (text) => clipboard.writeText(text),
+    readImage: () => { const image = clipboard.readImage(); return image.isEmpty() ? null : { bytes: image.toPNG(), ...image.getSize() }; },
+    writeImage: (bytes) => clipboard.writeImage(nativeImage.createFromBuffer(bytes)),
+  },
+});
+const flutterDevices = makeFlutterDevices({
+  getUserData: () => app.getPath('userData'),
+  chooseDirectory: async () => {
+    const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'], title: 'Choose Flutter SDK folder' });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  },
+});
+// Generated Dart is formatted with the Dart SDK bundled in the project's resolved Flutter SDK.
+const flutterBuilder = makeFlutterBuilder({
+  formatter: makeDartFormatter(async (projectPath) => {
+    const sdk = await flutterDevices.resolveSdk(projectPath);
+    const dart = sdk?.root && path.join(sdk.root, 'bin', 'cache', 'dart-sdk', 'bin', process.platform === 'win32' ? 'dart.exe' : 'dart');
+    return dart && fs.existsSync(dart) ? dart : null;
+  }),
+  // Packages are added with the project's own Flutter SDK.
+  pubAdd: makePubAdd((projectPath) => flutterDevices.resolveSdk(projectPath)),
+});
+const flutterWebPreview = makeFlutterWebPreview({ resolveSdk: (projectPath) => flutterDevices.resolveSdk(projectPath) });
+// Track F (Setup / Environment Center): on-demand readiness probes and catalog-only remediation actions.
+const environmentCenter = require('./environment-center.cjs').makeEnvironmentCenter({
+  getUserData: () => app.getPath('userData'),
+  openExternal: (href) => shell.openExternal(href),
+});
+// End Track F block.
 
-ipcMain.handle('vibeforge:open-folder', async () => {
+function fromWorkspace(event) {
+  const renderer = mainWindow?.webContents;
+  return renderer && !renderer.isDestroyed() && event.sender === renderer && event.senderFrame === renderer.mainFrame
+    && event.senderFrame?.url.startsWith(pageUrl('/'));
+}
+
+ipcMain.handle('vibeforge:native-theme', (event, theme) => {
+  if (!fromWorkspace(event) || !['light', 'dark', 'system'].includes(theme)) return false;
+  nativeTheme.themeSource = theme;
+  return true;
+});
+
+ipcMain.handle('vibeforge:resource-sample', async (event) => {
+  if (!fromWorkspace(event)) return { error: 'Open resource usage from the VibeForge workspace.' };
+  try {
+    return { data: await sampleResources() };
+  } catch {
+    return { error: 'Desktop process statistics could not be read.' };
+  }
+});
+
+ipcMain.handle('vibeforge:design', (event, request) =>
+  fromWorkspace(event) ? design.handle(request) : { error: 'Open Design Studio from the VibeForge workspace.' });
+
+// Track A (.fig import): loaded on first use; decoding runs in a worker thread and progress goes to the requesting page.
+let figImport = null;
+ipcMain.handle('vibeforge:fig-import', (event, request) => {
+  if (!fromWorkspace(event)) return { error: 'Import .fig files from Design Studio in the VibeForge workspace.' };
+  if (!figImport) {
+    try {
+      figImport = require('./fig-import.cjs').makeFigImport({ importDocument: design.importDocument });
+    } catch {
+      return { error: '.fig import is not available in this build.' };
+    }
+  }
+  const sender = event.sender;
+  return figImport.handle(request, (progress) => {
+    if (!sender.isDestroyed()) sender.send('vibeforge:fig-import-progress', { jobId: request?.jobId, ...progress });
+  });
+});
+
+ipcMain.handle('vibeforge:flutter-builder', (event, request) =>
+  fromWorkspace(event) ? flutterBuilder.handle(request) : { error: 'Open the Flutter Builder from the VibeForge workspace.' });
+
+ipcMain.handle('vibeforge:flutter-devices', (event, request) =>
+  fromWorkspace(event) ? flutterDevices.handle(request) : { error: 'Open Flutter Devices from the VibeForge workspace.' });
+
+ipcMain.handle('vibeforge:api-workbench', (event, request) =>
+  fromWorkspace(event) ? apiWorkbench.handle(request, event.sender) : { error: 'Open API Workbench from the VibeForge workspace.' });
+
+ipcMain.handle('vibeforge:flutter-web-preview', (event, request) =>
+  fromWorkspace(event) ? flutterWebPreview.handle(request) : { error: 'Open Flutter Web Preview from VibeForge.' });
+
+// Track F (Setup / Environment Center)
+ipcMain.handle('vibeforge:environment', (event, request) =>
+  fromWorkspace(event) ? environmentCenter.handle(request) : { error: 'Open Setup from the VibeForge workspace.' });
+
+// Canvas screenshots: capture a rectangle of the workspace window, then save it as PNG through a dialog or copy it.
+// Settings > Saved secrets: replaces a key that can no longer be unlocked, after the user confirmed what is lost.
+ipcMain.handle('vibeforge:reset-secret-key', (event, request) => {
+  if (!fromWorkspace(event)) return { error: 'Not allowed.' };
+  if (!serverOwned) return { error: 'This window uses a server it did not start. Quit VibeForge and open it again, then reset the key.' };
+  return secretKey.reset(request?.step);
+});
+ipcMain.handle('vibeforge:capture-region', async (event, request) => {
+  if (!fromWorkspace(event)) return { error: 'Capture from the VibeForge workspace.' };
+  const { rect, mode, name } = request ?? {};
+  const [width, height] = mainWindow.getContentSize();
+  const valid = rect && ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(rect[key]));
+  if (!valid || rect.width < 1 || rect.height < 1) return { error: 'The capture area is invalid.' };
+  const area = { x: Math.max(0, Math.floor(rect.x)), y: Math.max(0, Math.floor(rect.y)) };
+  area.width = Math.min(width - area.x, Math.ceil(rect.width));
+  area.height = Math.min(height - area.y, Math.ceil(rect.height));
+  if (area.width < 1 || area.height < 1) return { error: 'The capture area is outside the window.' };
+  const image = await mainWindow.webContents.capturePage(area);
+  // Agent screenshots: the user pressed the screenshot button in an agent composer; the PNG goes back to that page only.
+  if (mode === 'data') return { dataUrl: image.toDataURL(), width: image.getSize().width, height: image.getSize().height };
+  if (mode === 'copy') {
+    clipboard.writeImage(image);
+    return { copied: true, width: image.getSize().width, height: image.getSize().height };
+  }
+  const safeName = String(name || 'canvas').replace(/[^A-Za-z0-9 _-]+/g, '').slice(0, 80) || 'canvas';
+  const result = await dialog.showSaveDialog(mainWindow, { title: 'Save canvas screenshot', defaultPath: path.join(app.getPath('pictures'), `${safeName}.png`), filters: [{ name: 'PNG image', extensions: ['png'] }] });
+  if (result.canceled || !result.filePath) return { canceled: true };
+  await fs.promises.writeFile(result.filePath, image.toPNG());
+  return { path: result.filePath };
+});
+
+ipcMain.handle('vibeforge:docker-inventory', async (event, request) => {
+  if (!fromWorkspace(event)) return { error: 'Open Docker from the VibeForge workspace.' };
+  try {
+    if (request?.action === 'contexts') return { data: await docker.contexts() };
+    if (request?.action === 'containers') return { data: await docker.containers(request.context) };
+    if (request?.action === 'inspect') return { data: await docker.inspect(request.context, request.id) };
+    return { error: 'Unknown Docker inventory action.' };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Docker inventory failed.' };
+  }
+});
+
+// Track D (Docker Workbench): context-scoped operations and bounded output streams for the workspace window only.
+// Registry sign-ins are kept in VibeForge's own safeStorage-encrypted store unless the user opts into Docker's store.
+const dockerWorkbench = require('./docker-workbench.cjs').makeDockerWorkbench({ safeStorage: require('electron').safeStorage, getUserData: () => app.getPath('userData') });
+const dockerStreamOwners = new WeakSet();
+ipcMain.handle('vibeforge:docker-workbench', async (event, request) => {
+  if (!fromWorkspace(event)) return { error: 'Open Docker from the VibeForge workspace.' };
+  try {
+    return { data: await dockerWorkbench.handle(request) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Docker command failed.', state: error?.state };
+  }
+});
+ipcMain.handle('vibeforge:docker-stream', async (event, request) => {
+  if (!fromWorkspace(event)) return { error: 'Open Docker from the VibeForge workspace.' };
+  try {
+    if (request?.action === 'stop') return { data: dockerWorkbench.stopStream(Number(request.id)) };
+    const sender = event.sender;
+    const started = await dockerWorkbench.startStream(request, (message) => {
+      if (!sender.isDestroyed()) sender.send('vibeforge:docker-stream-event', message);
+      else dockerWorkbench.stopStream(message.id);
+    });
+    if (!dockerStreamOwners.has(sender)) {
+      dockerStreamOwners.add(sender);
+      // A reload or a closed window ends every stream it owned.
+      sender.once('destroyed', () => dockerWorkbench.stopAll());
+      sender.on('did-navigate', () => dockerWorkbench.stopAll());
+    }
+    return { data: started };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Docker stream failed.' };
+  }
+});
+app.on('before-quit', () => dockerWorkbench.stopAll());
+// End Track D block.
+
+ipcMain.handle('vibeforge:open-folder', async (event) => {
+  if (!fromWorkspace(event)) return null;
   const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
   if (result.canceled || !result.filePaths[0]) return null;
   return result.filePaths[0];
 });
 
-ipcMain.on('vibeforge:update-later', () => {
+ipcMain.on('vibeforge:update-later', (event) => {
+  if (!fromWorkspace(event)) return;
   snoozedVersion = pendingNotice?.version || snoozedVersion;
 });
 
-ipcMain.handle('vibeforge:install-update', async () => {
+ipcMain.handle('vibeforge:install-update', async (event) => {
+  if (!fromWorkspace(event)) return;
   if (!pendingNotice || downloadingUpdate) return;
   downloadingUpdate = true;
   const dest = path.join(app.getPath('temp'), pendingNotice.name);
@@ -66,9 +277,11 @@ function readEnvFile(file) {
 
 function serverIsUp() {
   return new Promise((resolve) => {
-    const req = http.get({ hostname: '127.0.0.1', port, path: '/', timeout: 8000 }, (res) => {
+    const req = http.get({ hostname: '127.0.0.1', port, path: app.isPackaged ? '/api/system/desktop-ready' : '/', timeout: 8000 }, (res) => {
       res.resume();
-      resolve(Boolean(res.statusCode && res.statusCode < 500));
+      resolve(app.isPackaged
+        ? res.statusCode === 204 && res.headers['x-vibeforge-server-proof'] === expectedServerProof
+        : Boolean(res.statusCode && res.statusCode < 500));
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => {
@@ -94,7 +307,7 @@ function waitForServer(timeoutMs) {
         reject(new Error('VibeForge did not start.'));
         return;
       }
-      setTimeout(tick, 400);
+      setTimeout(tick, app.isPackaged ? 75 : 400);
     };
     tick();
   });
@@ -106,12 +319,29 @@ function findPnpm() {
   return candidates.find((file) => fs.existsSync(file)) || 'pnpm';
 }
 
+/** Resolves when nothing listens on the workspace port; otherwise rejects at once with a reason the user can act on. */
+function assertPortFree() {
+  return new Promise((resolve, reject) => {
+    const probe = require('node:net').createServer();
+    probe.once('error', (error) => {
+      const failure = new Error(`The workspace port ${port} is not available (${error.code}).`);
+      if (error.code === 'EADDRINUSE') failure.detail = `Another program is using port ${port}, which VibeForge needs. It is usually a copy of VibeForge that did not close. Quit it (or restart your computer), then open VibeForge again.`;
+      reject(failure);
+    });
+    probe.listen({ host: '127.0.0.1', port, exclusive: true }, () => probe.close(() => resolve()));
+  });
+}
+
 async function ensureServer() {
-  if (app.isPackaged) port = 38456;
-  if (await serverIsUp()) return;
+  if (app.isPackaged) {
+    // Fixed on purpose: the workspace's saved layout and settings belong to this origin.
+    port = 38456;
+    await assertPortFree();
+  } else if (await serverIsUp()) return;
 
   serverOwned = true;
   const saved = readEnvFile(envFilePath());
+  const devSecretKey = app.isPackaged ? null : secretKey.read();
   const env = {
     ...process.env,
     ...saved,
@@ -119,25 +349,48 @@ async function ensureServer() {
     HOSTNAME: '127.0.0.1',
     BROWSER: 'none',
     VIBEFORGE_ENV_FILE: envFilePath(),
+    // The packaged server starts before Electron is ready, when the OS key store cannot be used yet, so it asks for the
+    // key over its private channel instead (see src/instrumentation.ts).
+    VIBEFORGE_SECRET_KEY: devSecretKey || '',
+    VIBEFORGE_SECRET_KEY_LOCKED: !app.isPackaged && secretKey.locked(devSecretKey) ? '1' : '',
+    VIBEFORGE_SECRET_KEY_CHANNEL: app.isPackaged ? '1' : '',
     ...(app.isPackaged && {
       VIBEFORGE_PROVIDER_CONFIG_FILE: path.join(app.getPath('userData'), 'providers.local.json'),
       VIBEFORGE_CONNECTIONS_FILE: path.join(app.getPath('userData'), 'connections.local.json'),
+      VIBEFORGE_MCP_CONFIG_FILE: path.join(app.getPath('userData'), 'mcp.json'),
+      // Local project-management database (projects, tasks, plans, schedules, logs, agent runs) and its backups.
+      VIBEFORGE_DATA_DIR: path.join(app.getPath('userData'), 'data'),
+      VIBEFORGE_DESKTOP_CHALLENGE: serverChallenge,
     }),
   };
 
   if (app.isPackaged) {
     const serverDir = path.join(process.resourcesPath, 'server');
     const serverJs = path.join(serverDir, 'server.js');
+    migrateMcpConfig(serverDir, env.VIBEFORGE_MCP_CONFIG_FILE);
     const log = fs.openSync(path.join(app.getPath('userData'), 'server.log'), 'w');
     env.ELECTRON_RUN_AS_NODE = '1';
     env.ELECTRON_NO_ASAR = '1';
     env.NODE_PATH = path.join(serverDir, 'node_modules');
-    serverProcess = spawn(process.execPath, [serverJs], {
-      cwd: serverDir,
-      env,
-      stdio: ['ignore', log, log],
-      windowsHide: true,
-    });
+    try {
+      const sampler = path.join(serverDir, 'desktop', 'server-resource-sampler.cjs');
+      serverProcess = spawn(process.execPath, ['--require', sampler, serverJs], {
+        cwd: serverDir,
+        env,
+        stdio: ['ignore', log, log, 'ipc'],
+        windowsHide: true,
+      });
+      const child = serverProcess;
+      child.on('message', (message) => {
+        if (message?.type !== 'secret-key:request') return;
+        void app.whenReady().then(() => {
+          const key = secretKey.read();
+          if (child.connected) child.send({ type: 'secret-key', key, locked: secretKey.locked(key) }, () => {});
+        });
+      });
+    } finally {
+      fs.closeSync(log);
+    }
   } else {
     const pnpm = findPnpm();
     env.PATH = `${path.dirname(pnpm)}:${process.env.PATH || ''}`;
@@ -149,10 +402,22 @@ async function ensureServer() {
   }
 
   serverExit = null;
+  serverProcess.on('error', (error) => { serverExit = { error }; });
   serverProcess.on('exit', (code, signal) => {
     serverExit = { code, signal };
   });
   await waitForServer(45000);
+}
+
+function migrateMcpConfig(serverDir, destination) {
+  if (fs.existsSync(destination)) return;
+  const legacyPath = path.join(serverDir, '.vibeforge', 'mcp.json');
+  if (!fs.existsSync(legacyPath)) return;
+  try {
+    fs.writeFileSync(destination, fs.readFileSync(legacyPath), { mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
 }
 
 function stopOwnedServer() {
@@ -192,8 +457,9 @@ function setLoadingStatus(text) {
   mainWindow.webContents.executeJavaScript(script).catch(() => {});
 }
 
-function showStartupError() {
-  const body = `<div class="card"><div class="mark">VibeForge</div><div id="status">Could not open the workspace</div><div class="detail">VibeForge already includes everything it needs. You do not install Node.js or anything else. Close this window, then open VibeForge again. If it still cannot open, run the installer once more and leave VibeForge closed while it installs.</div><button type="button" onclick="window.close()">Close VibeForge</button></div>`;
+function showStartupError(error) {
+  const detail = error?.detail ?? 'VibeForge already includes everything it needs. You do not install Node.js or anything else. Close this window, then open VibeForge again. If it still cannot open, run the installer once more and leave VibeForge closed while it installs.';
+  const body = `<div class="card"><div class="mark">VibeForge</div><div id="status">Could not open the workspace</div><div class="detail">${detail}</div><button type="button" onclick="window.close()">Close VibeForge</button></div>`;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.loadURL(shellPage(body));
   mainWindow.show();
@@ -232,8 +498,24 @@ function createTray() {
   ]));
 }
 
+/** Asks the local server to stop what it started for debugging; gives up after a bounded time so closing never hangs. */
+function stopDebuggedApps() {
+  return new Promise((resolve) => {
+    const done = () => resolve();
+    try {
+      const req = http.request({ hostname: '127.0.0.1', port, path: '/api/workspace/debug/stop-all', method: 'POST', timeout: 13000,
+        headers: { host: `127.0.0.1:${port}`, 'x-vibeforge-client': 'workbench', 'content-length': 0 } }, (res) => { res.resume(); res.on('end', done); res.on('error', done); });
+      req.on('timeout', () => { req.destroy(); done(); });
+      req.on('error', done);
+      req.end();
+    } catch { done(); }
+  });
+}
+
 function shutdown() {
   quitting = true;
+  apiWorkbench.dispose();
+  void flutterWebPreview.dispose();
   if (tray) {
     tray.destroy();
     tray = null;
@@ -241,7 +523,31 @@ function shutdown() {
   stopOwnedServer();
 }
 
+function externalUrl(url) {
+  try { return ['http:', 'https:', 'mailto:'].includes(new URL(url).protocol); } catch { return false; }
+}
+
+/** Workspace browser pages: http(s) only, and never this app's own local server. */
+function workspaceGuestUrl(url) {
+  try {
+    const next = new URL(url);
+    return (next.protocol === 'http:' || next.protocol === 'https:') && next.origin !== new URL(pageUrl('/')).origin;
+  } catch {
+    return false;
+  }
+}
+
+let workspaceGuestSessionReady = false;
+function hardenWorkspaceGuestSession() {
+  if (workspaceGuestSessionReady) return;
+  workspaceGuestSessionReady = true;
+  const guestSession = session.fromPartition('persist:vibeforge-preview');
+  guestSession.setPermissionCheckHandler(() => false);
+  guestSession.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
+}
+
 function createWindow() {
+  hardenWorkspaceGuestSession();
   const icon = app.isPackaged
     ? path.join(process.resourcesPath, 'server', 'public', 'icon.png')
     : path.join(__dirname, '..', 'public', 'icon.png');
@@ -261,6 +567,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       webviewTag: true,
     },
   });
@@ -269,8 +576,51 @@ function createWindow() {
     if (pendingNotice) mainWindow.webContents.send('vibeforge:update', { version: pendingNotice.version });
   });
 
+  let previewSession;
+  mainWindow.webContents.on('will-attach-webview', (event, preferences, params) => {
+    const flutterGuest = params.partition === flutterPreviewPartition && flutterWebPreview.ownsUrl(params.src);
+    const workspaceGuest = params.partition === 'persist:vibeforge-preview' && workspaceGuestUrl(params.src);
+    if (!flutterGuest && !workspaceGuest) {
+      event.preventDefault();
+      return;
+    }
+    if (flutterGuest && !previewSession) {
+      previewSession = session.fromPartition(flutterPreviewPartition);
+      previewSession.setPermissionCheckHandler(() => false);
+      previewSession.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
+    }
+    delete preferences.preload;
+    preferences.nodeIntegration = false;
+    preferences.nodeIntegrationInSubFrames = false;
+    preferences.contextIsolation = true;
+    preferences.sandbox = true;
+    preferences.webSecurity = true;
+  });
+
+  mainWindow.webContents.on('did-attach-webview', (_event, guest) => {
+    if (guest.session === session.fromPartition('persist:vibeforge-preview')) {
+      // P0-SEC-0001: the Workspace browser stays on ordinary web pages: no file:, no VibeForge's own local server
+      // (whose workbench API it could otherwise call same-origin), no popups, no device permissions.
+      const requireWebUrl = (event, url) => { if (!workspaceGuestUrl(event.url ?? url)) event.preventDefault(); };
+      guest.setWindowOpenHandler(() => ({ action: 'deny' }));
+      guest.on('will-navigate', requireWebUrl);
+      guest.on('will-redirect', requireWebUrl);
+      guest.on('will-frame-navigate', requireWebUrl);
+      return;
+    }
+    if (!previewSession || guest.session !== previewSession) return;
+    const requireOwnedUrl = (event, url) => {
+      if (!flutterWebPreview.ownsUrl(event.url ?? url)) event.preventDefault();
+    };
+    guest.setWindowOpenHandler(() => ({ action: 'deny' }));
+    guest.on('will-navigate', requireOwnedUrl);
+    guest.on('will-redirect', requireOwnedUrl);
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    // P0-SEC-0001: links (including prototype links from imported designs) open in the system browser only for
+    // web and mail addresses; file:, custom app schemes and the like are refused.
+    if (externalUrl(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
 
@@ -278,10 +628,11 @@ function createWindow() {
     if (url.startsWith('data:')) return;
     try {
       const next = new URL(url);
-      const local = next.hostname === '127.0.0.1' || next.hostname === 'localhost';
+      // P0-SEC-0001: only VibeForge's own server loads in the window that carries the preload bridge.
+      const local = next.origin === new URL(pageUrl('/')).origin;
       if (!local) {
         event.preventDefault();
-        shell.openExternal(url);
+        if (externalUrl(url)) shell.openExternal(url);
       }
     } catch {
       event.preventDefault();
@@ -380,8 +731,7 @@ async function checkForUpdates(interactive) {
       }
       return;
     }
-    const suffix = process.platform === 'win32' ? '.exe' : '.dmg';
-    const asset = (data.assets || []).find((item) => String(item.name).endsWith(suffix));
+    const asset = selectUpdateInstaller(Array.isArray(data.assets) ? data.assets : [], latest, process.platform, process.arch);
     if (!asset?.browser_download_url) {
       if (interactive) shell.openExternal('https://github.com/nurd0tid/VibeForge/releases');
       return;
@@ -401,9 +751,10 @@ function sendCommand(command) {
   mainWindow.webContents.send('vibeforge:command', command);
 }
 
-ipcMain.on('vibeforge:recent-folders', (_event, folders) => {
+ipcMain.on('vibeforge:recent-folders', (event, folders) => {
+  if (!fromWorkspace(event)) return;
   recentFolders = Array.isArray(folders)
-    ? folders.filter((item) => item && typeof item.path === 'string').slice(0, 12)
+    ? folders.filter((item) => item && typeof item.path === 'string' && path.isAbsolute(item.path) && item.path.length < 4096 && (item.name === undefined || (typeof item.name === 'string' && item.name.length < 256))).slice(0, 12)
     : [];
   installMenu();
 });
@@ -480,6 +831,8 @@ function installMenu() {
         { label: 'Show Editor', click: () => sendCommand({ action: 'show-editor' }) },
         { label: 'Show Browser', click: () => sendCommand({ action: 'show-browser' }) },
         { label: 'Show Terminal', click: () => sendCommand({ action: 'show-terminal' }) },
+        { label: 'Command Palette…', accelerator: 'CmdOrCtrl+Shift+P', click: () => sendCommand({ action: 'command-palette' }) },
+        { label: 'Toggle Light/Dark Theme', click: () => sendCommand({ action: 'toggle-theme' }) },
         { type: 'separator' },
         { label: 'Reload Workspace', accelerator: 'CmdOrCtrl+R', click: () => mainWindow?.webContents.reload() },
       ],
@@ -530,33 +883,43 @@ if (!gotLock) {
     mainWindow.focus();
   });
 
+  // The packaged server takes most of the startup time, so it starts while Electron is still initialising instead of
+  // after the window opens. A failure surfaces when the ready handler awaits it.
+  const earlyServer = app.isPackaged ? ensureServer() : null;
+  earlyServer?.catch(() => {});
+
   app.whenReady().then(async () => {
     installMenu();
     createTray();
-    if (app.isPackaged) {
-      void checkForUpdates(false);
-      setInterval(() => { void checkForUpdates(false); }, 5 * 60 * 1000);
-    }
     createWindow();
     try {
       setLoadingStatus('Starting VibeForge…');
-      await ensureServer();
+      await (earlyServer ?? ensureServer());
       if (!mainWindow || mainWindow.isDestroyed()) return;
       setLoadingStatus('Opening the workspace…');
       await mainWindow.loadURL(pageUrl('/workspace'));
-    } catch {
+      if (app.isPackaged) {
+        setTimeout(() => { if (!quitting) void checkForUpdates(false); }, 1000).unref();
+        setInterval(() => { if (!quitting) void checkForUpdates(false); }, 5 * 60 * 1000).unref();
+      }
+    } catch (error) {
       if (quitting) return;
-      showStartupError();
+      showStartupError(error);
       stopOwnedServer();
     }
   });
 
   app.on('window-all-closed', () => {
-    shutdown();
     app.quit();
   });
 
-  app.on('before-quit', () => {
-    shutdown();
+  // Apps that Run and Debug started are stopped before the server that holds their sessions goes (attached ones stay running).
+  let debugStopped = false;
+  app.on('before-quit', (event) => {
+    if (debugStopped || !serverProcess) { shutdown(); return; }
+    debugStopped = true;
+    quitting = true;
+    event.preventDefault();
+    stopDebuggedApps().finally(() => { shutdown(); app.quit(); });
   });
 }

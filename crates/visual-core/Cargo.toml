@@ -1,0 +1,17 @@
+[package]
+name = "vibeforge-visual-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "VibeForge versioned neutral visual document and scene engine"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+# Boolean operations and stroke outlines for vector geometry (MIT OR Apache-2.0).
+i_overlay = { version = "9.3", default-features = false }
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

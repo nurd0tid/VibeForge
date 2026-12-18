@@ -5,7 +5,10 @@ import { z } from 'zod';
 const cols = z.number().int().min(2).max(500).default(100);
 const rows = z.number().int().min(2).max(300).default(28);
 const input = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('open'), cwd: z.string().max(4096).optional(), vpsId: z.uuid().optional(), cols, rows }),
+  z.object({
+    action: z.literal('open'), cwd: z.string().max(4096).optional(), vpsId: z.uuid().optional(), cols, rows,
+    docker: z.object({ endpoint: z.string().max(4096), container: z.string().max(64), shell: z.string().max(32) }).optional(),
+  }),
   z.object({ action: z.enum(['write', 'resize', 'close']), id: z.uuid(), data: z.string().max(65536).optional(), cols, rows }),
 ]);
 

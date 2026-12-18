@@ -1,6 +1,7 @@
 'use client';
 
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useState } from 'react';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { fileIconId, folderIconId, MaterialIcon, useMaterialIcons } from './MaterialIcon';
@@ -19,6 +20,11 @@ export function getLanguage(name: string): string {
     tsx: 'typescript',
     js: 'javascript',
     jsx: 'javascript',
+    mjs: 'javascript',
+    cjs: 'javascript',
+    mts: 'typescript',
+    cts: 'typescript',
+    dart: 'dart',
     json: 'json',
     md: 'markdown',
     css: 'css',
@@ -88,7 +94,7 @@ function IndentGuides({ depth }: { depth: number }) {
         <span
           key={index}
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 w-px bg-white/10"
+          className="pointer-events-none absolute inset-y-0 w-px bg-ws-ink/10"
           style={{ left: `${index * 8 + 15}px` }}
         />
       ))}
@@ -131,9 +137,12 @@ export const FileTreeNode = memo(function FileTreeNode({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapseAllTrigger]);
 
-  const rowClass = `relative flex h-[22px] w-full items-center gap-1 pr-2 text-left leading-none hover:bg-[#2a2d2e] ${
-    isActive ? 'bg-[#04395e] text-white' : isIgnored ? 'text-[#8c8c8c]' : 'text-[#cccccc]'
+  const rowClass = `relative flex h-[22px] w-full items-center gap-1 pr-2 text-left leading-[18px] ${
+    isActive ? 'bg-[var(--ws-04395e)] text-white' : `hover:bg-[var(--ws-2a2d2e)] ${isIgnored ? 'text-[var(--ws-8c8c8c)]' : 'text-[var(--ws-cccccc)]'}`
   }`;
+
+  // The full path from the project root, shown when the name is cut off.
+  const relativeTitle = projectRoot && node.path.startsWith(projectRoot) ? node.path.slice(projectRoot.length).replace(/^[\\/]/, '') : node.path;
 
   if (node.isDirectory) {
     return (
@@ -141,14 +150,18 @@ export const FileTreeNode = memo(function FileTreeNode({
         <button
           className={rowClass}
           style={{ paddingLeft: `${depth * 8 + 4}px` }}
+          title={relativeTitle}
+          aria-expanded={isExpanded}
           onClick={() => toggleFolder(node.path, !isExpanded)}
-          onContextMenu={(e) => onCtxMenu?.(e, node.path, true)}
+          data-tree-path={node.path}
+          data-tree-dir="true"
+          onContextMenu={onCtxMenu ? (e) => onCtxMenu(e, node.path, true) : undefined}
         >
           <IndentGuides depth={depth} />
           {isExpanded ? (
-            <ChevronDown className="size-4 shrink-0 text-[#c5c5c5]" />
+            <ChevronDown className="size-4 shrink-0 text-[var(--ws-c5c5c5)]" />
           ) : (
-            <ChevronRight className="size-4 shrink-0 text-[#c5c5c5]" />
+            <ChevronRight className="size-4 shrink-0 text-[var(--ws-c5c5c5)]" />
           )}
           {icons ? (
             <MaterialIcon id={folderIconId(icons, node.name, isExpanded)} />
@@ -156,7 +169,7 @@ export const FileTreeNode = memo(function FileTreeNode({
             <span className="inline-block size-4 shrink-0" />
           )}
           <span className="min-w-0 flex-1 truncate text-[13px]">{node.name}</span>
-          {badge && <span className={`pr-1 text-[11px] ${badge === '•' ? 'text-[#e2c08d]' : badge === 'U' ? 'text-[#73c991]' : badge === 'D' ? 'text-[#f14c4c]' : 'text-[#e2c08d]'}`}>{badge}</span>}
+          {badge && <span className={`pr-1 text-[11px] ${badge === '•' ? 'text-[var(--ws-e2c08d)]' : badge === 'U' ? 'text-[var(--ws-73c991)]' : badge === 'D' ? 'text-[var(--ws-f14c4c)]' : 'text-[var(--ws-e2c08d)]'}`}>{badge}</span>}
         </button>
         {isExpanded && node.children && (
           <div>
@@ -181,14 +194,66 @@ export const FileTreeNode = memo(function FileTreeNode({
     <button
       className={rowClass}
       style={{ paddingLeft: `${depth * 8 + 4}px` }}
+      title={relativeTitle}
       onClick={() => onFileClick(node.path, node.name)}
-      onContextMenu={(e) => onCtxMenu?.(e, node.path, false)}
+      data-tree-path={node.path}
+      onContextMenu={onCtxMenu ? (e) => onCtxMenu(e, node.path, false) : undefined}
     >
       <IndentGuides depth={depth} />
       <span className="inline-block w-4 shrink-0" />
       <FileTypeIcon name={node.name} />
       <span className="min-w-0 flex-1 truncate text-[13px]">{node.name}</span>
-      {badge && <span className={`pr-1 text-[11px] ${badge === 'U' ? 'text-[#73c991]' : badge === 'D' ? 'text-[#f14c4c]' : 'text-[#e2c08d]'}`}>{badge}</span>}
+      {badge && <span className={`pr-1 text-[11px] ${badge === 'U' ? 'text-[var(--ws-73c991)]' : badge === 'D' ? 'text-[var(--ws-f14c4c)]' : 'text-[var(--ws-e2c08d)]'}`}>{badge}</span>}
     </button>
   );
 });
+
+export type FileTreeMenuActions = {
+  newEntry: (folder: string, kind: 'file' | 'folder') => void;
+  rename: (path: string) => void;
+  remove: (path: string) => void;
+  copyPath: (path: string) => void;
+  reveal?: (path: string) => void;
+};
+
+/**
+ * The Explorer's right-click menu (shared ContextMenu: portalled, keyboard navigable, kept in the viewport). One menu
+ * serves the whole tree: it acts on the row that was right-clicked, or on the project folder for the empty area.
+ */
+export function FileTreeContextMenu({ root, actions, className, children }: { root: string; actions: FileTreeMenuActions; className?: string; children: React.ReactNode }) {
+  const [target, setTarget] = useState<{ path: string; isDir: boolean; isRoot: boolean }>({ path: root, isDir: true, isRoot: true });
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={<div className={className} data-explorer-tree />}
+        onKeyDown={(event: React.KeyboardEvent) => {
+          const path = (event.target as HTMLElement).closest<HTMLElement>('[data-tree-path]')?.dataset.treePath;
+          if (!path) return;
+          if (event.key === 'F2') { event.preventDefault(); actions.rename(path); }
+          if (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)) { event.preventDefault(); actions.remove(path); }
+        }}
+        onContextMenu={(event: React.MouseEvent) => {
+          const row = (event.target as HTMLElement).closest<HTMLElement>('[data-tree-path]');
+          const path = row?.dataset.treePath;
+          setTarget(path ? { path, isDir: row?.dataset.treeDir === 'true', isRoot: false } : { path: root, isDir: true, isRoot: true });
+        }}
+      >
+        {children}
+      </ContextMenuTrigger>
+      <ContextMenuContent data-explorer-menu className="min-w-52 text-[13px]">
+        {target.isDir && <ContextMenuItem onClick={() => actions.newEntry(target.path, 'file')}>New File…</ContextMenuItem>}
+        {target.isDir && <ContextMenuItem onClick={() => actions.newEntry(target.path, 'folder')}>New Folder…</ContextMenuItem>}
+        {target.isDir && <ContextMenuSeparator />}
+        <ContextMenuItem onClick={() => actions.copyPath(target.path)}>Copy Path</ContextMenuItem>
+        {!target.isRoot && <ContextMenuItem onClick={() => actions.copyPath(root && target.path.startsWith(root) ? target.path.slice(root.length).replace(/^[\\/]/, '') : target.path)}>Copy Relative Path</ContextMenuItem>}
+        {!target.isRoot && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => actions.rename(target.path)}>Rename…</ContextMenuItem>
+            <ContextMenuItem variant="destructive" onClick={() => actions.remove(target.path)}>Delete</ContextMenuItem>
+          </>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}

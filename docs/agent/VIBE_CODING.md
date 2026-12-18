@@ -31,7 +31,7 @@ When NocoDB is connected, `@create-task` and `@schedule` turn a plan into the Ta
 Most accidents are ordinary: a key pasted into chat, a file committed, or a command accepted without reading it.
 
 - Do not paste API keys, tokens, passwords, or the contents of `.env.local` into the chat. Connect a provider in **Providers**. Save the NocoDB token in **Settings**. The settings screen never sends the token back to the browser.
-- Do not commit `.env`, `.env.local`, or `.vibeforge/providers.json`.
+- Do not commit `.env`, `.env.local`, or `providers.local.json`.
 - Read the diff. Green lines are additions. If a change touches login, payments, or environment files, switch to Plan and ask for `@security` before building.
 - If a command deletes files, changes git history, or installs a package you did not ask for, stop it.
 - The in-app browser opens a page you approve with **Run**. Skip leaves it closed.

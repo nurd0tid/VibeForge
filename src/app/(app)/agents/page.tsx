@@ -125,12 +125,13 @@ function UsageChart({ buckets }: { buckets: ReturnType<typeof buildBuckets> }) {
         />
         <Tooltip
           contentStyle={{
-            backgroundColor: '#1e1e1e',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
+            backgroundColor: 'var(--popover)',
+            color: 'var(--popover-foreground)',
+            border: '1px solid var(--border)',
             borderRadius: '4px',
             fontSize: '11px',
           }}
-          labelClassName="text-white"
+          labelClassName="text-popover-foreground"
         />
         <Area
           type="monotone"
@@ -252,7 +253,7 @@ export default function AgentsPage() {
   return (
     <div className="flex flex-1 flex-col p-6 max-w-7xl mx-auto w-full gap-5">
       <div className="flex items-center gap-3">
-        <Bot className="h-6 w-6 text-blue-500" />
+        <Bot className="h-6 w-6 text-blue-700 dark:text-blue-400" />
         <h1 className="text-2xl font-semibold tracking-tight">AI Agents</h1>
         {activeRunsCount > 0 && (
           <Badge variant="default" className="bg-emerald-500 hover:bg-emerald-600 text-white gap-1.5">
@@ -269,7 +270,7 @@ export default function AgentsPage() {
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center justify-between">
           <div className="flex items-center gap-2">
-            <BarChart2 className="h-4 w-4 text-blue-500" />
+            <BarChart2 className="h-4 w-4 text-blue-700 dark:text-blue-400" />
             <CardTitle className="text-base font-medium">Requests Over 24 Hours</CardTitle>
           </div>
           <span className="text-xs text-muted-foreground">by hour</span>
@@ -289,7 +290,7 @@ export default function AgentsPage() {
 
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center gap-2">
-          <Activity className="h-4 w-4 text-blue-500" />
+          <Activity className="h-4 w-4 text-blue-700 dark:text-blue-400" />
           <CardTitle className="text-base font-medium">Model Statistics</CardTitle>
           <span className="text-xs text-muted-foreground ml-auto">all contexts: chat · planning · tasks</span>
         </CardHeader>
@@ -331,7 +332,7 @@ export default function AgentsPage() {
                         <TableCell className="text-xs text-right font-mono">{avgLatency}</TableCell>
                         <TableCell className="text-center">
                           {stat.lastStatus === 'completed' ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 mx-auto" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 mx-auto" />
                           ) : stat.lastStatus === 'failed' ? (
                             <XCircle className="h-3.5 w-3.5 text-destructive mx-auto" />
                           ) : stat.lastStatus === 'running' ? (
@@ -352,7 +353,7 @@ export default function AgentsPage() {
 
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center gap-2">
-          <Clock className="h-4 w-4 text-blue-500" />
+          <Clock className="h-4 w-4 text-blue-700 dark:text-blue-400" />
           <CardTitle className="text-base font-medium">Recent Agent Runs</CardTitle>
           <span className="text-xs text-muted-foreground ml-auto">
             Page {page} · {recentRuns.length} items
@@ -449,7 +450,7 @@ export default function AgentsPage() {
             variant="outline"
             size="sm"
             className="h-7 text-xs px-2.5"
-            disabled={page <= 1}
+            disabled={page <= 1} title={page <= 1 ? 'This is the first page' : undefined}
             onClick={() => setPage(p => Math.max(1, p - 1))}
           >
             ← Prev
@@ -459,7 +460,7 @@ export default function AgentsPage() {
             variant="outline"
             size="sm"
             className="h-7 text-xs px-2.5"
-            disabled={recentRuns.length < PAGE_SIZE}
+            disabled={recentRuns.length < PAGE_SIZE} title={recentRuns.length < PAGE_SIZE ? 'There are no more runs' : undefined}
             onClick={() => setPage(p => p + 1)}
           >
             Next →

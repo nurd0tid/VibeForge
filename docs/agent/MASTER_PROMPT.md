@@ -14,6 +14,7 @@ Do not just explain concepts or provide snippets—implement the application usi
 
 1. Read `README.md` to understand the project architecture and setup.
 2. Read `AGENTS.md` to understand your agent identity, rules, and tech stack details.
+   Read the complete [Master Development Contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md) and follow its acceptance and resume protocol.
 3. Read `docs/agent/IMPLEMENTATION_WORKFLOW.md` for workflow and done-criteria rules.
 4. Read `docs/agent/AI.md` to internalize the universal operating loop.
 5. Read `docs/agent/SESSION.md` to understand the current phase and progress.
@@ -35,6 +36,7 @@ Build **VibeForge**:
 Always use the latest stable versions of these specific technologies:
 - **Framework:** Next.js 16 (App Router)
 - **Language:** TypeScript (Strict Mode)
+- **Shared visual computation:** Use the benchmarked, versioned Rust bridge described in the master contract when that phase is reached.
 - **Styling:** Tailwind CSS v4
 - **Components:** shadcn/ui (based on `@base-ui/react`, NOT Radix UI)
 - **Editor:** Monaco Editor (`@monaco-editor/react`)

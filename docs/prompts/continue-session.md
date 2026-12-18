@@ -2,12 +2,12 @@
 
 Continue work on VibeForge.
 
-Read the following documents in order before taking any action:
+Read the following before taking any action:
 
-1. `docs/agent/SESSION.md`
-2. `docs/agent/NEXT_ACTION.md`
-3. Latest NocoDB tasks
-4. Latest daily logs
-5. `docs/ai/project-context.md`
+1. [AGENTS.md](../../AGENTS.md) and the active [master contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md), Sections 29–41 first
+2. [SESSION.md](../agent/SESSION.md)
+3. [NEXT_ACTION.md](../agent/NEXT_ACTION.md) and the [feature parity ledger](../overview/FEATURE_PARITY_LEDGER.md)
+4. Latest NocoDB tasks and daily logs, when NocoDB is connected
+5. [project-context.md](../ai/project-context.md)
 
-Identify the most important pending task and continue working on it. Do not stop after a single step — keep making progress until the task is fully complete or a blocker is encountered.
+Reconcile the recorded state with the actual code and tests, then continue the next dependency-ready task. Do not stop after a single step — keep making progress until the task is fully complete or a blocker is encountered. [RECOVERY.md](../agent/RECOVERY.md) covers recovery after a lost session.

@@ -1,0 +1,23 @@
+{
+  "reference": "docs/overview/evidence/acceptance/design-finance-components/exports/Deposit@2x.png",
+  "threshold": 40,
+  "window": 8,
+  "screens": {
+    "deposit": {
+      "mae": 5.43,
+      "mismatch_pct": 4.2,
+      "ssim": 0.8864,
+      "export": "docs/overview/evidence/acceptance/builder-finance/web-runtime/Deposit.png",
+      "reference_rect": [
+        0,
+        0,
+        750,
+        1624
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  }
+}

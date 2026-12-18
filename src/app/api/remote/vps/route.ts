@@ -1,18 +1,25 @@
+import { z } from 'zod';
 import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
 import { getProfile, sshAddressSchema } from '@/lib/remote/profiles';
 import { discoverSshFingerprint } from '@/lib/remote/ssh';
-import { getVpsMetrics } from '@/lib/remote/vps';
+import { getVpsMetrics, listVpsProcesses, signalVpsProcess } from '@/lib/remote/vps';
 
 export async function POST(request: Request) {
   if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
   try {
     const body = await request.json();
     if (body.action === 'fingerprint') {
-      const { host, port } = sshAddressSchema.parse(body);
+      const address = sshAddressSchema.safeParse(body);
+      if (!address.success) return Response.json({ error: 'Enter a host name or IP address and a port from 1 to 65535.' }, { status: 400 });
+      const { host, port } = address.data;
       return Response.json({ fingerprint: await discoverSshFingerprint(host, port) });
     }
-    return Response.json(await getVpsMetrics(getProfile('vps', body.id), request.signal));
+    const profile = getProfile('vps', body.id);
+    if (body.action === 'processes') return Response.json(await listVpsProcesses(profile, request.signal));
+    if (body.action === 'signal') return Response.json(await signalVpsProcess(profile, body.pid, body.signal, request.signal));
+    return Response.json(await getVpsMetrics(profile, request.signal));
   } catch (error) {
+    if (error instanceof z.ZodError) return Response.json({ error: 'The request to the server was not valid.' }, { status: 400 });
     return Response.json({ error: error instanceof Error ? error.message : 'SSH connection failed.' }, { status: 400 });
   }
 }

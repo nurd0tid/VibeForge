@@ -1,0 +1,75 @@
+name: Verify native macOS installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+            bundle: mac
+          - runner: macos-15
+            arch: arm64
+            bundle: mac-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Verify shared visual core
+        run: cargo test --locked --manifest-path crates/visual-core/Cargo.toml
+      - run: pnpm desktop:installer:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Audit package and run standalone smoke
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          BUNDLE: ${{ matrix.bundle }}
+        run: |
+          set -euo pipefail
+          build="release/mac-$ARCH"
+          app="$build/$BUNDLE/VibeForge.app"
+          installer=$(find "$build" -maxdepth 1 -name "*-mac-$ARCH.DMG" -print -quit)
+          test -n "$installer"
+          node scripts/desktop-footprint.mjs "$app" "$installer" > "$build/footprint.json"
+          temp=$(mktemp -d)
+          ditto "$app" "$temp/VibeForge.app"
+          resource="$temp/VibeForge.app/Contents/Resources/server"
+          test -x "$resource/node_modules/node-pty/prebuilds/darwin-$ARCH/spawn-helper"
+          node scripts/desktop-design-smoke.cjs "$resource/vibeforge-visual-core" | tee "$build/design-smoke.txt"
+          test ! -e "$resource/.env.local"
+          test ! -e "$resource/.vibeforge"
+          node scripts/desktop-agent-fixture.mjs > "$temp/provider.log" 2>&1 &
+          provider=$!
+          NOCODB_BASE_ID= NOCODB_API_TOKEN= PATH=/usr/bin:/bin "$temp/VibeForge.app/Contents/MacOS/VibeForge" --user-data-dir="$temp/profile" > "$temp/app.log" 2>&1 &
+          desktop=$!
+          trap 'kill "$provider" "$desktop" 2>/dev/null || true' EXIT
+          for retry in {1..60}; do
+            if curl -fsS --max-time 1 http://127.0.0.1:38456/workspace -o /dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/desktop-packaged-smoke.mjs | tee "$build/packaged-smoke.txt"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: native-macos-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            release/mac-${{ matrix.arch }}/*.DMG
+            release/mac-${{ matrix.arch }}/footprint.json
+            release/mac-${{ matrix.arch }}/packaged-smoke.txt
+            release/mac-${{ matrix.arch }}/design-smoke.txt

@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import type { MaterialIconMap } from '@/lib/material-icons';
 
@@ -42,7 +43,8 @@ export function folderIconId(map: MaterialIconMap, name: string, open: boolean) 
 
 export function MaterialIcon({ id, className }: { id: string; className?: string }) {
   return (
-    // The theme SVG already carries its own color. An img keeps that artwork intact.
-    <img src={`/api/icons/${id}.svg`} alt="" draggable={false} className={className || 'size-4 shrink-0'} />
+    // The theme SVG already carries its own color. An image keeps that artwork intact.
+    // next/image without optimization: the same-origin SVG is served as is (the optimizer does not take SVG).
+    <Image src={`/api/icons/${id}.svg`} alt="" width={16} height={16} unoptimized draggable={false} className={className || 'size-4 shrink-0'} />
   );
 }

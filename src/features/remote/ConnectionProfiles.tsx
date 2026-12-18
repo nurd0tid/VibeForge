@@ -18,7 +18,7 @@ export function ConnectionList({ kind, profiles, loading, error, selected, onSel
   return (
     <aside className="flex min-h-0 w-44 shrink-0 flex-col border-r border-border bg-muted/30 sm:w-56">
       <div className="flex h-14 items-center justify-between border-b border-border px-3">
-        <span className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-4 text-amber-400" />{kind === 'vps' ? 'VPS' : 'Database'}</span>
+        <span className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-4 text-amber-700 dark:text-amber-400" />{kind === 'vps' ? 'VPS' : 'Database'}</span>
         <button type="button" onClick={onCreate} aria-label={kind === 'vps' ? 'Add VPS' : 'Add database'} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Plus className="size-4" /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -108,7 +108,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
     return {
         kind, id: initial?.id, name: values.get('name'), host: socketPath ? 'localhost' : host.trim(), port, username,
         password: values.get('password') || undefined,
-        ...(kind === 'vps' ? { privateKey: values.get('privateKey') || undefined, passphrase: values.get('passphrase') || undefined, useSshAgent: values.has('useSshAgent'), fingerprint: key }
+        ...(kind === 'vps' ? { privateKey: values.get('privateKey') || undefined, passphrase: values.get('passphrase') || undefined, useSshAgent: values.has('useSshAgent'), agentSocket: String(values.get('agentSocket') ?? '').trim() || undefined, fingerprint: key }
           : { engine, database, tls: !socketPath && tls, tlsCa: values.get('tlsCa') || undefined, readOnly: values.has('readOnly'),
             vpsId: socketPath ? undefined : vpsId || undefined, socketPath: socketPath || undefined,
             mysqlPublicKey: values.get('mysqlPublicKey') || undefined }),
@@ -144,7 +144,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
   }
 
   async function remove() {
-    const result = await confirmDelete('Remove this connection?', 'The saved login is deleted from this computer.');
+    const result = await confirmDelete(`Remove ${initial?.name ?? 'this connection'}?`, 'The connection and its saved login are deleted from this computer. The server itself is not changed.', 'Remove');
     if (!result.isConfirmed) return;
     setBusy('remove');
     setError('');
@@ -170,7 +170,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
           {kind === 'database' && <details className="col-span-2 rounded-md border border-border p-3">
             <summary className="cursor-pointer">Import connection URI</summary>
             <div className="mt-2 flex gap-2"><input aria-label="Connection URI" className={control} type="password" autoComplete="off" value={connectionUri} onChange={(event) => setConnectionUri(event.target.value)} placeholder="postgresql://… or mysql://…" />
-              <button type="button" className={action} disabled={!connectionUri.trim()} onClick={importUri}>Import</button></div>
+              <button type="button" className={action} disabled={!connectionUri.trim()} title={connectionUri.trim() ? undefined : 'Paste a connection URI first'} onClick={importUri}>Import</button></div>
           </details>}
           {kind === 'database' && <label className="col-span-2 grid gap-1.5">Engine
             <select className={control} value={engine} onChange={(event) => {
@@ -187,10 +187,12 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
             <>
               <label className="col-span-2 grid gap-1.5">Private key<textarea className={`${control} h-16 py-2 font-mono`} name="privateKey" spellCheck={false} placeholder={vps?.hasPrivateKey ? 'Stored private key' : 'Optional OpenSSH private key'} /></label>
               <label className="grid gap-1.5">Key passphrase<input className={control} name="passphrase" type="password" autoComplete="new-password" placeholder={vps?.hasPassphrase ? 'Stored passphrase' : 'Optional'} /></label>
-              <label className="flex items-center gap-2"><input type="checkbox" name="useSshAgent" defaultChecked={vps?.useSshAgent} />Use system SSH agent</label>
+              <label className="flex items-center gap-2"><input type="checkbox" name="useSshAgent" defaultChecked={vps?.useSshAgent} />Use SSH agent</label>
+              <label className="col-span-2 grid gap-1.5">SSH agent socket<input className={`${control} font-mono`} name="agentSocket" spellCheck={false} autoComplete="off" defaultValue={vps?.agentSocket}
+                placeholder="Optional; empty uses the agent VibeForge was started with (SSH_AUTH_SOCK)" /></label>
               <div className="col-span-2 space-y-2 rounded-md border border-border p-3">
-                <button type="button" className={action} onClick={() => void verifyHost()} disabled={!host || !port || loading}>{busy === 'host' ? 'Checking host key…' : 'Check SSH host key'}</button>
-                {key && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={trusted} onChange={(event) => setTrusted(event.target.checked)} /><span>Trust this host fingerprint<span className="block break-all font-mono text-xs text-muted-foreground">{key}</span></span></label>}
+                <button type="button" className={action} onClick={() => void verifyHost()} disabled={!host || !port || loading} title={!host || !port ? 'Enter the host and port first' : undefined}>{busy === 'host' ? 'Checking host key…' : 'Check SSH host key'}</button>
+                {key && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={trusted} onChange={(event) => setTrusted(event.target.checked)} /><span>Trust this host fingerprint for {host}:{port}<span className="block break-all font-mono text-xs text-muted-foreground">{key}</span></span></label>}
               </div>
             </>
           ) : (
@@ -200,7 +202,7 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
                 <option value="">Direct connection</option>
                 {vpsProfiles.map((profile) => <option value={profile.id} key={profile.id}>SSH via {profile.name}</option>)}
               </select>
-                <span className="text-xs text-muted-foreground">{socketPath ? 'A Unix socket is used instead of the host and port.' : tunnel ? `SSH logs in to ${tunnel.name} on its own. The VPS screen does not need to be open.` : 'Direct connection uses the host and port above. No VPS is required.'}</span>
+                <span className="text-xs text-muted-foreground">{socketPath ? 'A Unix socket is used instead of the host and port.' : tunnel ? `SSH logs in to ${tunnel.name} on its own. The VPS screen does not need to be open.` : 'Connects straight to the host and port above.'}</span>
               </label>
               <label className="col-span-2 grid gap-1.5">Local Unix socket<input className={control} value={socketPath} onChange={(event) => setSocketPath(event.target.value)} placeholder={engine === 'postgres' ? 'Optional socket directory, e.g. /var/run/postgresql' : 'Optional socket file, e.g. /tmp/mysql.sock'} /></label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={tls && !socketPath} disabled={Boolean(socketPath)} onChange={(event) => setTls(event.target.checked)} />Verify server TLS certificate</label>
@@ -215,9 +217,9 @@ export function ConnectionEditor({ kind, initial, vpsProfiles, onSaved, onCancel
         {busy === 'test' && <p role="status" className="text-sm text-muted-foreground">{socketPath ? 'Testing the local socket…' : tunnel ? `Testing through ${tunnel.name}…` : 'Testing the direct connection…'}</p>}
         {busy === 'save' && <p role="status" className="text-sm text-muted-foreground">Saving the connection…</p>}
         {error && <p role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">{error}</p>}
-        {testResult && <p role="status" className="rounded-md border border-emerald-600/30 px-3 py-2 text-sm text-emerald-300">Connection successful. {testResult}</p>}
+        {testResult && <p role="status" className="rounded-md border border-emerald-600/30 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">Connection successful. {testResult}</p>}
         <div className="flex items-center gap-2">
-          <button type="submit" disabled={loading || (kind === 'vps' && !trusted)} className="rounded-md bg-amber-400 px-3 py-1.5 text-sm font-semibold text-neutral-950 hover:bg-amber-300 disabled:opacity-45">{busy === 'save' ? 'Saving…' : 'Save connection'}</button>
+          <button type="submit" disabled={loading || (kind === 'vps' && !trusted)} title={kind === 'vps' && !trusted ? 'Check the SSH host key and trust it first' : undefined} className="rounded-md bg-amber-400 px-3 py-1.5 text-sm font-semibold text-neutral-950 hover:bg-amber-300 disabled:opacity-45">{busy === 'save' ? 'Saving…' : 'Save connection'}</button>
           {kind === 'database' && <button type="button" onClick={() => void test()} disabled={loading} className={action}>{busy === 'test' ? 'Testing connection…' : 'Test connection'}</button>}
           <button type="button" onClick={onCancel} className={action}>Cancel</button>
           {initial && <button type="button" disabled={loading} className="ml-auto px-2 py-1.5 text-sm text-destructive" onClick={() => void remove()}>{busy === 'remove' ? 'Removing…' : 'Remove'}</button>}

@@ -56,7 +56,9 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  /* Primary is the brand action colour in both themes (a near-black primary made every main action read as a "dark
+     button" in Light Mode and left links indistinguishable from body text). White on it is 5.2:1. */
+  --primary: oklch(0.546 0.245 262.881);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -66,8 +68,8 @@
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --input: oklch(0.87 0 0);
+  --ring: oklch(0.623 0.214 259.815);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -76,12 +78,12 @@
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary: oklch(0.546 0.245 262.881);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: oklch(0.955 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: oklch(0.623 0.214 259.815);
 }
 
 .dark {
@@ -91,8 +93,8 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
+  --primary: oklch(0.546 0.245 262.881);
+  --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
@@ -102,7 +104,7 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --ring: oklch(0.623 0.214 259.815);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -110,28 +112,46 @@
   --chart-5: oklch(0.269 0 0);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary: oklch(0.546 0.245 262.881);
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar-ring: oklch(0.623 0.214 259.815);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  /* The window frame never scrolls. `clip` (unlike `hidden`) also refuses script-driven scrolling,
+     so focus() or scrollIntoView inside a workbench cannot lift the title bar and shell. */
   html,
   body {
     height: 100%;
-    overflow: hidden;
+    overflow: clip;
   }
   body {
     @apply bg-background text-foreground;
   }
   html {
     @apply font-sans;
+    /* Native form parts (date pickers, scrollbars, autofill) follow the app theme, not the operating system's. */
+    color-scheme: light;
+    /* Thumbs drawn from the theme tokens, so scrollbars are visible on light panels and quiet on dark ones. */
+    scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+}
+
+/* Hidden scrollbar for strips that scroll by wheel or drag (tab bars, breadcrumbs). Used by the shell and workbenches;
+   Tailwind has no built-in utility, so the class was a no-op before. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
@@ -162,7 +182,7 @@ iframe {
 .prose-ide dt {
   font-size: 14px !important;
   line-height: 1.65 !important;
-  color: #e4e4e4 !important;
+  color: var(--ws-e6e6e6) !important;
 }
 .prose-ide h1 { font-size: 14px !important; font-weight: 600 !important; }
 .prose-ide h2 { font-size: 13px !important; font-weight: 600 !important; }
@@ -191,13 +211,13 @@ iframe {
 }
 .prose-ide strong {
   font-weight: 600 !important;
-  color: #e0e0e0 !important;
+  color: var(--ws-e8e8e8) !important;
 }
 .prose-ide a {
-  color: #4fc1ff !important;
+  color: var(--ws-3794ff) !important;
 }
 .prose-ide em {
-  color: #d4d4d4 !important;
+  color: var(--ws-d4d4d4) !important;
 }
 
 /* Monaco Editor — VibeForge AI change decorations */
@@ -217,16 +237,320 @@ iframe {
 
 .vibeforge-wave-text {
   font-style: italic;
+  /* Muted text with a sweep of full-contrast text: readable in both themes. */
   background: linear-gradient(
     to right,
-    #cccccc 20%,
-    #ffffff 40%,
-    #ffffff 60%,
-    #cccccc 80%
+    var(--muted-foreground) 20%,
+    var(--foreground) 40%,
+    var(--foreground) 60%,
+    var(--muted-foreground) 80%
   );
   background-size: 200% auto;
   color: #000;
   background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: wave 2s linear infinite;
+}
+/* Workspace palette. The Workspace was drawn in dark greys; each grey has a light-theme counterpart (backgrounds
+   lighten, text darkens) and `ws-ink` replaces white overlays and text. Generated from the colours the Workspace uses. */
+@theme inline {
+  --color-ws-ink: var(--ws-ink);
+}
+:root {
+  --ws-ink: #000000;
+  --ws-007acc: #007acc;
+  --ws-007fd4: #007fd4;
+  --ws-04395e: #04395e;
+  --ws-0e0e0e: #f9f9f9;
+  --ws-111111: #f7f7f7;
+  --ws-141414: #f6f6f6;
+  --ws-161616: #f5f5f5;
+  --ws-181818: #f4f4f4;
+  --ws-1a1a1a: #f3f3f3;
+  --ws-1c1c1c: #f2f2f2;
+  --ws-1e1e1e: #f2f2f2;
+  --ws-242424: #efefef;
+  --ws-252526: #eeeeee;
+  --ws-2a2a2a: #ececec;
+  --ws-2a2d2e: #ebebeb;
+  --ws-333333: #e8e8e8;
+  --ws-3794ff: #2c76cc;
+  --ws-3a3a3a: #e5e5e5;
+  --ws-3b6cff: #3b6cff;
+  --ws-3b82f6: #3b82f6;
+  --ws-3c3c3c: #e4e4e4;
+  --ws-3fb950: #3fb950;
+  --ws-444444: #e0e0e0;
+  --ws-4a4a4a: #b5b5b5;
+  --ws-4b8ef7: #3c71c5;
+  --ws-4c8dff: #3c70cc;
+  --ws-4e4e4e: #b1b1b1;
+  --ws-4ec9b0: #3ea08c;
+  --ws-515c6a: #515c6a;
+  --ws-519aba: #519aba;
+  --ws-555555: #aaaaaa;
+  --ws-5a5a5a: #a5a5a5;
+  --ws-666666: #999999;
+  --ws-6a6a6a: #959595;
+  --ws-6d6d6d: #929292;
+  --ws-6e6e6e: #919191;
+  --ws-73c991: #5ca074;
+  --ws-75beff: #5d98cc;
+  --ws-777777: #888888;
+  --ws-7d7d7d: #828282;
+  --ws-858585: #7a7a7a;
+  --ws-888888: #777777;
+  --ws-89d185: #6da76a;
+  --ws-8a8a8a: #757575;
+  --ws-8b8b8b: #747474;
+  --ws-8c8c8c: #737373;
+  --ws-8d8d8d: #727272;
+  --ws-8ec8ff: #71a0cc;
+  --ws-989898: #676767;
+  --ws-9a9a9a: #656565;
+  --ws-a3a3a3: #5c5c5c;
+  --ws-a63a28: #a63a28;
+  --ws-aaaaaa: #555555;
+  --ws-b0b0b0: #4f4f4f;
+  --ws-b4f0c4: #90c09c;
+  --ws-b5b5b5: #4a4a4a;
+  --ws-bbbbbb: #444444;
+  --ws-bdbdbd: #424242;
+  --ws-c5c5c5: #3a3a3a;
+  --ws-c74e39: #c74e39;
+  --ws-c8a15a: #a08048;
+  --ws-c8c8c8: #373737;
+  --ws-cca700: #cca700;
+  --ws-cccccc: #333333;
+  --ws-cfcfcf: #303030;
+  --ws-d0d0d0: #2f2f2f;
+  --ws-d4d4d4: #2b2b2b;
+  --ws-d6d6d6: #292929;
+  --ws-dcb67a: #b09161;
+  --ws-e07a6a: #b36154;
+  --ws-e2c08d: #b49970;
+  --ws-e6c07b: #b89962;
+  --ws-e6e6e6: #191919;
+  --ws-e8c4a0: #b99c80;
+  --ws-e8e8e8: #171717;
+  --ws-ededed: #121212;
+  --ws-f0a0a0: #c08080;
+  --ws-f0f0f0: #0f0f0f;
+  --ws-f14c4c: #f14c4c;
+  --ws-f2f2f2: #0d0d0d;
+  --ws-f3f3f3: #0c0c0c;
+  --ws-f48771: #c36c5a;
+  --ws-f85149: #f85149;
+  --ws-ffb4ab: #cc9088;
+}
+.dark {
+  --ws-ink: #ffffff;
+  --ws-007acc: #007acc;
+  --ws-007fd4: #007fd4;
+  --ws-04395e: #04395e;
+  --ws-0e0e0e: #0e0e0e;
+  --ws-111111: #111111;
+  --ws-141414: #141414;
+  --ws-161616: #161616;
+  --ws-181818: #181818;
+  --ws-1a1a1a: #1a1a1a;
+  --ws-1c1c1c: #1c1c1c;
+  --ws-1e1e1e: #1e1e1e;
+  --ws-242424: #242424;
+  --ws-252526: #252526;
+  --ws-2a2a2a: #2a2a2a;
+  --ws-2a2d2e: #2a2d2e;
+  --ws-333333: #333333;
+  --ws-3794ff: #3794ff;
+  --ws-3a3a3a: #3a3a3a;
+  --ws-3b6cff: #3b6cff;
+  --ws-3b82f6: #3b82f6;
+  --ws-3c3c3c: #3c3c3c;
+  --ws-3fb950: #3fb950;
+  --ws-444444: #444444;
+  --ws-4a4a4a: #4a4a4a;
+  --ws-4b8ef7: #4b8ef7;
+  --ws-4c8dff: #4c8dff;
+  --ws-4e4e4e: #4e4e4e;
+  --ws-4ec9b0: #4ec9b0;
+  --ws-515c6a: #515c6a;
+  --ws-519aba: #519aba;
+  --ws-555555: #555555;
+  --ws-5a5a5a: #5a5a5a;
+  --ws-666666: #666666;
+  --ws-6a6a6a: #6a6a6a;
+  --ws-6d6d6d: #6d6d6d;
+  --ws-6e6e6e: #6e6e6e;
+  --ws-73c991: #73c991;
+  --ws-75beff: #75beff;
+  --ws-777777: #777777;
+  --ws-7d7d7d: #7d7d7d;
+  --ws-858585: #858585;
+  --ws-888888: #888888;
+  --ws-89d185: #89d185;
+  --ws-8a8a8a: #8a8a8a;
+  --ws-8b8b8b: #8b8b8b;
+  --ws-8c8c8c: #8c8c8c;
+  --ws-8d8d8d: #8d8d8d;
+  --ws-8ec8ff: #8ec8ff;
+  --ws-989898: #989898;
+  --ws-9a9a9a: #9a9a9a;
+  --ws-a3a3a3: #a3a3a3;
+  --ws-a63a28: #a63a28;
+  --ws-aaaaaa: #aaaaaa;
+  --ws-b0b0b0: #b0b0b0;
+  --ws-b4f0c4: #b4f0c4;
+  --ws-b5b5b5: #b5b5b5;
+  --ws-bbbbbb: #bbbbbb;
+  --ws-bdbdbd: #bdbdbd;
+  --ws-c5c5c5: #c5c5c5;
+  --ws-c74e39: #c74e39;
+  --ws-c8a15a: #c8a15a;
+  --ws-c8c8c8: #c8c8c8;
+  --ws-cca700: #cca700;
+  --ws-cccccc: #cccccc;
+  --ws-cfcfcf: #cfcfcf;
+  --ws-d0d0d0: #d0d0d0;
+  --ws-d4d4d4: #d4d4d4;
+  --ws-d6d6d6: #d6d6d6;
+  --ws-dcb67a: #dcb67a;
+  --ws-e07a6a: #e07a6a;
+  --ws-e2c08d: #e2c08d;
+  --ws-e6c07b: #e6c07b;
+  --ws-e6e6e6: #e6e6e6;
+  --ws-e8c4a0: #e8c4a0;
+  --ws-e8e8e8: #e8e8e8;
+  --ws-ededed: #ededed;
+  --ws-f0a0a0: #f0a0a0;
+  --ws-f0f0f0: #f0f0f0;
+  --ws-f14c4c: #f14c4c;
+  --ws-f2f2f2: #f2f2f2;
+  --ws-f3f3f3: #f3f3f3;
+  --ws-f48771: #f48771;
+  --ws-f85149: #f85149;
+  --ws-ffb4ab: #ffb4ab;
+}
+
+/* Native <select> (73 call sites across the workbenches). On macOS Chromium draws a native select as an operating-system
+   menu: it opens ON TOP of the control with the chosen item over the trigger, and it follows the system appearance, so a
+   light app on a dark Mac showed dark menus. Its chevron is drawn by the OS against the right edge. The customizable
+   select (`appearance: base-select`, Chromium 135+) renders the same element in the page: themed by our tokens, placed
+   below the control with a gap and flipped above when there is no room, in the top layer (never clipped by a parent),
+   with the platform keyboard behaviour, Escape and outside-click dismissal. The element, its value and change events are
+   unchanged, so every call site and test keeps working. List boxes (multiple/size) keep the native rendering. */
+@layer base {
+  select:not([multiple]):not([size]) {
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  select:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+@supports (appearance: base-select) {
+  @layer base {
+    select:not([multiple]):not([size]),
+    select:not([multiple]):not([size])::picker(select) {
+      appearance: base-select;
+    }
+    select:not([multiple]):not([size]) {
+      display: inline-flex;
+      align-items: center;
+      column-gap: 0.5rem;
+      overflow: hidden;
+      border: 1px solid var(--input);
+      background-color: transparent;
+      color: inherit;
+      font: inherit;
+      line-height: 1.25;
+      padding-inline-end: 0.375rem;
+      cursor: default;
+      transition: background-color 120ms;
+    }
+    select:not([multiple]):not([size]):enabled:hover {
+      background-color: color-mix(in oklch, var(--muted) 60%, transparent);
+    }
+    select:not([multiple]):not([size]):focus-visible {
+      outline: none;
+      border-color: var(--ring);
+      box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent);
+    }
+    /* The chevron: a fixed gap after the text and its own space before the right edge. */
+    select:not([multiple]):not([size])::picker-icon {
+      content: "";
+      flex: none;
+      width: 0.875rem;
+      height: 0.875rem;
+      margin-inline-start: auto;
+      background-color: currentColor;
+      opacity: 0.6;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+      transition: rotate 120ms;
+    }
+    select:not([multiple]):not([size]):open::picker-icon {
+      rotate: 180deg;
+    }
+    select:not([multiple]):not([size])::picker(select) {
+      box-sizing: border-box;
+      margin-block: 4px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 0.8);
+      background-color: var(--popover);
+      color: var(--popover-foreground);
+      box-shadow: 0 10px 24px -8px rgb(0 0 0 / 0.25), 0 2px 6px -2px rgb(0 0 0 / 0.12);
+      font-size: 0.8125rem;
+      min-inline-size: anchor-size(self-inline);
+      max-inline-size: min(28rem, calc(100vw - 16px));
+      max-block-size: min(20rem, calc(100dvh - 16px));
+      overflow: auto;
+      /* Below the control first; above it only when the list does not fit below. */
+      position-try-order: normal;
+      position-try-fallbacks: block-start span-inline-end, block-end span-inline-start, block-start span-inline-start;
+    }
+    select:not([multiple]):not([size]) option {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-height: 1.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: calc(var(--radius) * 0.6);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--popover-foreground);
+      font-weight: 400;
+      cursor: default;
+      outline: none;
+    }
+    select:not([multiple]):not([size]) option:enabled:hover,
+    select:not([multiple]):not([size]) option:focus-visible {
+      background-color: var(--accent);
+      color: var(--accent-foreground);
+    }
+    select:not([multiple]):not([size]) option:checked {
+      font-weight: 500;
+    }
+    select:not([multiple]):not([size]) option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      opacity: 0.7;
+    }
+    select:not([multiple]):not([size]) option:disabled {
+      opacity: 0.5;
+    }
+    /* Group headings are muted and small; the options inside them keep the normal size and colour. */
+    select:not([multiple]):not([size]) optgroup {
+      padding-top: 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--muted-foreground);
+    }
+    select:not([multiple]):not([size]) optgroup option {
+      font-size: 0.8125rem;
+    }
+  }
 }

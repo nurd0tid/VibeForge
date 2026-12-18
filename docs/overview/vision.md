@@ -2,6 +2,8 @@
 
 VibeForge is a desktop-first, AI-agentic coding workspace. It is designed to act as a unified command center for software development, removing the constant context switching that developers experience between various tools.
 
+The [Master Development Contract](VIBEFORGE_MASTER_CONTRACT_V4.md) expands the workspace to local-first design, Flutter development, and infrastructure management. It defines the required independent editor capabilities and the verification needed before claiming parity.
+
 ---
 
 ## The Vision: Zero Context Switching

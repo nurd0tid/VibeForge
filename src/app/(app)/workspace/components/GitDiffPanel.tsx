@@ -5,12 +5,14 @@ import { useQuery } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import type { GitChange } from '@/lib/git-parse';
 import { getLanguage } from './FileTreeNode';
+import { useTheme } from 'next-themes';
 
-const DiffEditor = dynamic(() => import('@monaco-editor/react').then((module) => module.DiffEditor), { ssr: false });
+const DiffEditor = dynamic(() => import('@/components/common/monaco').then((module) => module.DiffEditor), { ssr: false });
 const groups = { staged: 'Staged', modified: 'Working tree', untracked: 'Untracked' } as const;
 type Section = keyof typeof groups;
 
 export function GitDiffPanel({ projectPath, activePath }: { projectPath: string; activePath?: string | null }) {
+  const { resolvedTheme } = useTheme();
   const [selection, setSelection] = useState('');
   const status = useQuery<{ isRepo: boolean; changes: GitChange[]; error?: string }>({
     queryKey: ['git-status', projectPath], enabled: !!projectPath, staleTime: 10000,
@@ -44,23 +46,25 @@ export function GitDiffPanel({ projectPath, activePath }: { projectPath: string;
     },
   });
   const error = status.error?.message || status.data?.error || diff.error?.message;
-  if (!projectPath || status.isPending || error || !selected) return <p className={`p-3 text-xs ${error ? 'text-rose-300' : 'text-neutral-400'}`}>
+  if (!projectPath || status.isPending || error || !selected) return <p className={`p-3 text-xs ${error ? 'text-rose-700 dark:text-rose-300' : 'text-[var(--ws-a3a3a3)]'}`}>
     {error || (!projectPath ? 'Open a project to inspect its changes.' : status.isPending ? 'Loading Git status…' : status.data?.isRepo ? 'Working tree clean.' : 'This folder is outside a Git repository.')}
   </p>;
 
   return <div className="flex h-full min-h-0 flex-col">
-    <label className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-1.5 text-xs text-neutral-300">Changed file
-      <select value={selected.key} onChange={(event) => setSelection(event.target.value)} className="min-w-0 max-w-[70%] rounded border border-white/10 bg-neutral-900 px-2 py-1">
+    <label className="flex shrink-0 items-center gap-2 border-b border-ws-ink/10 px-3 py-1.5 text-xs text-[var(--ws-d4d4d4)]">Changed file
+      <select value={selected.key} onChange={(event) => setSelection(event.target.value)} className="min-w-0 max-w-[70%] rounded border border-ws-ink/10 bg-neutral-900 px-2 py-1">
         {(Object.keys(groups) as Section[]).map((section) => {
           const entries = changes.filter((item) => item.section === section);
           return entries.length ? <optgroup key={section} label={groups[section]}>{entries.map((item) => <option key={item.key} value={item.key}>{item.file}</option>)}</optgroup> : null;
         })}
       </select>
-      <span className="text-neutral-400">{groups[selected.section]}</span>
+      <span className="text-[var(--ws-a3a3a3)]">{groups[selected.section]}</span>
     </label>
     <div className="min-h-0 flex-1">
-      {diff.isPending ? <p className="p-3 text-xs text-neutral-400">Loading diff…</p> : diff.data && <DiffEditor
-        height="100%" language={getLanguage(selected.file)} theme="vs-dark" original={diff.data.original} modified={diff.data.modified}
+      {diff.isPending ? <p className="p-3 text-xs text-[var(--ws-a3a3a3)]">Loading diff…</p> : diff.data && <DiffEditor
+        height="100%" language={getLanguage(selected.file)} theme={resolvedTheme === 'light' ? 'vs' : 'vs-dark'} original={diff.data.original} modified={diff.data.modified}
+        originalModelPath={`inmemory://vibeforge-git-diff/${selected.section}/original/${selected.file}`} modifiedModelPath={`inmemory://vibeforge-git-diff/${selected.section}/modified/${selected.file}`}
+        keepCurrentOriginalModel keepCurrentModifiedModel
         options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, automaticLayout: true }} />}
     </div>
   </div>;

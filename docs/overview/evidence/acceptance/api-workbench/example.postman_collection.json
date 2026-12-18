@@ -1,0 +1,187 @@
+{
+  "info": {
+    "_postman_id": "574ece6b-cdee-486a-97a0-bb8cec4d34b6",
+    "name": "vibeforge-test Fixture API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Authenticated user",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth?page=3",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "auth"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "3"
+            }
+          ]
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "vibeforge": {
+          "timeoutMs": 30000
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// vibeforge-assert {\"kind\":\"status\",\"target\":\"\",\"expected\":\"200\",\"enabled\":true}",
+              "pm.test(\"Status is 200\", () => { pm.response.to.have.status(200); });",
+              "// vibeforge-assert {\"kind\":\"jsonEquals\",\"target\":\"$.user.name\",\"expected\":\"Ada\",\"enabled\":true}",
+              "pm.test(\"$.user.name equals Ada\", () => { pm.expect(_.get(pm.response.json(), \"user.name\")).to.eql(\"Ada\"); });",
+              "// vibeforge-assert {\"kind\":\"headerContains\",\"target\":\"content-type\",\"expected\":\"json\",\"enabled\":true}",
+              "pm.test(\"Header content-type contains “json”\", () => { pm.expect(pm.response.headers.get(\"content-type\") || \"\").to.include(\"json\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Echo",
+      "item": [
+        {
+          "name": "Echo form",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Trace",
+                "value": "trace-1",
+                "type": "text"
+              },
+              {
+                "key": "X-Off",
+                "value": "should-not-send",
+                "type": "text",
+                "disabled": true
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "name",
+                  "value": "Ada Lovelace",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/echo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "echo"
+              ]
+            }
+          },
+          "response": [],
+          "protocolProfileBehavior": {
+            "vibeforge": {
+              "timeoutMs": 30000
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// vibeforge-assert {\"kind\":\"status\",\"target\":\"\",\"expected\":\"200\",\"enabled\":true}",
+                  "pm.test(\"Status is 200\", () => { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload report",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Trace",
+                "value": "trace-1",
+                "type": "text"
+              },
+              {
+                "key": "X-Off",
+                "value": "should-not-send",
+                "type": "text",
+                "disabled": true
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "Quarterly report",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "vibeforge-test-upload.txt",
+                  "contentType": "text/plain"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "upload"
+              ]
+            }
+          },
+          "response": [],
+          "protocolProfileBehavior": {
+            "vibeforge": {
+              "timeoutMs": 30000
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// vibeforge-assert {\"kind\":\"status\",\"target\":\"\",\"expected\":\"201\",\"enabled\":true}",
+                  "pm.test(\"Status is 201\", () => { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": []
+}

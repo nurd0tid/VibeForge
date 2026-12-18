@@ -1,0 +1,4 @@
+curl -X PUT '{{baseUrl}}/echo?via=curl' \
+  -H 'X-Trace: curl-1' \
+  -H 'Content-Type: application/json' \
+  --data-raw '{"from":"curl"}'

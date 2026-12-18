@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node-pty';
 import { homedir } from 'node:os';
+import { statSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
-import { getProfile } from './profiles';
-import { connectSsh, openSshShell } from './ssh';
+import { getProfile } from './profiles.ts';
+import { connectSsh, openSshShell } from './ssh.ts';
+import { childEnvironment } from '../child-env.ts';
 
 type Listener = (output: string | null) => void;
 type Session = {
@@ -21,7 +23,25 @@ function expire(id: string, session: Session) {
   session.expiry.unref();
 }
 
-export async function createTerminal(options: { cwd?: string; vpsId?: string; cols: number; rows: number }, signal: AbortSignal) {
+export type DockerShell = { endpoint: string; container: string; shell: string };
+const dockerShells = new Set(['sh', 'bash', 'ash', 'zsh', '/bin/sh', '/bin/bash', '/bin/ash', '/bin/zsh']);
+
+/** `docker exec -it` arguments for one container on one engine endpoint; the endpoint must be a local socket or pipe. */
+export function dockerShellArgs({ endpoint, container, shell }: DockerShell) {
+  const unix = /^unix:\/\/(\/[^\0]+)$/.exec(endpoint);
+  if (unix) {
+    let socket = false;
+    try { socket = statSync(unix[1]).isSocket(); } catch { socket = false; }
+    if (!socket) throw new Error('The Docker engine socket is not available. Refresh the Docker Workbench and try again.');
+  } else if (!/^npipe:\/\/\/\/\.\/pipe\/[\w.-]+$/.test(endpoint)) {
+    throw new Error('Shells open only on a local Docker engine.');
+  }
+  if (!/^[0-9a-f]{12,64}$/.test(container)) throw new Error('Select a valid container.');
+  if (!dockerShells.has(shell)) throw new Error('Choose sh, bash, ash or zsh.');
+  return ['--host', endpoint, 'container', 'exec', '--interactive', '--tty', '--env', 'TERM=xterm-256color', container, shell];
+}
+
+export async function createTerminal(options: { cwd?: string; vpsId?: string; docker?: DockerShell; cols: number; rows: number }, signal: AbortSignal) {
   if (terminals.size >= 48) throw new Error('Close an existing terminal before opening another.');
   const id = randomUUID();
   const session: Session = { output: '', listeners: new Set(), closed: false, send() {}, resize() {}, stop() {} };
@@ -54,11 +74,22 @@ export async function createTerminal(options: { cwd?: string; vpsId?: string; co
       ssh.destroy();
       throw error;
     }
+  } else if (options.docker) {
+    // A shell inside a container. Closing it ends only this exec session; the container keeps running.
+    const env = childEnvironment({ TERM: 'xterm-256color' });
+    for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) delete env[key];
+    const pty = spawn(process.platform === 'win32' ? 'docker.exe' : 'docker', dockerShellArgs(options.docker), {
+      name: 'xterm-256color', cwd: homedir(), cols: options.cols, rows: options.rows, env,
+    });
+    pty.onData(write);
+    pty.onExit(({ exitCode }) => { write(`\r\nShell exited (${exitCode})\r\n`); finish(); });
+    session.send = (text) => pty.write(text);
+    session.resize = (cols, rows) => pty.resize(cols, rows);
+    session.stop = () => { if (!session.closed) pty.kill(); finish(); };
   } else {
     const windows = process.platform === 'win32';
     const shell = windows ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
-    const env = { ...process.env, TERM: 'xterm-256color' };
-    delete (env as NodeJS.ProcessEnv).PORT;
+    const env = childEnvironment({ TERM: 'xterm-256color' });
     const pty = spawn(shell, windows ? ['-NoLogo'] : ['-l'], {
       name: 'xterm-256color', cwd: options.cwd || homedir(), cols: options.cols, rows: options.rows, env,
     });

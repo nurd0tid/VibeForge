@@ -14,7 +14,7 @@ Researches provider base URLs, configures connection parameters, securely regist
 # Process
 1. Identify the target provider from the supported list
 2. Research the provider's official docs for the correct base URL and auth method
-3. Set the base URL in `.vibeforge/providers.json`
+3. Set the base URL on the Providers page (stored in `providers.local.json`)
 4. Configure the API key securely (never log or commit it)
 5. Set model identifiers and any provider-specific options
 6. Run a test connection to verify the setup

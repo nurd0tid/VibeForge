@@ -7,15 +7,25 @@ export interface OpenedFolder {
   projectId?: string;
 }
 
+/** Which destinations the menu puts first. Only the menu changes: project, data, terminals and open files are the same. */
+export type MenuView = 'all' | 'creator' | 'developer';
+
 interface UiState {
+  menuView: MenuView;
+  setMenuView: (view: MenuView) => void;
   activeProjectId: string | null;
   setActiveProjectId: (id: string | null) => void;
   openedFolder: OpenedFolder | null;
   recentFolders: OpenedFolder[];
+  dockerContext: string | null;
+  setDockerContext: (name: string) => void;
   openFolder: (folder: OpenedFolder) => void;
   closeFolder: () => void;
   appNavigationOpen: boolean;
   setAppNavigationOpen: (open: boolean) => void;
+  /** An editor (an open design) owns the whole window; the app navigation shows only on request. Not persisted. */
+  immersive: boolean;
+  setImmersive: (immersive: boolean) => void;
   isTaskDrawerOpen: boolean;
   activeTaskId: string | null;
   openTaskDrawer: (id?: string) => void;
@@ -25,12 +35,18 @@ interface UiState {
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
+      menuView: 'all',
+      setMenuView: (menuView) => set({ menuView }),
       activeProjectId: null,
       setActiveProjectId: (id) => set({ activeProjectId: id }),
       openedFolder: null,
       recentFolders: [],
+      dockerContext: null,
+      setDockerContext: (name) => set({ dockerContext: name }),
       appNavigationOpen: false,
       setAppNavigationOpen: (open) => set({ appNavigationOpen: open }),
+      immersive: false,
+      setImmersive: (immersive) => set((state) => ({ immersive, appNavigationOpen: immersive === state.immersive ? state.appNavigationOpen : false })),
       openFolder: (folder) => set((state) => ({
         openedFolder: folder,
         recentFolders: [folder, ...(state.recentFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
@@ -67,6 +83,8 @@ export const useUiStore = create<UiState>()(
         activeProjectId: state.activeProjectId,
         openedFolder: state.openedFolder,
         recentFolders: state.recentFolders,
+        dockerContext: state.dockerContext,
+        menuView: state.menuView,
       }),
     }
   )

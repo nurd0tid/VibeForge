@@ -1,90 +1,75 @@
 # Provider Rules
 
-This document outlines the rules and adapters for integrating AI models and providers into VibeForge. The goal is to ensure the core workflow remains model-agnostic.
+This document covers how VibeForge connects to AI models and providers, and the rules for changing that code. It absorbs the former `docs/agent/PROVIDER_CONNECTIONS.md` and `docs/architecture/ai-provider-architecture.md`. The goal is a model-agnostic agent workflow.
 
 ---
 
 ## 1. Supported Providers
 
-VibeForge supports the following providers out of the box:
+The presets in `src/lib/provider-presets.ts` are the source of truth:
 
-- **OpenAI** (GPT-4o, GPT-4o-mini, o1, o3-mini)
-- **Anthropic** (Claude 3.5 Sonnet, Claude 3 Opus)
-- **Google Gemini** (Gemini 1.5 Pro, Gemini 1.5 Flash, Gemini 2.0 Flash)
-- **OpenRouter** (Unified interface for diverse LLMs)
-- **DeepSeek** (DeepSeek-V3, DeepSeek-R1)
-- **Ollama** (Local execution: llama3, mistral, codegellama)
-- **vLLM** (Self-hosted hosting)
-- **Groq** (Fast LLaMA, Mixtral, Gemma inference)
-- **9Router** (Specialized proxy)
-- **Custom / OpenAI Compatible** (Any endpoint conforming to the OpenAI chat completions schema)
+| Group | Presets |
+|-------|---------|
+| Cloud | OpenAI, Anthropic, Google Gemini, Azure OpenAI, Mistral AI, Groq, Together AI, Fireworks AI, DeepSeek, Moonshot, xAI, Perplexity, Cerebras |
+| Aggregators and proxies | OpenRouter, LiteLLM, 9Router, OpenCode, Zen |
+| Local and self-hosted | Ollama, LM Studio, vLLM |
+| Custom | OpenAI Compatible and Custom: any endpoint that follows the OpenAI chat completions schema |
 
----
+For a provider without a preset, configure:
 
-## 2. Mandatory Adapter Pattern
-
-All communication with AI models must go through the VibeForge Provider Adapter layer. Direct, provider-specific SDK calls are strictly forbidden in application code.
-
-### Adapter Requirements
-
-- **Unified Interface**: The adapter must expose a single method for chat completions:
-
-  ```typescript
-  export interface ChatCompletionRequest {
-    messages: ChatMessage[]
-    model: string
-    temperature?: number
-    max_tokens?: number
-    stream?: boolean
-    tools?: ToolDefinition[]
-  }
-
-  export interface ChatCompletionResponse {
-    content: string | null
-    tool_calls?: ToolCall[]
-    usage?: {
-      prompt_tokens: number
-      completion_tokens: number
-    }
-  }
-
-  export function executeChatCompletion(
-    provider: ProviderRecord,
-    request: ChatCompletionRequest
-  ): Promise<ChatCompletionResponse | ReadableStream>
-  ```
-
-- **Metadata Parsing**: The adapter must normalize token usage, execution time, and finish reasons.
-- **Error Normalization**: Raw API errors must be caught and wrapped in a standard `ProviderError` with descriptive codes (e.g., `RATE_LIMIT`, `AUTH_ERROR`, `CONTEXT_EXCEEDED`, `SERVICE_UNAVAILABLE`).
+| Field | Required | Description |
+|-------|----------|-------------|
+| **Display Name** | Yes | Human-readable name shown in the UI. If it is missing, the UI falls back to `Provider`. |
+| **Base URL** | Yes | Full endpoint URL (for example `https://api.provider.com/v1`) |
+| **API Key** | Usually | Credential. Never log or expose it. |
+| **Model ID** | Yes | The exact model identifier the API accepts |
 
 ---
 
-## 3. Fallback and Resilience Strategy
+## 2. Configuration and Keys
 
-In the event of a provider error, rate limit, or timeout, the adapter layer must execute a fallback chain based on the `fallback_order` configuration in NocoDB.
-
-### Fallback Rules
-
-1. **Log the Failure**: Record the failure, including the target provider, model, error code, and latency, to the `agent_logs` table.
-2. **Execute Fallback**: If a fallback provider is configured, instantly switch to it.
-3. **Log the Switch**: Record the fallback execution.
-4. **Notify the UI**: Keep the user informed (via the SSE stream) that a fallback provider has been engaged to prevent UI freezes.
-5. **No Infinite Loops**: Maximize fallback attempts to **2** before failing completely.
+- Provider records live in NocoDB when it is connected. Keys never go into NocoDB.
+- Local provider configuration, including keys stored on this computer, lives in `providers.local.json`: in the desktop user data folder (`VIBEFORGE_PROVIDER_CONFIG_FILE`) for the desktop app, and in `.vibeforge/providers.local.json` during development. `.gitignore` excludes both `.vibeforge/` and `providers.local.json`.
+- `resolveApiKey()` in `src/lib/local-config.ts` resolves the key by mode: `env` (named environment variable, for example in `.env.local`), `direct-local` (stored in the local configuration), `temporary` (supplied for one request), or `none`.
+- **Never** store API keys in the database, send them in client-side requests, prefix them with `NEXT_PUBLIC_`, or write them to logs, console output or chat messages.
+- When editing provider configuration, use structured editing and change only the affected field.
 
 ---
 
-## 4. Workflow Independence
+## 3. Connection Testing
 
-- **No Model Lock-In**: The VibeForge agent workflow (planning, tasks, coding) must never depend on the quirks of a single model.
-- **Graceful Degradation**: If a model does not support tool calling, the adapter must fall back to XML/JSON parsing from raw text.
-- **Reasoning Handling**: For models that support reasoning (like OpenAI o1/o3-mini or DeepSeek R1), the adapter must capture and format the thinking process into SSE `thought` events before sending final `content`.
-- **System Prompt Formatting**: System prompts must be structured cleanly using markdown to ensure they are understood by lower-tier models.
+- Every provider supports **Test Connection** (`/api/providers/test`); `/api/providers/models` lists available models.
+- The test shows three distinct states: **Loading** while the request is in flight; **Success** with the provider's correct display name; **Error** with an actionable message, never `undefined` or `[object Object]`.
+- After any provider configuration change, verify it with Test Connection.
 
 ---
 
-## 5. Security & Keys
+## 4. Provider Deletion Safety
 
-- **Never** store API keys in the database.
-- **Never** expose API keys in client-side network requests.
-- Use the `resolveApiKey()` helper to load keys from `.env.local` or the local `.vibeforge/providers.json` config.
-- If a provider record in NocoDB lacks a name, the adapter must default to the provider's ID or type as the name.
+- Deleting a provider immediately resets the active provider selection in the UI; otherwise the UI renders a broken state.
+- Toasts shown during deletion or disconnection display valid, human-readable strings.
+
+---
+
+## 5. Adapter and Workflow Rules
+
+- Model calls go through the server-side routes (`/api/ai/chat`, `/api/ai/agent`), never directly from client components with a key.
+- **No model lock-in**: Planning, tasks and coding must not depend on the quirks of one model.
+- **Graceful degradation**: When a model has no native tool calling, the agent parses tool calls from text (`<tool_use>` blocks).
+- **Reasoning**: For models that return reasoning, keep it separate from the final content in the stream.
+- **Errors**: Normalize raw API errors into readable messages (rate limit, authentication, context exceeded, service unavailable).
+- **System prompts**: Structure them in Markdown so lower-tier models follow them.
+
+---
+
+## 6. Planned: Fallback Chain (not implemented)
+
+The original product requirements call for a configurable fallback order. The `fallback_order` field exists on provider records, but the chat routes do not switch providers automatically yet. When implemented it must:
+
+1. Record the failure (provider, model, error code, latency) in `agent_logs`.
+2. Switch to the next configured provider or model.
+3. Record the switch and tell the user through the stream, so the UI does not appear frozen.
+4. Stop after at most **2** fallback attempts and surface the failure; never loop.
+5. Validate structured output before returning it.
+
+The Providers page should then offer fallback ordering, a connection status indicator and a recent error feed.

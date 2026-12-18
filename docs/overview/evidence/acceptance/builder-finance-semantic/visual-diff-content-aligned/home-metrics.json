@@ -1,0 +1,24 @@
+{
+  "reference": "docs/overview/evidence/acceptance/design-finance-components/exports/Home@2x.png",
+  "threshold": 40,
+  "window": 8,
+  "screens": {
+    "home": {
+      "mae": 11.72,
+      "mismatch_pct": 7.01,
+      "ssim": 0.8429,
+      "export": "web-runtime/375x812/Home.png rows 0-698 pt",
+      "reference_rect": [
+        0,
+        88,
+        750,
+        1396
+      ],
+      "viewport": [
+        375,
+        698
+      ],
+      "note": "design rows 44-742 pt: below the drawn status bar, above the pinned bottom bar"
+    }
+  }
+}

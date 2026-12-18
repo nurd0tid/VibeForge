@@ -37,6 +37,8 @@ export interface Task extends BaseRecord {
   ai_confidence?: number;
   dependencies?: string;
   blocked_reason?: string;
+  /** Position inside its Kanban column; tasks without one sort by Id. */
+  sort_order?: number | null;
 }
 
 export interface TaskPlan extends BaseRecord {
@@ -158,7 +160,7 @@ export type AgentActivityEvent =
   | { type: "todo.updated"; itemId: string; status: TodoStatus }
   | { type: "file.read"; path: string; lineStart?: number; lineEnd?: number }
   | { type: "folder.search.started"; query: string; folder?: string }
-  | { type: "folder.search.result"; query: string; matches: any[] }
+  | { type: "folder.search.result"; query: string; matches: unknown[] }
   | { type: "file.edit.started"; path: string }
   | { type: "file.edit.patch.generated"; path: string; patch: string }
   | { type: "file.edit.applied"; path: string }

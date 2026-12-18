@@ -1,0 +1,13 @@
+Added Home (181 widgets), Live Chart (134 widgets), Deposit (141 widgets), and copied 1 image to assets/vibeforge.
+
+Not carried over exactly
+
+Instances are converted as editable widgets in place (Status bar and others); Builder components are not created from them yet.
+Instances are converted as editable widgets in place (Index card and others); Builder components are not created from them yet.
+Instances are converted as editable widgets in place (Stock row and others); Builder components are not created from them yet.
+Instances are converted as editable widgets in place (Bottom navigation and others); Builder components are not created from them yet.
+Instances are converted as editable widgets in place (Header and others); Builder components are not created from them yet.
+Instances are converted as editable widgets in place (Tab and others); Builder components are not created from them yet.
+Instances are converted as editable widgets in place (Method card and others); Builder components are not created from them yet.
+Method card: its content runs 3 pt into the bottom padding in the design; the bottom padding is 12 in Flutter so the layout fits.
+Text: its content is 6 pt larger than the frame in the design, so Flutter will report an overflow.

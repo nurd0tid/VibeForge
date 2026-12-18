@@ -16,14 +16,12 @@ import {
   verticalListSortingStrategy 
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import Link from 'next/link';
 import { useUiStore } from '@/stores/ui.store';
 import { useHasHydrated } from '@/hooks/useHasHydrated';
 import { useTasks, useCreateTask, useUpdateTask } from '@/features/tasks/hooks';
 import { LoadMore } from '@/components/common/LoadMore';
-import { TaskDrawer } from '@/features/tasks/components/TaskDrawer';
 import { finishedReport } from '@/lib/task-report';
-import { canPlayTask } from '@/features/tasks/playable';
+import { canPlayTask, NEW_TASK_STATUS_KEY } from '@/features/tasks/playable';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -39,7 +37,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {
   Plus,
-  ArrowRight,
   FolderKanban,
   User,
   Zap,
@@ -59,11 +56,13 @@ import {
   Play
 } from 'lucide-react';
 import type { Task, TaskStatus } from '@/types';
+import { EmptyState } from '@/components/common/EmptyState';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import { getField } from '@/lib/nocodb-fields';
+import { byOrder, planKanbanMove } from '@/lib/kanban-order';
 
 const COLUMNS: { id: TaskStatus; label: string }[] = [
   { id: 'backlog', label: 'Backlog' },
@@ -76,18 +75,18 @@ const COLUMNS: { id: TaskStatus; label: string }[] = [
 ];
 
 const PRIORITY_CONFIG: Record<string, { label: string; className: string; icon: React.ElementType }> = {
-  critical: { label: 'Critical', className: 'bg-red-500/10 text-red-600 dark:text-red-400', icon: OctagonX },
-  high: { label: 'High', className: 'bg-orange-500/10 text-orange-600 dark:text-orange-400', icon: ArrowUp },
-  medium: { label: 'Medium', className: 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-400', icon: Minus },
-  low: { label: 'Low', className: 'bg-blue-500/10 text-blue-600 dark:text-blue-400', icon: ArrowDown },
+  critical: { label: 'Critical', className: 'bg-red-500/10 text-red-700 dark:text-red-400', icon: OctagonX },
+  high: { label: 'High', className: 'bg-orange-500/10 text-orange-700 dark:text-orange-400', icon: ArrowUp },
+  medium: { label: 'Medium', className: 'bg-yellow-500/10 text-yellow-700 dark:text-yellow-400', icon: Minus },
+  low: { label: 'Low', className: 'bg-blue-500/10 text-blue-700 dark:text-blue-400', icon: ArrowDown },
 };
 
 const TYPE_CONFIG: Record<string, { label: string; className: string; icon: React.ElementType }> = {
-  feature: { label: 'Feature', className: 'bg-purple-500/10 text-purple-600 dark:text-purple-400', icon: Zap },
-  bug: { label: 'Bug', className: 'bg-red-500/10 text-red-600 dark:text-red-400', icon: Bug },
+  feature: { label: 'Feature', className: 'bg-purple-500/10 text-purple-700 dark:text-purple-400', icon: Zap },
+  bug: { label: 'Bug', className: 'bg-red-500/10 text-red-700 dark:text-red-400', icon: Bug },
   chore: { label: 'Chore', className: 'bg-gray-500/10 text-gray-600 dark:text-gray-400', icon: Wrench },
-  refactor: { label: 'Refactor', className: 'bg-teal-500/10 text-teal-600 dark:text-teal-400', icon: RefreshCw },
-  docs: { label: 'Docs', className: 'bg-blue-500/10 text-blue-600 dark:text-blue-400', icon: Book },
+  refactor: { label: 'Refactor', className: 'bg-teal-500/10 text-teal-700 dark:text-teal-400', icon: RefreshCw },
+  docs: { label: 'Docs', className: 'bg-blue-500/10 text-blue-700 dark:text-blue-400', icon: Book },
 };
 
 const COLUMN_HEADER_CONFIG: Record<TaskStatus, { accent: string; dot: string }> = {
@@ -144,7 +143,8 @@ function TaskCard({ task, onOpen, selected, onToggleSelect, focused }: { task: T
     useWorkspaceStore.getState().clearTaskQueue();
     sessionStorage.setItem('vibeforge.play-task', String(task.Id));
     useWorkspaceStore.getState().setActivePanel('tasks');
-    toast.success(`Running “${task.title}”`);
+    const title = task.title ?? '';
+    toast.success(`Running “${title.length > 48 ? `${title.slice(0, 47).trimEnd()}…` : title}”`); // one line, so it stays in the title bar strip
     router.push('/workspace');
   };
 
@@ -164,6 +164,7 @@ function TaskCard({ task, onOpen, selected, onToggleSelect, focused }: { task: T
         <div className="flex items-start gap-2 pr-6">
           <input
             type="checkbox"
+            aria-label={`Select ${task.title}`}
             checked={selected}
             onClick={(e) => e.stopPropagation()}
             onChange={() => onToggleSelect(task.Id)}
@@ -184,7 +185,7 @@ function TaskCard({ task, onOpen, selected, onToggleSelect, focused }: { task: T
         )}
       </div>
 
-      {task.status === 'done' && task.related_docs && (
+      {(task.status === 'done' || task.status === 'review') && task.related_docs && (
         <div className="mb-2 rounded-md bg-muted/50 px-2 py-1.5">
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Report</p>
           {finishedReport(task.related_docs).map((line, index) => (
@@ -258,11 +259,16 @@ function KanbanColumnSkeleton() {
   );
 }
 
+type AiTaskDraft = { title: string; description: string; type: string; priority: string; estimate_days: number };
+type ProviderRow = Record<string, unknown> & { Id: number | string };
+const DONE_STATUSES: TaskStatus[] = ['done'];
+const PENDING_STATUSES: TaskStatus[] = ['backlog', 'todo', 'in_progress', 'review', 'testing', 'blocked'];
+
 export default function TasksPage() {
   const hasHydrated = useHasHydrated();
   const { activeProjectId: storedProjectId, openTaskDrawer } = useUiStore();
   const activeProjectId = hasHydrated ? storedProjectId : null;
-  const { data, isLoading, error, hasNextPage, fetchNextPage, isFetchingNextPage } = useTasks(activeProjectId);
+  const { data, isLoading, error, hasNextPage, fetchNextPage, isFetchingNextPage } = useTasks(activeProjectId, { all: true });
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
 
@@ -285,32 +291,15 @@ export default function TasksPage() {
     })
   );
 
+  // Dropping a card on a column or on another card changes its status and/or its place in the column; the order is
+  // saved as the task's Sort Order, so it is the same after a reload.
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-    
-    const taskId = Number(active.id);
-    const allTasks: Task[] = data?.list ?? [];
-    
-    let newStatus: TaskStatus | undefined;
-    const isColumn = COLUMNS.some(col => col.id === over.id);
-    if (isColumn) {
-      newStatus = over.id as TaskStatus;
-    } else {
-      const overTaskId = Number(over.id);
-      const overTask = allTasks.find(t => t.Id === overTaskId);
-      if (overTask) {
-        newStatus = overTask.status;
-      }
-    }
-
-    if (!newStatus) return;
-
-    const task = allTasks.find(t => t.Id === taskId);
-    if (task && task.status !== newStatus) {
-      updateTask.mutate({
-        id: taskId,
-        status: newStatus
+    const moves = planKanbanMove(data?.list ?? [], Number(active.id), over.id, COLUMNS.map((column) => column.id));
+    for (const move of moves) {
+      updateTask.mutate({ id: move.id, status: move.status as TaskStatus, sort_order: move.sort_order }, {
+        onError: (error) => toast.error(`The task was not moved: ${error.message}`),
       });
     }
   };
@@ -325,7 +314,7 @@ export default function TasksPage() {
   const [selectedAiProviderId, setSelectedAiProviderId] = useState('');
   const [selectedAiModelId, setSelectedAiModelId] = useState('');
 
-  const { data: providersData } = useQuery({
+  const { data: providersData } = useQuery<{ list: ProviderRow[] }>({
     queryKey: ['providers'],
     queryFn: async () => {
       const res = await fetch('/api/providers?limit=100');
@@ -335,7 +324,7 @@ export default function TasksPage() {
   });
   const allProviders = providersData?.list || [];
 
-  const activeAiProvider = allProviders.find((p: any) => p.Id?.toString() === selectedAiProviderId) || allProviders[0];
+  const activeAiProvider = allProviders.find((p) => p.Id?.toString() === selectedAiProviderId) || allProviders[0];
   const activeAiProviderRec = activeAiProvider as Record<string, unknown> | undefined;
   const activeAiProviderName = activeAiProviderRec
     ? ((activeAiProviderRec.name || activeAiProviderRec['Name'] || 'Provider') as string)
@@ -344,13 +333,11 @@ export default function TasksPage() {
     ? ((activeAiProviderRec.default_model || activeAiProviderRec['Default Model'] || '') as string)
     : '';
   const effectiveAiModel = selectedAiModelId || activeAiDefaultModel;
-  const [aiTasks, setAiTasks] = useState<{ title: string; description: string; type: string; priority: string; estimate_days: number }[]>([]);
+  const [aiTasks, setAiTasks] = useState<AiTaskDraft[]>([]);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<number>>(new Set());
   const [viewMode, setViewMode] = useState<'all' | 'pending' | 'done'>('all');
   const router = useRouter();
 
-  const DONE_STATUSES: TaskStatus[] = ['done'];
-  const PENDING_STATUSES: TaskStatus[] = ['backlog', 'todo', 'in_progress', 'review', 'testing', 'blocked'];
 
   const filtered = useMemo(() => {
     const allTasks: Task[] = data?.list ?? [];
@@ -375,6 +362,13 @@ export default function TasksPage() {
     toast.success(`${selectedTasks.length} task${selectedTasks.length > 1 ? 's' : ''} running in the workspace`);
     setSelectedTaskIds(new Set());
     router.push('/workspace');
+  };
+
+  const handleRunUnattended = async () => {
+    const taskIds = (data?.list ?? []).filter((task) => selectedTaskIds.has(task.Id) && canPlayTask(task.status)).map((task) => task.Id);
+    if (!taskIds.length || !activeProjectId) return;
+    const { useTaskRuns } = await import('@/features/task-runs/controller');
+    useTaskRuns.setState({ preflight: { projectId: Number(activeProjectId), taskIds } });
   };
 
   const hasFilters = search || priorityFilter.length > 0 || statusFilter.length > 0;
@@ -462,14 +456,15 @@ Generate the tasks now:`
       } else {
         throw new Error('No valid JSON array found in AI response');
       }
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       toast.error('AI task generation failed: ' + err.message);
     } finally {
       setAiGenerating(false);
     }
   };
 
-  const handleCreateAiTask = (taskDef: any) => {
+  const handleCreateAiTask = (taskDef: AiTaskDraft) => {
     if (!activeProjectId) return;
     createTask.mutate({
       project_id: Number(activeProjectId),
@@ -489,16 +484,12 @@ Generate the tasks now:`
 
   if (!activeProjectId) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-        <FolderKanban className="size-16 text-muted-foreground mb-4 opacity-40" />
-        <h2 className="text-xl font-semibold mb-2">No Project Selected</h2>
-        <p className="text-muted-foreground max-w-xs mb-6">
-          Select a project from the Projects page to view and manage its tasks.
-        </p>
-        <Link href="/projects" className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/80">
-          Go to Projects
-          <ArrowRight className="ml-2 size-4" />
-        </Link>
+      <div className="flex flex-1 flex-col p-8 max-w-7xl mx-auto w-full gap-8">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Kanban Board</h1>
+          <p className="text-muted-foreground mt-1">Track tasks from backlog to done.</p>
+        </div>
+        <EmptyState icon={FolderKanban} title="No project selected" description="Select a project from the Projects page to view and manage its tasks." actionLabel="Go to Projects" actionHref="/projects" />
       </div>
     );
   }
@@ -511,7 +502,7 @@ Generate the tasks now:`
     {} as Record<TaskStatus, Task[]>
   );
 
-  for (const task of filtered) {
+  for (const task of [...filtered].sort(byOrder)) {
     if (tasksByStatus[task.status]) {
       tasksByStatus[task.status].push(task);
     }
@@ -529,15 +520,25 @@ Generate the tasks now:`
           </div>
           <div className="flex items-center gap-2">
             {selectedTaskIds.size > 0 && (
-              <Button size="sm" onClick={handlePlaySelected} className="gap-1.5 bg-[#007acc] hover:bg-[#006bb3]">
+              <Button size="sm" onClick={handlePlaySelected} title="Run the selected tasks one after another with the model chosen in the workspace" className="gap-1.5 bg-[#007acc] hover:bg-[#006bb3]">
                 <Play className="size-3.5" />
                 Play {selectedTaskIds.size} Task{selectedTaskIds.size > 1 ? 's' : ''}
               </Button>
             )}
+            {selectedTaskIds.size > 0 && (
+              <Button size="sm" variant="outline" onClick={handleRunUnattended} title="Work through these tasks in dependency order, inside limits you confirm">
+                Run unattended…
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => void import('@/features/task-runs/controller').then(({ useTaskRuns }) => useTaskRuns.setState({ historyOpen: true }))}>
+              Runs
+            </Button>
             <div className="flex items-center border border-border rounded-md overflow-hidden h-8">
               {(['all', 'pending', 'done'] as const).map((mode) => (
                 <button
                   key={mode}
+                  type="button"
+                  aria-pressed={viewMode === mode}
                   onClick={() => setViewMode(mode)}
                   className={`px-3 py-1 text-xs font-medium transition-colors ${viewMode === mode ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                 >
@@ -664,7 +665,7 @@ Generate the tasks now:`
                 const taskIds = tasks.map((t) => String(t.Id));
                 const { accent, dot } = COLUMN_HEADER_CONFIG[col.id];
                 return (
-                  <div key={col.id} className="flex-shrink-0 w-64 xl:w-72 flex flex-col max-h-full">
+                  <div key={col.id} data-kanban-column={col.id} className="flex-shrink-0 w-64 xl:w-72 flex flex-col max-h-full">
                     <div className={`rounded-xl border-t-2 border border-border bg-muted/30 flex flex-col ${accent}`}>
                       <div className="px-3 py-3 border-b border-border flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -675,7 +676,7 @@ Generate the tasks now:`
                           </span>
                         </div>
                         <button
-                          onClick={() => openTaskDrawer()}
+                          onClick={() => { sessionStorage.setItem(NEW_TASK_STATUS_KEY, col.id); openTaskDrawer(); }}
                           className="size-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                           title={`Add task to ${col.label}`}
                         >
@@ -720,8 +721,6 @@ Generate the tasks now:`
         <LoadMore hasMore={hasNextPage} loading={isFetchingNextPage} onLoad={() => void fetchNextPage()} />
       </div>
 
-      <TaskDrawer />
-
       <Sheet open={aiDrawerOpen} onOpenChange={setAiDrawerOpen}>
         <SheetContent className="sm:max-w-md md:max-w-lg w-full flex flex-col gap-6" side="right">
           <SheetHeader>
@@ -742,7 +741,7 @@ Generate the tasks now:`
                   <Select
                     value={activeAiProvider?.Id?.toString() || ''}
                     onValueChange={(val) => {
-                      setSelectedAiProviderId(val);
+                      setSelectedAiProviderId(val ?? "");
                       setSelectedAiModelId('');
                     }}
                   >
@@ -752,7 +751,7 @@ Generate the tasks now:`
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {allProviders.map((p: any) => (
+                      {allProviders.map((p) => (
                         <SelectItem key={p.Id} value={p.Id.toString()} className="text-xs">
                           {getField(p, 'name', 'Name') || getField(p, 'display_name', 'Display Name') || p.Id?.toString()}
                         </SelectItem>
@@ -783,6 +782,7 @@ Generate the tasks now:`
                 className="w-full" 
                 onClick={handleGenerateAiTasks}
                 disabled={!aiPrompt.trim() || aiGenerating}
+                title={aiPrompt.trim() ? undefined : 'Describe the objective first'}
               >
                 {aiGenerating ? 'AI is thinking...' : 'Generate Tasks'}
               </Button>

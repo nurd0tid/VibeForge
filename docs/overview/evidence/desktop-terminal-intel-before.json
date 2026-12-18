@@ -1,0 +1,48 @@
+{
+  "measuredAt": "2026-12-13T14:44:43.227Z",
+  "rssKiB": 565904,
+  "processes": [
+    {
+      "pid": 94291,
+      "parent": 1,
+      "rssKiB": 125276,
+      "cpu": "0:03.10",
+      "name": "VibeForge"
+    },
+    {
+      "pid": 94352,
+      "parent": 94291,
+      "rssKiB": 134684,
+      "cpu": "0:10.96",
+      "name": "VibeForge Helper"
+    },
+    {
+      "pid": 94353,
+      "parent": 94291,
+      "rssKiB": 33876,
+      "cpu": "0:00.36",
+      "name": "VibeForge Helper"
+    },
+    {
+      "pid": 94362,
+      "parent": 94291,
+      "rssKiB": 131028,
+      "cpu": "0:01.89",
+      "name": "next-server (v16.2.9)"
+    },
+    {
+      "pid": 94365,
+      "parent": 94291,
+      "rssKiB": 137404,
+      "cpu": "0:21.51",
+      "name": "VibeForge Helper (Renderer)"
+    },
+    {
+      "pid": 96127,
+      "parent": 94362,
+      "rssKiB": 3636,
+      "cpu": "0:00.32",
+      "name": "zsh"
+    }
+  ]
+}

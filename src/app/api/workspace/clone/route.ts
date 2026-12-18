@@ -3,6 +3,7 @@ import { spawn } from 'child_process';
 import fs from 'fs/promises';
 import path from 'path';
 import { readGithubToken } from '@/lib/github-token';
+import { childEnvironment } from '@/lib/child-env';
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
@@ -39,10 +40,11 @@ export async function POST(request: NextRequest) {
 
   const token = url.startsWith('https://github.com/') ? await readGithubToken() : '';
   const result = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
-    const args = token
-      ? ['-c', `http.extraheader=AUTHORIZATION: bearer ${token}`, 'clone', '--depth', '1', url, destination]
-      : ['clone', '--depth', '1', url, destination];
-    const child = spawn('git', args, { cwd: parent });
+    // The token goes through the environment, never the command line, which other programs can read, and only to GitHub.
+    const auth: Record<string, string> = token
+      ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: `AUTHORIZATION: bearer ${token}` }
+      : {};
+    const child = spawn('git', ['clone', '--depth', '1', url, destination], { cwd: parent, env: childEnvironment({ GIT_TERMINAL_PROMPT: '0', ...auth }) });
     let errorText = '';
     child.stderr.on('data', (chunk) => { errorText += String(chunk); });
     const timer = setTimeout(() => {

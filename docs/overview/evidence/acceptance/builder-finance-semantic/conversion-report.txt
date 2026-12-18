@@ -1,0 +1,10 @@
+Added Home (207 widgets), Live Chart (144 widgets), Deposit (135 widgets), and copied 1 image to assets/vibeforge.
+
+Not carried over exactly
+
+Status bar: the drawn status bar is left out; the page uses the device's own status bar (Safe area on), so the clock and icons are not doubled.
+Bottom navigation: became the page's bottom bar, on the screen's bottom edge however short the page is. Its content sits above the home indicator (the bar's safe area is on) and its color reaches the screen edge.
+Tab: wider than the screen in the design (430 of 375 pt), so the row scrolls sideways.
+Method card: its content runs 3 pt into the bottom padding in the design; the bottom padding is 12 in Flutter, and the frame takes the height of its content.
+Text: its content is 6 pt larger than the frame in the design, so Flutter will report an overflow.
+17 design instances are converted as editable widgets, as chosen.

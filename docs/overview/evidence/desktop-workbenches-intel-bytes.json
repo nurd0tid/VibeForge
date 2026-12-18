@@ -1,0 +1,268 @@
+{
+  "regularFileBytes": 343137671,
+  "allocatedBytes": 369332224,
+  "symlinks": 15,
+  "files": 4631,
+  "groups": {
+    "Electron framework": 266954508,
+    "server/node_modules": 49531443,
+    "server/.next/server": 8430862,
+    "desktop other": 7666592,
+    "server/.next/static": 3390920,
+    "server/other": 3153431,
+    "server/.next/node_modules": 1784721,
+    "server/docs": 1250532,
+    "server/public": 889420,
+    "app.asar": 85242
+  },
+  "largest": [
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework",
+      "bytes": 224109944
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/@img/sharp-libvips-darwin-x64/lib/libvips-cpp.8.17.3.dylib",
+      "bytes": 17990464
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/resources.pak",
+      "bytes": 13192825
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/icudtl.dat",
+      "bytes": 10824576
+    },
+    {
+      "path": "Contents/Resources/LICENSES.chromium.html",
+      "bytes": 5608861
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib",
+      "bytes": 4481584
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/next/dist/server/capsize-font-metrics.json",
+      "bytes": 4301622
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib",
+      "bytes": 2535744
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/prettier/plugins/flow.js",
+      "bytes": 1825797
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/prettier/plugins/flow.mjs",
+      "bytes": 1825397
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler",
+      "bytes": 1259192
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/chrome_200_percent.pak",
+      "bytes": 995695
+    },
+    {
+      "path": "Contents/Resources/server/vibeforge-visual-core",
+      "bytes": 968896
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/prettier/plugins/typescript.js",
+      "bytes": 905822
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/prettier/plugins/typescript.mjs",
+      "bytes": 905126
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/next/dist/compiled/@edge-runtime/primitives/load.js",
+      "bytes": 800754
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/v8_context_snapshot.x86_64.bin",
+      "bytes": 753600
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/prettier/index.mjs",
+      "bytes": 678477
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/next/dist/compiled/next-server/app-page-turbo-experimental.runtime.prod.js",
+      "bytes": 615979
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js",
+      "bytes": 607548
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/next/dist/compiled/edge-runtime/index.js",
+      "bytes": 525805
+    },
+    {
+      "path": "Contents/Resources/server/tsconfig.tsbuildinfo",
+      "bytes": 521529
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/chrome_100_percent.pak",
+      "bytes": 511344
+    },
+    {
+      "path": "Contents/Resources/server/docs/overview/FEATURE_PARITY_LEDGER.json",
+      "bytes": 472491
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/prettier/internal/experimental-cli.mjs",
+      "bytes": 471097
+    }
+  ],
+  "duplicateBytes": 2061126,
+  "largestDuplicateGroups": [
+    {
+      "redundantBytes": 184575,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/mysql2-e71919c457f393d0/lib/constants/errors.js",
+        "Contents/Resources/server/node_modules/mysql2/lib/constants/errors.js"
+      ]
+    },
+    {
+      "redundantBytes": 114059,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/protocol/SFTP.js",
+        "Contents/Resources/server/node_modules/ssh2/lib/protocol/SFTP.js"
+      ]
+    },
+    {
+      "redundantBytes": 95013,
+      "paths": [
+        "Contents/Resources/server/.next/server/app/agents.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/api-workbench.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/dashboard.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/database.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/design.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/docker.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/docs.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/flutter-preview.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/flutter.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/logs.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/planner.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/projects.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/providers.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/schedule.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/settings.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/tasks.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/vps.segments/!KGFwcCk.segment.rsc",
+        "Contents/Resources/server/.next/server/app/workspace.segments/!KGFwcCk.segment.rsc"
+      ]
+    },
+    {
+      "redundantBytes": 85496,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/darwin-arm64/pty.node",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/pty.node"
+      ]
+    },
+    {
+      "redundantBytes": 82530,
+      "paths": [
+        "Contents/Resources/server/.next/server/app/_not-found.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/agents.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/api-workbench.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/dashboard.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/database.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/design.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/docker.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/docs.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/flutter-preview.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/flutter.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/logs.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/planner.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/projects.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/providers.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/schedule.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/settings.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/tasks.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/vps.segments/_index.segment.rsc",
+        "Contents/Resources/server/.next/server/app/workspace.segments/_index.segment.rsc"
+      ]
+    },
+    {
+      "redundantBytes": 65576,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/protocol/Protocol.js",
+        "Contents/Resources/server/node_modules/ssh2/lib/protocol/Protocol.js"
+      ]
+    },
+    {
+      "redundantBytes": 64172,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/protocol/crypto/src/binding.cc",
+        "Contents/Resources/server/node_modules/ssh2/lib/protocol/crypto/src/binding.cc"
+      ]
+    },
+    {
+      "redundantBytes": 64168,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/client.js",
+        "Contents/Resources/server/node_modules/ssh2/lib/client.js"
+      ]
+    },
+    {
+      "redundantBytes": 60351,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/protocol/kex.js",
+        "Contents/Resources/server/node_modules/ssh2/lib/protocol/kex.js"
+      ]
+    },
+    {
+      "redundantBytes": 52864,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/darwin-x64/pty.node",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-x64/pty.node"
+      ]
+    },
+    {
+      "redundantBytes": 50688,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/util/pagent.exe",
+        "Contents/Resources/server/node_modules/ssh2/util/pagent.exe"
+      ]
+    },
+    {
+      "redundantBytes": 50480,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/darwin-arm64/spawn-helper",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper"
+      ]
+    },
+    {
+      "redundantBytes": 47776,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/protocol/keyParser.js",
+        "Contents/Resources/server/node_modules/ssh2/lib/protocol/keyParser.js"
+      ]
+    },
+    {
+      "redundantBytes": 47530,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/protocol/crypto.js",
+        "Contents/Resources/server/node_modules/ssh2/lib/protocol/crypto.js"
+      ]
+    },
+    {
+      "redundantBytes": 41705,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/ssh2-ff18a5a527f81e75/lib/server.js",
+        "Contents/Resources/server/node_modules/ssh2/lib/server.js"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "VibeForge-0.1.18-mac-x64.DMG",
+      "bytes": 146975633,
+      "sha256": "82bc8d4a989740bc2d91077e75284b9a8e9436ef79867734752cc80717a8bcb2"
+    }
+  ]
+}

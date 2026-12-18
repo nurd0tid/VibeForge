@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { isSealed, migrateFile, open, openOrKeep, seal, sealFor, secretBoxAvailable, writePrivateFile } from '../secret-box.ts';
 
 const host = z.string().trim().min(1).max(255).regex(/^[a-zA-Z0-9_.:-]+$/);
 const port = z.number().int().min(1).max(65535);
@@ -15,6 +16,10 @@ const profileSchema = z.discriminatedUnion('kind', [
     username: label, password, privateKey: z.string().max(65536).optional(),
     passphrase: password,
     useSshAgent: z.boolean().optional(),
+    // An explicit agent socket (OpenSSH agent, 1Password, gpg-agent) or Windows named pipe; empty uses SSH_AUTH_SOCK.
+    agentSocket: z.string().trim().max(4096)
+      .refine((value) => path.isAbsolute(value) || /^\\\\[.?]\\pipe\\[^\\]+$/i.test(value) || value === 'pageant', 'agentSocket')
+      .optional(),
     fingerprint: z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/),
   }),
   z.object({
@@ -32,30 +37,49 @@ export type VpsProfile = Omit<Extract<Input, { kind: 'vps' }>, 'id'> & { id: str
 export type DatabaseProfile = Omit<Extract<Input, { kind: 'database' }>, 'id'> & { id: string };
 type Profile = VpsProfile | DatabaseProfile;
 
-function profileFile() {
+export function profileFile() {
   return process.env.VIBEFORGE_CONNECTIONS_FILE
     || path.join(/* turbopackIgnore: true */ process.cwd(), '.vibeforge', 'connections.local.json');
 }
 
+// P0-SEC-0002: passwords, private keys and passphrases are sealed at rest (see secret-box.ts).
+const secretFields = ['password', 'privateKey', 'passphrase'] as const;
+type SecretField = typeof secretFields[number];
+const mapSecrets = (profiles: Profile[], change: (value: string | undefined) => string | undefined) =>
+  profiles.map((profile) => {
+    const next = { ...profile } as Record<string, unknown>;
+    for (const field of secretFields) if (typeof next[field] === 'string') next[field] = change(next[field] as string);
+    return next as Profile;
+  });
+
 function readProfiles(): Profile[] {
-  try { return JSON.parse(readFileSync(profileFile(), 'utf8')); }
+  const file = profileFile();
+  let stored: Profile[];
+  try { stored = JSON.parse(readFileSync(file, 'utf8')); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw new Error('Could not read the local connection profiles.', { cause: error });
   }
+  const plain = mapSecrets(stored, openOrKeep);
+  const legacy = stored.some((profile) => secretFields.some((field: SecretField) => {
+    const value = (profile as Record<string, unknown>)[field];
+    return typeof value === 'string' && value !== '' && !isSealed(value);
+  }));
+  if (legacy && secretBoxAvailable()) {
+    migrateFile(file, JSON.stringify(mapSecrets(plain, seal), null, 2), (written) => {
+      const reread = mapSecrets(JSON.parse(written) as Profile[], openOrKeep);
+      return JSON.stringify(reread) === JSON.stringify(plain);
+    });
+  }
+  return plain;
 }
 
 function writeProfiles(profiles: Profile[]) {
-  const file = profileFile();
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  try {
-    writeFileSync(temporary, JSON.stringify(profiles, null, 2), { mode: 0o600, flag: 'wx' });
-    renameSync(temporary, file);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
+  writePrivateFile(profileFile(), JSON.stringify(mapSecrets(profiles, sealFor(profileFile())), null, 2));
 }
+
+/** Whether saved connection secrets are encrypted at rest on this server. */
+export const connectionSecretsEncrypted = secretBoxAvailable;
 
 function publicProfile(profile: Profile) {
   if (profile.kind === 'vps') {
@@ -75,7 +99,8 @@ export function getProfile(kind: 'database', id: string): DatabaseProfile;
 export function getProfile(kind: Profile['kind'], id: string) {
   const profile = readProfiles().find((entry) => entry.kind === kind && entry.id === id);
   if (!profile) throw new Error('Connection profile was not found.');
-  return profile;
+  // A secret that stayed sealed is reported here, when it is needed.
+  return mapSecrets([profile], open)[0];
 }
 
 function resolveProfile(input: unknown, profiles: Profile[]) {
@@ -105,7 +130,7 @@ function resolveProfile(input: unknown, profiles: Profile[]) {
 export function testDatabaseProfile(input: unknown) {
   const profile = resolveProfile(input, readProfiles());
   if (profile.kind !== 'database') throw new Error('Select a database engine.');
-  return profile;
+  return mapSecrets([profile], open)[0] as DatabaseProfile;
 }
 
 export function saveProfile(input: unknown) {

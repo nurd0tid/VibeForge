@@ -1,0 +1,54 @@
+# VibeForge Docker Workbench example stack (local test fixture).
+# The database credentials below are fictional, for local testing only, and bound to 127.0.0.1.
+# Do not reuse them anywhere else.
+name: vibeforge-test-stack
+
+services:
+  web:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:18081:80"
+    volumes:
+      - ./site:/usr/share/nginx/html:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    labels:
+      vibeforge.test: "1"
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vibeforge_test
+      POSTGRES_PASSWORD: local-test-only-not-a-secret
+      POSTGRES_DB: finance_demo
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibeforge_test -d finance_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    labels:
+      vibeforge.test: "1"
+
+  # Optional profile: a long-running helper that reports when the database accepts connections.
+  db-check:
+    profiles: ["tools"]
+    image: postgres:16-alpine
+    command: ["sh", "-c", "until pg_isready -h db -U vibeforge_test; do sleep 1; done; echo database ready; exec sleep 86400"]
+    depends_on:
+      db:
+        condition: service_healthy
+    labels:
+      vibeforge.test: "1"
+
+volumes:
+  db-data:
+    labels:
+      vibeforge.test: "1"
+
+networks:
+  default:
+    labels:
+      vibeforge.test: "1"

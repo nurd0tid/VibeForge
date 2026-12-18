@@ -1,0 +1,6 @@
+PASS packaged docs, Prettier, sidebar image and NocoDB-off state
+PASS local provider, Plan, Ask, Build, Debug, approval, cancellation
+PASS packaged Git staging, comparison and stash-backed discard
+PASS independent packaged PTYs and native helper
+PASS 20 sequential packaged PTY lifecycles in 42985 ms
+PASS PostgreSQL and MySQL driver startup reached the socket; fixture intentionally offline

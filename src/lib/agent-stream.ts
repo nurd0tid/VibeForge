@@ -1,11 +1,18 @@
+import { mergeUsage, readStreamPayload, type StreamUsage } from './ai/stream.ts';
+import type { WireProtocol } from './ai/protocol.ts';
+
 export interface StreamResult {
   fullText: string;
-  usage?: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-  };
+  /** Reasoning or thinking text the provider streamed separately from the answer. */
+  reasoning: string;
+  usage?: StreamUsage;
 }
+
+export type StreamOptions = {
+  /** The provider's streaming format; OpenAI chat completions when omitted. */
+  protocol?: WireProtocol;
+  onReasoning?: (delta: string) => void;
+};
 
 const TOOL_MARKERS = [
   { open: '<tool_use>', close: '</tool_use>' },
@@ -16,13 +23,16 @@ export async function readStreamWithEmit(
   body: ReadableStream<Uint8Array>,
   emitChunk: (delta: string) => void,
   onToolFound?: (tool: string) => Promise<void> | void,
+  options: StreamOptions = {},
 ): Promise<StreamResult> {
+  const protocol = options.protocol ?? 'openai-chat';
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let fullText = '';
+  let reasoning = '';
   let buffer = '';
   let pending = '';
-  let usage: StreamResult['usage'];
+  let usage: StreamUsage | undefined;
   const tools: string[] = [];
 
   const emitProse = (final = false) => {
@@ -62,13 +72,18 @@ export async function readStreamWithEmit(
     if (!raw || raw === '[DONE]') return;
     let chunk;
     try { chunk = JSON.parse(raw); } catch { return; }
-    const delta = chunk.choices?.[0]?.delta?.content;
-    if (typeof delta === 'string') {
-      fullText += delta;
-      pending += delta;
+    const piece = readStreamPayload(protocol, chunk);
+    if (piece.error) throw new Error(piece.error);
+    if (piece.reasoning) {
+      reasoning += piece.reasoning;
+      options.onReasoning?.(piece.reasoning);
+    }
+    if (piece.text) {
+      fullText += piece.text;
+      pending += piece.text;
       emitProse();
     }
-    if (chunk.usage) usage = chunk.usage;
+    if (piece.usage) usage = mergeUsage(usage, piece.usage);
   };
 
   try {
@@ -83,7 +98,7 @@ export async function readStreamWithEmit(
     readLine(buffer + decoder.decode());
     emitProse(true);
     for (const tool of tools) await onToolFound?.(tool);
-    return { fullText, usage };
+    return { fullText, reasoning, usage };
   } finally {
     reader.releaseLock();
   }

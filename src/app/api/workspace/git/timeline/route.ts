@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { execFile } from 'child_process';
+import { childEnvironment } from '@/lib/child-env';
 import { promisify } from 'util';
 import path from 'path';
 import { resolveInsideProject } from '@/lib/project-path';
@@ -16,6 +17,7 @@ export async function GET(request: NextRequest) {
     const relative = path.relative(root, absolute);
     const { stdout } = await execAsync('git', ['log', '-n', '12', '--format=%h%x09%an%x09%ar%x09%s', '--', relative], {
       cwd: root,
+      env: childEnvironment(),
       timeout: 8000,
       signal: request.signal,
     });

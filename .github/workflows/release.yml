@@ -35,6 +35,9 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm test
       - run: pnpm build
+      - name: Prepare native visual engine toolchains
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: node desktop/stage-server.cjs
       - run: pnpm install --ignore-workspace --dir desktop
       - run: ${{ matrix.script }}

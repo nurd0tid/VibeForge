@@ -12,7 +12,8 @@ export async function GET(request: NextRequest) {
     try {
       const entries = fs.readdirSync(DOCS_ROOT, { withFileTypes: true });
       const categories = entries
-        .filter((e) => e.isDirectory())
+        // Only folders with documents: the packaged app ships some of them, and one holds only pictures.
+        .filter((e) => e.isDirectory() && fs.readdirSync(path.join(DOCS_ROOT, e.name)).some((name) => name.endsWith('.md')))
         .map((e) => e.name);
       return NextResponse.json({ categories });
     } catch {

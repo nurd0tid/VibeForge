@@ -1,0 +1,3 @@
+public GET https://jsonplaceholder.typicode.com/todos/1 -> 200
+fixture requests received: 10
+workspace.json and secrets.json contain no plaintext secret

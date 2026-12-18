@@ -8,20 +8,39 @@ const standalone = path.join(root, '.next', 'standalone');
 const dest = path.join(__dirname, 'server');
 const planted = new Set();
 
+/**
+ * File tracing copies much of the repository. The compiled server reads none of these: source code, test scripts, the
+ * Rust crate, build settings and internal project records. The guides stay, because the Docs page shows them.
+ */
+function isDevelopmentFile([top, second]) {
+  if (['src', 'scripts', 'crates', 'perf', 'examples', 'AGENTS.md', 'INDEX.md', 'CONTRIBUTING.md', 'components.json', 'package-template.json', 'next.config.ts', 'eslint.config.mjs', 'postcss.config.mjs', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'tsconfig.tsbuildinfo'].includes(top)) return true;
+  if (top === 'desktop' && second && /\.test\.cjs$|-fixtures\.cjs$|^(?:stage-server|after-pack|prepare-build)\.cjs$|^installer\.nsh$|^pnpm-lock\.yaml$/.test(second)) return true;
+  return top === 'docs' && ['agent', 'overview', 'prompts'].includes(second);
+}
+
 if (!fs.existsSync(path.join(standalone, 'server.js'))) {
   console.error('Missing .next/standalone. Run pnpm build first.');
   process.exit(1);
 }
 
 fs.rmSync(dest, { recursive: true, force: true });
-fs.cpSync(standalone, dest, { recursive: true });
+fs.cpSync(standalone, dest, { recursive: true, filter: (source) => {
+  const parts = path.relative(standalone, source).split(path.sep);
+  return !isDevelopmentFile(parts) && !parts.includes('.vibeforge') && !/^\.env(?:\.|$)/.test(parts[0]);
+} });
 fs.cpSync(path.join(root, '.next', 'static'), path.join(dest, '.next', 'static'), { recursive: true });
 fs.cpSync(path.join(root, 'public'), path.join(dest, 'public'), { recursive: true });
+fs.mkdirSync(path.join(dest, 'desktop'), { recursive: true });
+fs.copyFileSync(path.join(__dirname, 'server-resource-sampler.cjs'), path.join(dest, 'desktop', 'server-resource-sampler.cjs'));
 // These are read from the server folder at runtime. Next leaves them as links
 // inside the pnpm store, and that store is removed below.
 plantPackage('material-icon-theme');
 plantPackage('prettier');
 plantPackage('mysql2', root, true);
+// The workspace starts the TypeScript language server from here on demand (src/lib/language-server.ts). It is one
+// bundled file with no dependencies; its source map is for its own debugging only.
+plantPackage('typescript-language-server');
+fs.rmSync(path.join(dest, 'node_modules', 'typescript-language-server', 'lib', 'cli.mjs.map'), { force: true });
 hoistNodeModules(path.join(dest, 'node_modules'));
 // Next also links external packages from .next/node_modules back to the
 // standalone pnpm store. Those links resolve to different relative paths in
@@ -50,7 +69,12 @@ function locatePackage(name, from) {
       dir = parent;
     }
   } catch {
-    return null;
+    // A CLI-only package (no "main" or "exports", such as typescript-language-server) still resolves by its manifest.
+    try {
+      return path.dirname(createRequire(base).resolve(`${name}/package.json`));
+    } catch {
+      return null;
+    }
   }
 }
 

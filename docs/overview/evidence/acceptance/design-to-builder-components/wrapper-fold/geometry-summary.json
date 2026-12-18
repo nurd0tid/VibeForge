@@ -1,0 +1,17 @@
+{
+ "viewports": [
+  "home@320.0",
+  "live_chart@320.0",
+  "deposit@320.0",
+  "home@375.0",
+  "live_chart@375.0",
+  "deposit@375.0",
+  "home@430.0",
+  "live_chart@430.0",
+  "deposit@430.0"
+ ],
+ "texts": 243,
+ "textsMoved": 0,
+ "keyedBefore": 1452,
+ "keyedAfter": 1305
+}

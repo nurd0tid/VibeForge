@@ -1,4 +1,5 @@
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { LucideIcon } from "lucide-react";
 
 interface EmptyStateProps {
@@ -7,6 +8,8 @@ interface EmptyStateProps {
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** A link instead of a callback, for actions that go to another page. */
+  actionHref?: string;
 }
 
 export function EmptyState({
@@ -15,6 +18,7 @@ export function EmptyState({
   description,
   actionLabel,
   onAction,
+  actionHref,
 }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center p-12 text-center rounded-lg border border-dashed h-96 bg-muted/10">
@@ -27,6 +31,11 @@ export function EmptyState({
         <Button onClick={onAction} variant="default">
           {actionLabel}
         </Button>
+      )}
+      {actionLabel && actionHref && !onAction && (
+        <Link href={actionHref} className={buttonVariants({ variant: 'default' })}>
+          {actionLabel}
+        </Link>
       )}
     </div>
   );

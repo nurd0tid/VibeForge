@@ -1,7 +1,8 @@
 ﻿'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -24,9 +25,11 @@ import {
   Brain
 } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
+import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingState } from '@/components/common/LoadingState';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { MarkdownOpenContext, markdownComponents } from '@/components/common/markdown';
 
 const docCategories = [
   { id: 'overview', title: 'Overview', description: 'Vision, roadmap, and product requirements.', icon: BookOpen },
@@ -47,20 +50,60 @@ const docCategories = [
   { id: 'logging', title: 'Logging', description: 'Logging policy and best practices.', icon: ScrollText },
 ];
 
+/** The card of a folder in docs/. A folder this list does not know gets its own name as the title. */
+function categoryOf(id: string) {
+  const title = id.replace(/[-_]+/g, ' ');
+  return docCategories.find((entry) => entry.id === id) ?? { id, title: title.charAt(0).toUpperCase() + title.slice(1), description: 'Project documents.', icon: FileCode };
+}
+
+/** The category and file of a path like docs/overview/roadmap.md, when the page can show it. */
+function docTarget(path: string, categories: string[]) {
+  const [, category, filename] = path.match(/^docs\/([\w-]+)\/([^/]+\.md)$/) ?? [];
+  return category && categories.includes(category) ? { category, filename } : null;
+}
+
+async function readCategory(category: string): Promise<{ files: Array<{ name: string; path: string; content: string }> }> {
+  const res = await fetch(`/api/docs?category=${category}`);
+  if (!res.ok) throw new Error('Failed to fetch docs');
+  return res.json();
+}
+
 export default function DocsPage() {
+  const queryClient = useQueryClient();
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [activeFile, setActiveFile] = useState<{name: string; path: string; content: string} | null>(null);
+
+  // Which folders exist differs: the packaged app ships only some of the documents.
+  const { data: categoryData, isLoading: isLoadingCategories, error: categoryError, refetch: refetchCategories } = useQuery<{ categories: string[] }>({
+    queryKey: ['docs-categories'],
+    queryFn: async () => {
+      const res = await fetch('/api/docs');
+      if (!res.ok) throw new Error('The list of documents could not be read.');
+      return res.json();
+    },
+  });
+  const available = categoryData?.categories ?? [];
+  const order = (id: string) => { const index = docCategories.findIndex((entry) => entry.id === id); return index < 0 ? docCategories.length : index; };
+  const categories = [...available].sort((a, b) => order(a) - order(b)).map(categoryOf);
 
   const { data: filesData, isLoading } = useQuery<{ files: Array<{ name: string; path: string; content: string }> }>({
     queryKey: ['docs', activeCategory],
     queryFn: async () => {
       if (!activeCategory) return { files: [] };
-      const res = await fetch(`/api/docs?category=${activeCategory}`);
-      if (!res.ok) throw new Error('Failed to fetch docs');
-      return res.json();
+      return readCategory(activeCategory);
     },
     enabled: !!activeCategory,
   });
+
+  const openDoc = async (path: string) => {
+    const target = docTarget(path, available);
+    if (!target) return;
+    const list = await queryClient.fetchQuery({ queryKey: ['docs', target.category], queryFn: () => readCategory(target.category), staleTime: 60_000 }).catch(() => null);
+    const file = list?.files.find((entry) => entry.path === path);
+    if (!file) { toast.error(`${target.filename} could not be opened`, { description: 'The document is not in this copy of VibeForge.' }); return; }
+    setActiveCategory(target.category);
+    setActiveFile(file);
+  };
 
   return (
     <div className="flex flex-1 flex-col h-full overflow-hidden">
@@ -68,7 +111,7 @@ export default function DocsPage() {
         <div>
           <div className="flex items-center gap-2">
             {activeCategory && (
-              <Button variant="ghost" size="icon" className="-ml-2 h-8 w-8" onClick={() => {
+              <Button variant="ghost" size="icon" className="-ml-2 h-8 w-8" aria-label="Back to all documentation" title="Back to all documentation" onClick={() => {
                 setActiveCategory(null);
                 setActiveFile(null);
               }}>
@@ -84,15 +127,21 @@ export default function DocsPage() {
       <div className="flex-1 overflow-hidden">
         {!activeCategory ? (
           <ScrollArea className="h-full p-8">
+            {isLoadingCategories && <LoadingState />}
+            {categoryError && <ErrorState message={categoryError.message} onRetry={() => void refetchCategories()} />}
+            {categoryData && !categories.length && <EmptyState icon={BookOpen} title="No documents" description="This copy of VibeForge ships without documents." />}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-8">
-              {docCategories.map((category) => {
+              {categories.map((category) => {
                 const Icon = category.icon;
                 return (
-                  <Card 
-                    key={category.id} 
-                    className="cursor-pointer transition-all hover:shadow-md hover:border-primary/50"
+                  // A real button around the card, so it can be reached and opened from the keyboard.
+                  <button
+                    key={category.id}
+                    type="button"
+                    className="rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => setActiveCategory(category.id)}
                   >
+                  <Card className="h-full cursor-pointer transition-all hover:shadow-md hover:border-primary/50">
                     <CardHeader className="pb-3">
                       <div className="flex items-start justify-between">
                         <div className="flex items-center gap-3">
@@ -109,6 +158,7 @@ export default function DocsPage() {
                       <p className="text-sm text-muted-foreground">{category.description}</p>
                     </CardContent>
                   </Card>
+                  </button>
                 );
               })}
             </div>
@@ -118,7 +168,7 @@ export default function DocsPage() {
             {/* Sidebar with files */}
             <div className="w-64 border-r border-border flex flex-col bg-muted/20 shrink-0">
               <div className="p-4 border-b border-border">
-                <h3 className="font-semibold">{docCategories.find(c => c.id === activeCategory)?.title}</h3>
+                <h3 className="font-semibold">{activeCategory && categoryOf(activeCategory).title}</h3>
               </div>
               <ScrollArea className="flex-1">
                 {isLoading ? (
@@ -130,7 +180,8 @@ export default function DocsPage() {
                     {filesData?.files?.map((file) => (
                       <button
                         key={file.path}
-                        className={`text-left px-3 py-2 text-sm rounded-md transition-colors ${
+                        aria-current={activeFile?.path === file.path ? 'true' : undefined}
+                        className={`break-words text-left px-3 py-2 text-sm rounded-md transition-colors ${
                           activeFile?.path === file.path 
                             ? 'bg-primary/10 text-primary font-medium' 
                             : 'hover:bg-muted text-foreground'
@@ -155,10 +206,12 @@ export default function DocsPage() {
                   </div>
                   <div className="flex-1 min-h-0 overflow-y-auto bg-muted/30">
                     <div className="p-8 max-w-4xl mx-auto">
-                      <div className="prose prose-sm dark:prose-invert max-w-none bg-white dark:bg-zinc-900 text-black dark:text-zinc-100 p-8 rounded-lg shadow-sm border">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {activeFile.content}
-                        </ReactMarkdown>
+                      <div className="prose prose-sm dark:prose-invert max-w-none break-words prose-code:before:content-none prose-code:after:content-none bg-card text-card-foreground p-8 rounded-lg shadow-sm border">
+                        <MarkdownOpenContext.Provider value={{ from: activeFile.path, canOpen: (path) => Boolean(docTarget(path, available)), open: (path) => void openDoc(path) }}>
+                          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                            {activeFile.content}
+                          </ReactMarkdown>
+                        </MarkdownOpenContext.Provider>
                       </div>
                     </div>
                   </div>

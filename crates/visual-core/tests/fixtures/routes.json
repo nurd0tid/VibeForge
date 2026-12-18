@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "revision": 7,
+  "name": "Catalog",
+  "pages": [
+    { "id": "index", "name": "Catalog", "children": ["cover"] },
+    { "id": "item", "name": "Details", "children": [] }
+  ],
+  "nodes": {
+    "cover": {
+      "kind": "rectangle", "name": "Cover layer", "x": 0, "y": 0, "width": 100, "height": 100,
+      "assetId": "cover-art",
+      "extensions": { "fixture.origin": {"x-u":1.25e+1, "data": [ 1,    2 ], "label":"\u4e16"} }
+    }
+  },
+  "assets": {
+    "cover-art": { "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "mediaType": "application/octet-stream", "byteLength": 5 }
+  },
+  "application": {
+    "startRouteId": "homepage",
+    "routes": [
+      { "id": "homepage", "path": "/", "pageId": "index" },
+      { "id": "details", "path": "/catalog/:itemId", "pageId": "item" }
+    ]
+  }
+}

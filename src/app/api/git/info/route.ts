@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { exec } from 'child_process';
+import { childEnvironment } from '@/lib/child-env';
 import { promisify } from 'util';
 import path from 'path';
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
 
     let is_git = false;
     try {
-      const { stdout } = await execAsync('git rev-parse --is-inside-work-tree', { cwd: resolvedPath });
+      const { stdout } = await execAsync('git rev-parse --is-inside-work-tree', { cwd: resolvedPath, env: childEnvironment() });
       is_git = stdout.trim() === 'true';
     } catch {
       // Not a git repo
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
     let repoUrl = '';
     if (is_git) {
       try {
-        const { stdout } = await execAsync('git config --get remote.origin.url', { cwd: resolvedPath });
+        const { stdout } = await execAsync('git config --get remote.origin.url', { cwd: resolvedPath, env: childEnvironment() });
         repoUrl = stdout.trim();
       } catch {
         // No origin
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
     let branch = '';
     if (is_git) {
       try {
-        const { stdout } = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: resolvedPath });
+        const { stdout } = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: resolvedPath, env: childEnvironment() });
         branch = stdout.trim();
       } catch {
         // Not on a branch/no HEAD
@@ -48,7 +49,7 @@ export async function GET(request: NextRequest) {
     let changes_count = 0;
     if (is_git) {
       try {
-        const { stdout } = await execAsync('git status --porcelain', { cwd: resolvedPath });
+        const { stdout } = await execAsync('git status --porcelain', { cwd: resolvedPath, env: childEnvironment() });
         const lines = stdout.split('\n').filter(Boolean);
         is_dirty = lines.length > 0;
         changes_count = lines.length;

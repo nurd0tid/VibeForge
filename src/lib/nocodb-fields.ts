@@ -75,6 +75,8 @@ export const TASK_FIELD_MAP: Record<string, string> = {
   progress: 'Progress',
   dependencies: 'Dependencies',
   blocked_reason: 'Blocked Reason',
+  // Card order inside a Kanban column (a Number column; optional in NocoDB).
+  sort_order: 'Sort Order',
 };
 
 export const TASK_PLAN_FIELD_MAP: Record<string, string> = {

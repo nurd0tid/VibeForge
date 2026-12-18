@@ -1,0 +1,15 @@
+npm packages: 580 {"permissive":577,"weak-copyleft":3}; crates: 12; flagged: 14; unresolved: 0; no license file: 9
+  flagged @fontsource/inter@5.2.8: OFL-1.1 [weak-copyleft] (reviewed)
+  flagged @img/sharp-libvips-darwin-x64@1.2.4: LGPL-3.0-or-later [weak-copyleft] (reviewed)
+  flagged geist@1.7.2: OFL-1.1 [weak-copyleft] (reviewed)
+  flagged itoa@1.0.19: UNVERIFIED-OFFLINE [unknown]
+  flagged memchr@2.8.4: UNVERIFIED-OFFLINE [unknown]
+  flagged proc-macro2@1.0.107: UNVERIFIED-OFFLINE [unknown]
+  flagged quote@1.0.47: UNVERIFIED-OFFLINE [unknown]
+  flagged serde@1.0.230: UNVERIFIED-OFFLINE [unknown]
+  flagged serde_core@1.0.230: UNVERIFIED-OFFLINE [unknown]
+  flagged serde_derive@1.0.230: UNVERIFIED-OFFLINE [unknown]
+  flagged serde_json@1.0.157: UNVERIFIED-OFFLINE [unknown]
+  flagged syn@3.0.10: UNVERIFIED-OFFLINE [unknown]
+  flagged unicode-ident@1.0.27: UNVERIFIED-OFFLINE [unknown]
+  flagged zmij@1.0.23: UNVERIFIED-OFFLINE [unknown]

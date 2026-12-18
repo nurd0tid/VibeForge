@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listRecords, createRecord } from '@/lib/nocodb';
-import { EMPTY_LIST_RESPONSE, isQuietListError } from '@/lib/api-helpers';
+import { listRecords, createRecord, storageErrorStatus } from '@/lib/nocodb';
 import { toNocoDBFields, fromNocoDBFields, SCHEDULE_FIELD_MAP } from '@/lib/nocodb-fields';
 import type { Schedule } from '@/types';
 
@@ -20,9 +19,8 @@ export async function GET(request: NextRequest) {
     };
     return NextResponse.json(normalized);
   } catch (error) {
-    if (isQuietListError(error)) return NextResponse.json(EMPTY_LIST_RESPONSE<Schedule>());
     const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: storageErrorStatus(error) });
   }
 }
 
@@ -34,6 +32,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(fromNocoDBFields<Schedule>(record, SCHEDULE_FIELD_MAP), { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: storageErrorStatus(error) });
   }
 }

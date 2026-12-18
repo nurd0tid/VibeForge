@@ -1,9 +1,12 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
+import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPES } from '@/lib/work-records';
+import { NEW_TASK_STATUS_KEY } from '@/features/tasks/playable';
 import { useUiStore } from '@/stores/ui.store';
 import { useTask, useCreateTask, useUpdateTask, useDeleteTask } from '@/features/tasks/hooks';
 import { confirmDelete } from '@/lib/confirm-delete';
@@ -34,9 +37,9 @@ import { AlertCircle } from 'lucide-react';
 const taskSchema = z.object({
   title: z.string().min(1, 'Title is required'),
   description: z.string().optional(),
-  status: z.enum(['backlog', 'todo', 'in_progress', 'review', 'testing', 'done', 'blocked']),
-  priority: z.enum(['low', 'medium', 'high', 'critical']),
-  type: z.enum(['feature', 'bug', 'chore', 'refactor', 'docs']),
+  status: z.enum(TASK_STATUSES),
+  priority: z.enum(TASK_PRIORITIES),
+  type: z.enum(TASK_TYPES),
   estimate_days: z.coerce.number().min(0).optional(),
   estimate_hours: z.coerce.number().min(0).optional(),
   acceptance_criteria: z.string().optional(),
@@ -76,6 +79,9 @@ const TYPE_OPTIONS = [
 
 export function TaskDrawer() {
   const { isTaskDrawerOpen, activeTaskId, closeTaskDrawer, activeProjectId } = useUiStore();
+  // Going to another page closes the drawer; it would stay open over a page it does not belong to.
+  const pathname = usePathname();
+  useEffect(() => () => closeTaskDrawer(), [pathname, closeTaskDrawer]);
   const { data: existingTask, isLoading: isLoadingTask } = useTask(activeTaskId);
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
@@ -90,7 +96,7 @@ export function TaskDrawer() {
     setValue,
     control,
     reset,
-    watch,
+    getValues,
     formState: { errors },
   } = useForm<TaskFormValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -112,7 +118,7 @@ export function TaskDrawer() {
     },
   });
 
-  const currentStatus = watch('status');
+  const currentStatus = useWatch({ control, name: 'status' });
 
   useEffect(() => {
     if (existingTask && isEditing) {
@@ -132,10 +138,13 @@ export function TaskDrawer() {
         progress: existingTask.progress ?? undefined,
       });
     } else if (!isEditing && isTaskDrawerOpen) {
+      // A column's + button opens the drawer for that column's status.
+      const requested = sessionStorage.getItem(NEW_TASK_STATUS_KEY) as TaskFormValues['status'] | null;
+      sessionStorage.removeItem(NEW_TASK_STATUS_KEY);
       reset({
         title: '',
         description: '',
-        status: 'backlog',
+        status: requested && (TASK_STATUSES as readonly string[]).includes(requested) ? requested : 'backlog',
         priority: 'medium',
         type: 'feature',
         estimate_days: undefined,
@@ -195,7 +204,7 @@ export function TaskDrawer() {
 
   return (
     <Sheet open={isTaskDrawerOpen} onOpenChange={(open) => !open && closeTaskDrawer()}>
-      <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
+      <SheetContent side="right" className="w-full sm:max-w-lg overflow-hidden">
         <SheetHeader>
           <SheetTitle>{isEditing ? 'Edit Task' : 'New Task'}</SheetTitle>
           <SheetDescription>
@@ -204,7 +213,7 @@ export function TaskDrawer() {
         </SheetHeader>
 
         {isEditing && isLoadingTask ? (
-          <div className="space-y-4 px-4 py-6">
+          <div className="min-h-0 flex-1 space-y-4 px-4 py-6">
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-20 w-full" />
             <Skeleton className="h-8 w-1/2" />
@@ -215,11 +224,12 @@ export function TaskDrawer() {
             id="task-drawer-form"
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             onSubmit={handleSubmit(onSubmit as any)}
-            className="flex flex-col gap-4 px-4 py-4"
+            // Only the fields scroll: the header and the Update/Delete footer stay in place and are never covered.
+            className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
           >
             {currentStatus !== 'blocked' && (
               <div className="flex justify-end">
-                <Button type="button" variant="outline" size="sm" onClick={markBlocked} className="text-red-500 hover:text-red-600 border-red-200 dark:border-red-800">
+                <Button type="button" variant="outline" size="sm" onClick={markBlocked} className="text-red-700 dark:text-red-400 hover:text-red-700 dark:hover:text-red-400 border-red-200 dark:border-red-800">
                   <AlertCircle className="size-4 mr-1.5" />
                   Mark Blocked
                 </Button>
@@ -249,7 +259,7 @@ export function TaskDrawer() {
                   control={control}
                   name="status"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select items={STATUS_OPTIONS} value={field.value} onValueChange={field.onChange}>
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -271,7 +281,7 @@ export function TaskDrawer() {
                   control={control}
                   name="priority"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select items={PRIORITY_OPTIONS} value={field.value} onValueChange={field.onChange}>
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -295,7 +305,7 @@ export function TaskDrawer() {
                   control={control}
                   name="type"
                   render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select items={TYPE_OPTIONS} value={field.value} onValueChange={field.onChange}>
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -352,7 +362,7 @@ export function TaskDrawer() {
 
             {currentStatus === 'blocked' && (
               <div className="space-y-2">
-                <Label htmlFor="task-blocked-reason" className="text-red-500">Blocked Reason</Label>
+                <Label htmlFor="task-blocked-reason" className="text-red-700 dark:text-red-400">Blocked Reason</Label>
                 <Textarea
                   id="task-blocked-reason"
                   placeholder="Why is this task blocked?"
@@ -360,9 +370,7 @@ export function TaskDrawer() {
                   {...blockedReasonRest}
                   ref={(e) => {
                     registeredBlockedReasonRef(e);
-                    if (blockedReasonRef) {
-                      (blockedReasonRef as any).current = e;
-                    }
+                    blockedReasonRef.current = e;
                   }}
                 />
               </div>
@@ -408,7 +416,7 @@ export function TaskDrawer() {
           </form>
         )}
 
-        <SheetFooter className="flex-row items-center justify-between">
+        <SheetFooter className="shrink-0 flex-row items-center justify-between border-t border-border">
           {isEditing ? (
             <Button
               type="button"

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "revision": 17,
+  "name": "Poster",
+  "pages": [
+    { "id": "page-1", "name": "Work", "children": ["poster"] },
+    { "id": "archive", "name": "Archive", "children": [] }
+  ],
+  "nodes": {
+    "poster": {
+      "kind": "frame", "name": "Poster frame", "x": 40, "y": -20, "width": 420, "height": 297,
+      "fill": "#F8F7F0", "children": ["base", "mark", "caption"]
+    },
+    "base": {
+      "kind": "rectangle", "name": "Backdrop", "x": 8, "y": 8, "width": 100, "height": 100,
+      "fill": "#557A71"
+    },
+    "mark": {
+      "kind": "ellipse", "name": "Mark", "x": 8, "y": 8, "width": 100, "height": 100,
+      "fill": "#E9714FAC"
+    },
+    "caption": {
+      "kind": "text", "name": "Title", "x": 8, "y": 117, "width": 280, "height": 48,
+      "text": "حروف · 日本語 · 👋"
+    }
+  }
+}

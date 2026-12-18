@@ -1,22 +1,40 @@
-# VibeForge Agent Usage Guide & Feature Summary
+# VibeForge Agent Usage Guide
 
-> Written by: VibeForge AI Agent
-> Date: 2 July 2026
-> Purpose: Effective prompting strategies, tool reference, and a summary of recent feature updates.
+This guide is the reference for chat commands, skill mentions and agent tools. It absorbs the former `TOOLING_AND_COMMANDS.md`. The lists below match `src/app/(app)/workspace/agent/menus.ts` and the tool list in `src/app/api/ai/chat/route.ts`.
 
 ---
 
 ## Effective Prompting Strategies
 
 ### 1. Use @ to Invoke Skills
-Type `@` in the chat input to invoke a specific skill:
-```
-@planning       - Generate a structured task plan
-@create-task    - Create a new task on the Kanban board
-@daily-log      - Write a daily progress log
-@review-code    - Review recent code changes
-@update-context - Update the project context / memory bank
-```
+Type `@` in the chat input to invoke a skill:
+
+| Skill | Purpose |
+|-------|---------|
+| `@planning` | Generate a task plan |
+| `@create-task` | Create tasks in NocoDB from a file or plan |
+| `@schedule` | Create schedule records in NocoDB from a file or plan |
+| `@review-code` | Review code changes |
+| `@daily-log` | Append a session to the daily log |
+| `@audit` | Audit the project and list evidence |
+| `@security` | Review auth, secrets, and input checks |
+| `@cicd` | Check the build, test, and release path |
+| `@api` | Write an API contract before the code |
+| `@next-action` | Name the single next move |
+| `@update-context` | Update project context |
+| `@context-engineering` | Analyze and optimize project context |
+| `@frontend-ui-engineering` | Build UI components and pages |
+| `@structured-file-editing` | Edit files with search and replace |
+| `@diff-viewer` | Review code diffs and changes |
+| `@task-play-workflow` | Execute the task play workflow |
+| `@nocodb-persistence` | Manage NocoDB data persistence |
+| `@update-memory-bank` | Update the project memory bank (UMB) |
+| `@mcp-tooling` | Use MCP server tools |
+| `@debugging` | Debug and fix errors |
+| `@regression-guard` | Check for regressions before shipping |
+| `@documentation-update` | Update project documentation |
+| `@definition-of-done` | Verify the task meets the done criteria |
+
 Examples:
 ```
 @planning create a plan for implementing auth with NextAuth
@@ -24,55 +42,58 @@ Examples:
 ```
 
 ### 2. Use # to Attach Files
-Type `#` to search for and reference a specific file:
+Type `#` to search for and attach a file to the current context:
 ```
 #src/app/page.tsx - include this file as context
 ```
 
 ### 3. Use / for Commands
 ```
-/new          - Start a new chat
+/new          - Start a new chat session
+/sessions     - Show saved sessions
 /clear        - Clear the current conversation
 /compact      - Compress context to save tokens
-/sessions     - View all saved sessions
-/init-memory  - Initialize the memory bank for the project
-/mcp-list     - View connected MCP servers
+/mcp-list     - Show connected MCP servers
+/init-memory  - Initialize the memory bank for the current project
 ```
 
 ### 4. Use UMB to Update Memory
-Type any of the following to trigger a memory bank update:
+Type `@update-memory-bank` or any of the following to trigger a memory bank update:
 - `UMB`
 - `update memory`
 - `sync memory`
 - `update memory bank`
 
-The AI will update the memory bank files: `activeContext.md`, `progress.md`, `decisionLog.md`, etc.
+The AI updates the memory bank files under `.vibeforge/memory-bank/` (`activeContext.md`, `progress.md`, `decisionLog.md`, and the others listed in [MEMORY_BANK_GUIDE.md](MEMORY_BANK_GUIDE.md)).
 
 ---
 
 ## Available Agent Tools
 
-The VibeForge agent loop executes the following tools. All tool calls are streamed as SSE events and rendered as inline diffs in the Chat Workspace.
+All tool calls are streamed and shown in the Chat Workspace; file changes appear as diffs.
 
-| Tool | Function | Example |
-|------|----------|---------|
-| `list_directory` | List files and folders in a directory | `{"path": "src/"}` |
-| `read_file` | Read the contents of a file | `{"path": "src/app/page.tsx"}` |
-| `edit_file` | Write or overwrite a file (search & replace) | `{"path": "file.ts", "old_string": "x", "new_string": "y"}` |
-| `run_command` | Execute a shell command and capture output | `{"command": "pnpm build"}` |
-
-> **Note:** `write_file`, `memory_list`, `memory_read`, and `memory_write` are documented in some memory bank files but are not part of the core agent loop. The agent uses `edit_file` to both edit and create files, and uses `run_command` to interact with the file system and shell. Memory bank files are read and written via `read_file` and `edit_file`.
+| Tool | Function |
+|------|----------|
+| `list_directory` | List files and folders in a directory |
+| `read_file` | Read the contents of a file |
+| `edit_file` | Edit an existing file (search and replace) |
+| `write_file` | Create a new file |
+| `run_command` | Run a shell command and capture its output |
+| `memory_list`, `memory_read`, `memory_write` | List, read and write memory bank files |
+| `nocodb_create_task` | Create a task record in NocoDB |
+| `nocodb_create_schedule` | Create a schedule record in NocoDB |
+| `open_preview` | Open a page in the in-app browser beside the chat |
 
 ---
 
-## Recently Implemented Features
+## Feature Notes (July 2026)
 
 ### Editor & Workspace
 - **Auto-scroll to change location** — When the AI edits or creates a file, Monaco Editor automatically scrolls to the changed line.
 - **Gutter decorations (green indicators)** — A green bar on the left side of the line numbers marks the area modified by the AI (similar to Git diff indicators in VS Code). Decorations are automatically removed after 6 seconds.
 - **File auto-open** — Whenever the AI successfully reads, edits, or creates a file, that file is immediately opened in the editor.
 - **Git Diff Side-by-Side** — The Git Diff panel at the bottom of the workspace uses a true Monaco DiffEditor.
-- **File creation via `edit_file`** — The agent can create new files from scratch using the `edit_file` tool (previously only existing files could be edited).
+- **File creation** — The agent creates new files with `write_file`; `edit_file` changes existing files.
 
 ### AI Chat Assistant
 - **Per-message model & provider badge** — Each chat bubble displays the model and provider used to generate that specific response (e.g., `9Router · claude-sonnet-4.5`). The badge reflects the model at the time of generation, not the currently active model.
@@ -88,10 +109,7 @@ The VibeForge agent loop executes the following tools. All tool calls are stream
 - **Context Usage Bar** — A progress bar in the chat header displays the estimated token usage based on the active provider.
 
 ### Memory Bank
-- **`/init-memory`** creates 10 files under `.vibeforge/memory-bank/`:
-  - `projectBrief.md`, `productContext.md`, `activeContext.md`
-  - `systemPatterns.md`, `decisionLog.md`, `progress.md`
-  - `knownIssues.md`, `fixedDoNotBreak.md`, `regressionGuard.md`, `updateLog.md`
+- **`/init-memory`** creates the memory bank files under `.vibeforge/memory-bank/` and the `.vibeforge/memory-bank.md` index. [MEMORY_BANK_GUIDE.md](MEMORY_BANK_GUIDE.md) lists them.
 - The AI reads the memory bank before beginning work and updates it upon completion.
 
 ### Tasks
@@ -101,9 +119,8 @@ The VibeForge agent loop executes the following tools. All tool calls are stream
 - **Pending/Done filter tabs** — Filter the task list to show only pending or completed tasks.
 
 ### Docs
-- **16 categories** in the Docs menu, including: Agent Guide, Skills, Setup, Deployment, and Logging.
-- **17 files** under `docs/agent/` covering agent guidance, memory bank, MCP, structured editing, and regression guard.
-- **15 skill files** each including an anti-rationalization table, a verification checklist, and failure handling instructions.
+- The Docs menu has 16 categories, each reading the Markdown files of one folder under `docs/` (for example Agent Guide, Skills, Setup, Deployment, and Logging).
+- Each skill file under `docs/skills/` includes an anti-rationalization table, a verification checklist, and failure handling instructions.
 
 ---
 

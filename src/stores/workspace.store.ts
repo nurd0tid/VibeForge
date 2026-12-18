@@ -4,14 +4,44 @@ import type { AgentTodoList, TodoStatus, Task } from '@/types';
 import { saveSessionsToIDB, deleteSessionFromIDB } from '@/lib/session-storage';
 import type { AgentFileChange } from '@/lib/agent-changes';
 
-interface OpenFile {
+export interface OpenFile {
   path: string;
   name: string;
   content: string;
   isDirty: boolean;
   isDeleted?: boolean;
   tag?: 'created' | 'edited';
+  /** Pinned tabs stay first and survive Close Others / Close All. */
+  pinned?: boolean;
 }
+
+/** The second editor group (side by side). Its tabs share the open file buffers of the first group. */
+export type SplitGroup = { paths: string[]; active: string | null };
+
+export type EditorTheme = 'app' | 'vs' | 'vs-dark' | 'hc-black' | 'hc-light';
+export type EditorSettings = {
+  tabSize: number;
+  insertSpaces: boolean;
+  fontSize: number;
+  formatOnSave: boolean;
+  /** 'app' follows the app's light or dark theme. */
+  theme: EditorTheme;
+  wordWrap: boolean;
+  minimap: boolean;
+  inlayHints: boolean;
+};
+export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  tabSize: 2, insertSpaces: true, fontSize: 13, formatOnSave: false, theme: 'app', wordWrap: true, minimap: true, inlayHints: true,
+};
+const SETTING_LIMITS = { tabSize: [1, 8], fontSize: [8, 32] } as const;
+
+/** User settings with the project's own overrides on top. */
+export function resolveEditorSettings(settings: { user: Partial<EditorSettings>; projects: Record<string, Partial<EditorSettings>> }, project: string): EditorSettings {
+  return { ...DEFAULT_EDITOR_SETTINGS, ...settings.user, ...(project ? settings.projects[project] : undefined) };
+}
+
+/** What the transcript keeps of an attached file: its name, type and (for images) a small thumbnail, never its bytes. */
+export type AiAttachmentMeta = { id: string; name: string; mimeType: string; kind: 'image' | 'document' | 'text'; size: number; thumbnail?: string };
 
 export interface AgentStep {
   type: 'thought' | 'tool_call' | 'tool_result' | 'content';
@@ -39,6 +69,7 @@ export interface AiMessage {
   steps?: AgentStep[];
   model?: string;
   provider?: string;
+  attachments?: AiAttachmentMeta[];
 }
 
 export interface ChatSession {
@@ -49,7 +80,7 @@ export interface ChatSession {
   planDraft?: string;
 }
 
-type SidePanel = 'explorer' | 'search' | 'git' | 'tasks';
+export type SidePanel = 'explorer' | 'search' | 'git' | 'debug' | 'tests' | 'tasks';
 export type BottomTab = 'problems' | 'output' | 'debug' | 'terminal' | 'ports' | 'git-diff' | 'agent-logs';
 
 interface WorkspaceState {
@@ -75,9 +106,24 @@ interface WorkspaceState {
   taskQueue: Task[];
   playingTaskId: number | null;
 
+  /** Recently closed tabs, newest last (Reopen Closed Editor). */
+  closedFiles: { path: string; name: string }[];
+  split: SplitGroup | null;
+  editorSettings: { user: Partial<EditorSettings>; projects: Record<string, Partial<EditorSettings>> };
+  togglePinFile: (path: string) => void;
+  takeClosedFile: () => { path: string; name: string } | undefined;
+  openInSplit: (path: string) => void;
+  setSplitActive: (path: string) => void;
+  closeInSplit: (path: string) => void;
+  closeSplit: () => void;
+  setEditorSetting: <K extends keyof EditorSettings>(scope: 'user' | string, key: K, value: EditorSettings[K] | undefined) => void;
+
   openFile: (path: string, name: string, content: string) => void;
   closeFile: (path: string) => void;
   closeAllFiles: () => void;
+  /** Keeps each project's editor tabs apart: saves the current tabs (unsaved edits included) under `from` and shows `to`'s. */
+  switchProjectFiles: (from: string, to: string) => void;
+  filesByProject: Record<string, { openFiles: OpenFile[]; activeFilePath: string | null; split?: SplitGroup | null }>;
   closeOtherFiles: (path: string) => void;
   setActiveFile: (path: string) => void;
   updateFileContent: (path: string, content: string) => void;
@@ -113,6 +159,20 @@ interface WorkspaceState {
   clearTaskQueue: () => void;
 }
 
+function remember(list: { path: string; name: string }[], closed: OpenFile[]) {
+  const paths = new Set(closed.map((f) => f.path));
+  return [...list.filter((entry) => !paths.has(entry.path)), ...closed.map((f) => ({ path: f.path, name: f.name }))].slice(-20);
+}
+
+function withoutSplitPaths(split: SplitGroup | null, paths: string[]): SplitGroup | null {
+  if (!split) return null;
+  const gone = new Set(paths);
+  const remaining = split.paths.filter((p) => !gone.has(p));
+  if (!remaining.length) return null;
+  const index = split.active ? split.paths.indexOf(split.active) : 0;
+  return { paths: remaining, active: split.active && !gone.has(split.active) ? split.active : remaining[Math.min(Math.max(0, index), remaining.length - 1)] };
+}
+
 const INITIAL_MESSAGES: AiMessage[] = [
   { role: 'assistant', content: 'Hello! I\'m ready to help you with the current project. What would you like to build?' },
 ];
@@ -122,6 +182,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     (set, get) => ({
       openFiles: [],
       activeFilePath: null,
+      filesByProject: {},
       activePanel: 'explorer',
       bottomTab: 'terminal',
       collapseAllTrigger: 0,
@@ -140,6 +201,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       expandedFolders: {},
       taskQueue: [],
       playingTaskId: null,
+      closedFiles: [],
+      split: null,
+      editorSettings: { user: {}, projects: {} },
 
       openFile: (path, name, content) => {
         const existing = get().openFiles.find((f) => f.path === path);
@@ -160,24 +224,94 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       closeFile: (path) => {
         set((state) => {
+          const index = state.openFiles.findIndex((f) => f.path === path);
+          if (index < 0) return {};
           const filtered = state.openFiles.filter((f) => f.path !== path);
           let newActive = state.activeFilePath;
           if (state.activeFilePath === path) {
-            newActive = filtered.length > 0 ? filtered[filtered.length - 1].path : null;
+            // The neighbour of the closed tab becomes active, as in other editors.
+            newActive = filtered.length > 0 ? filtered[Math.min(index, filtered.length - 1)].path : null;
           }
-          return { openFiles: filtered, activeFilePath: newActive };
+          return { openFiles: filtered, activeFilePath: newActive, closedFiles: remember(state.closedFiles, [state.openFiles[index]]), split: withoutSplitPaths(state.split, [path]) };
         });
       },
 
       closeAllFiles: () => {
-        set({ openFiles: [], activeFilePath: null });
+        set((state) => {
+          const kept = state.openFiles.filter((f) => f.pinned);
+          const closed = state.openFiles.filter((f) => !f.pinned);
+          return {
+            openFiles: kept, activeFilePath: kept.some((f) => f.path === state.activeFilePath) ? state.activeFilePath : kept[0]?.path ?? null,
+            closedFiles: remember(state.closedFiles, closed), split: withoutSplitPaths(state.split, closed.map((f) => f.path)),
+          };
+        });
+      },
+
+      togglePinFile: (path) => {
+        set((state) => {
+          const files = state.openFiles.map((f) => (f.path === path ? { ...f, pinned: !f.pinned } : f));
+          // Pinned tabs come first, in the order they were pinned; the others keep their order.
+          return { openFiles: [...files.filter((f) => f.pinned), ...files.filter((f) => !f.pinned)] };
+        });
+      },
+
+      takeClosedFile: () => {
+        const state = get();
+        const open = new Set(state.openFiles.map((f) => f.path));
+        const remaining = [...state.closedFiles];
+        let entry: { path: string; name: string } | undefined;
+        while (remaining.length && !entry) { const candidate = remaining.pop()!; if (!open.has(candidate.path)) entry = candidate; }
+        set({ closedFiles: remaining });
+        return entry;
+      },
+
+      openInSplit: (path) => {
+        set((state) => {
+          if (!state.openFiles.some((f) => f.path === path)) return {};
+          const paths = state.split?.paths.includes(path) ? state.split.paths : [...(state.split?.paths ?? []), path];
+          return { split: { paths, active: path } };
+        });
+      },
+      setSplitActive: (path) => set((state) => (state.split?.paths.includes(path) ? { split: { ...state.split, active: path } } : {})),
+      closeInSplit: (path) => set((state) => ({ split: withoutSplitPaths(state.split, [path]) })),
+      closeSplit: () => set({ split: null }),
+
+      setEditorSetting: (scope, key, value) => {
+        set((state) => {
+          const limits = (SETTING_LIMITS as Record<string, readonly [number, number]>)[key];
+          const clean = typeof value === 'number' && limits ? Math.round(Math.min(limits[1], Math.max(limits[0], value))) : value;
+          const apply = (current: Partial<EditorSettings> | undefined) => {
+            const next = { ...current };
+            if (clean === undefined) delete next[key]; else next[key] = clean as EditorSettings[typeof key];
+            return next;
+          };
+          return scope === 'user'
+            ? { editorSettings: { ...state.editorSettings, user: apply(state.editorSettings.user) } }
+            : { editorSettings: { ...state.editorSettings, projects: { ...state.editorSettings.projects, [scope]: apply(state.editorSettings.projects[scope]) } } };
+        });
+      },
+
+      switchProjectFiles: (from, to) => {
+        // The first project of a session adopts whatever is open; nothing to save yet.
+        if (from === to || !from) return;
+        set((state) => {
+          const filesByProject = { ...state.filesByProject };
+          filesByProject[from] = { openFiles: state.openFiles, activeFilePath: state.activeFilePath, split: state.split };
+          const next = (to && filesByProject[to]) || { openFiles: [], activeFilePath: null, split: null };
+          if (to) delete filesByProject[to];
+          return { filesByProject, openFiles: next.openFiles, activeFilePath: next.activeFilePath, split: next.split ?? null, closedFiles: [] };
+        });
       },
 
       closeOtherFiles: (path) => {
         set((state) => {
           const target = state.openFiles.find((f) => f.path === path);
           if (!target) return {};
-          return { openFiles: [target], activeFilePath: path };
+          const closed = state.openFiles.filter((f) => f.path !== path && !f.pinned);
+          return {
+            openFiles: state.openFiles.filter((f) => f.path === path || f.pinned), activeFilePath: path,
+            closedFiles: remember(state.closedFiles, closed), split: withoutSplitPaths(state.split, closed.map((f) => f.path)),
+          };
         });
       },
 
@@ -445,6 +579,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         isAutoCompactEnabled: state.isAutoCompactEnabled,
         isAiPanelOpen: state.isAiPanelOpen,
         expandedFolders: state.expandedFolders,
+        editorSettings: state.editorSettings,
       }),
     }
   )

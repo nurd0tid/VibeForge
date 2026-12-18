@@ -1,0 +1,33 @@
+name: Performance budget (manual)
+
+# P0-RUN-0005: builds an unsigned macOS Intel app locally on the runner and compares its size and runtime with
+# perf/budget.json. Manual only: never triggered by tags or pushes, and it publishes nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perf-check:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm desktop:installer:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Compare with the budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(ls -d release/mac*/VibeForge.app | head -n 1)"
+          installer="$(ls release/*.dmg | head -n 1)"
+          pnpm run perf:check -- --platform darwin-x64 --app "$app" --installer "$installer" --runtime-runs 3

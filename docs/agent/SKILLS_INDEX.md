@@ -72,7 +72,7 @@ People new to the app, and agents opening a project for the first time, should r
 ## 10. provider-setup
 - **Purpose**: Configure and verify AI provider connections.
 - **When to Use**: When adding or updating AI models, keys, or provider configurations.
-- **Coverage**: Updating `.vibeforge/providers.json`, testing connections, and error handling.
+- **Coverage**: Updating provider settings (stored in `providers.local.json`), testing connections, and error handling.
 
 ---
 

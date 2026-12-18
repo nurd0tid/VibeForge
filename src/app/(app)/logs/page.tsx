@@ -19,13 +19,14 @@ import { format } from 'date-fns';
 import { useUiStore } from '@/stores/ui.store';
 import { useHasHydrated } from '@/hooks/useHasHydrated';
 import type { DailyLog, WeeklyLog, NocoDBListResponse } from '@/types';
+import { responseError } from '@/lib/response-error';
 
 function useDailyLogs() {
   return useQuery({
     queryKey: ['logs', 'daily'],
     queryFn: async () => {
       const res = await fetch('/api/logs/daily');
-      if (!res.ok) throw new Error('Failed to fetch daily logs');
+      if (!res.ok) throw await responseError(res, 'Failed to fetch daily logs');
       return res.json() as Promise<NocoDBListResponse<DailyLog>>;
     },
   });
@@ -36,7 +37,7 @@ function useWeeklyLogs() {
     queryKey: ['logs', 'weekly'],
     queryFn: async () => {
       const res = await fetch('/api/logs/weekly');
-      if (!res.ok) throw new Error('Failed to fetch weekly logs');
+      if (!res.ok) throw await responseError(res, 'Failed to fetch weekly logs');
       return res.json() as Promise<NocoDBListResponse<WeeklyLog>>;
     },
   });
@@ -71,7 +72,7 @@ export default function LogsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newLog),
       });
-      if (!res.ok) throw new Error('Failed to create daily log');
+      if (!res.ok) throw await responseError(res, 'Failed to create daily log');
       return res.json();
     },
     onSuccess: () => {
@@ -82,7 +83,7 @@ export default function LogsPage() {
       setBlockers('');
       setNextSteps('');
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       toast.error('Failed to create daily log: ' + err.message);
     },
   });
@@ -94,7 +95,7 @@ export default function LogsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newLog),
       });
-      if (!res.ok) throw new Error('Failed to create weekly log');
+      if (!res.ok) throw await responseError(res, 'Failed to create weekly log');
       return res.json();
     },
     onSuccess: () => {
@@ -105,7 +106,7 @@ export default function LogsPage() {
       setCompletedTasks('');
       setPendingTasks('');
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       toast.error('Failed to create weekly log: ' + err.message);
     },
   });
@@ -258,7 +259,7 @@ export default function LogsPage() {
         </div>
       </div>
 
-      <div className="flex items-center gap-3 p-4 rounded-lg bg-blue-500/10 border border-blue-500/20 text-sm text-blue-600 dark:text-blue-400">
+      <div className="flex items-center gap-3 p-4 rounded-lg bg-blue-500/10 border border-blue-500/20 text-sm text-blue-700 dark:text-blue-400">
         <Info className="size-4 shrink-0" />
         <span>Daily logs are automatically generated when AI agents complete tasks. You can also create manual entries.</span>
       </div>

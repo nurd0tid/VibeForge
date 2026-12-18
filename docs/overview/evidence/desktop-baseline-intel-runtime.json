@@ -1,0 +1,184 @@
+{
+  "machine": {
+    "arch": "x64",
+    "os": "24.6.0",
+    "logicalCpus": 12,
+    "ramBytes": 34359738368
+  },
+  "settleMs": 3000,
+  "intervalMs": 1000,
+  "samplesPerRun": 7,
+  "summary": {
+    "firstHttpMs": {
+      "p50": 1763,
+      "p95": 5047
+    },
+    "rendererRequestMs": {
+      "p50": 2040,
+      "p95": 5667
+    },
+    "processTreeRssKiB": {
+      "p50": 462472,
+      "p95": 480924
+    },
+    "totalMachineCpuPercent": {
+      "p50": 0.06627432267642201,
+      "p95": 0.07963051441312377
+    }
+  },
+  "samples": [
+    {
+      "run": 1,
+      "profile": "/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-desktop-benchmark-x5M6JW",
+      "firstHttpMs": 5047,
+      "rendererRequestMs": 5667,
+      "afterIdleBytes": 10663069,
+      "idle": [
+        {
+          "elapsedMs": 8096,
+          "rssKiB": 484472,
+          "cpuSeconds": 4.37,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 9145,
+          "rssKiB": 480924,
+          "cpuSeconds": 4.37,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 10194,
+          "rssKiB": 480852,
+          "cpuSeconds": 4.38,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 11243,
+          "rssKiB": 480864,
+          "cpuSeconds": 4.38,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 12290,
+          "rssKiB": 480896,
+          "cpuSeconds": 4.42,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 13335,
+          "rssKiB": 480896,
+          "cpuSeconds": 4.42,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 14384,
+          "rssKiB": 476844,
+          "cpuSeconds": 4.42,
+          "processCount": 5
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "profile": "/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-desktop-benchmark-5mr8lI",
+      "firstHttpMs": 1695,
+      "rendererRequestMs": 2033,
+      "afterIdleBytes": 10667954,
+      "idle": [
+        {
+          "elapsedMs": 4742,
+          "rssKiB": 460792,
+          "cpuSeconds": 4.5,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 5788,
+          "rssKiB": 460924,
+          "cpuSeconds": 4.5,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 6835,
+          "rssKiB": 460880,
+          "cpuSeconds": 4.51,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 7883,
+          "rssKiB": 460964,
+          "cpuSeconds": 4.55,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 8933,
+          "rssKiB": 460992,
+          "cpuSeconds": 4.55,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 9981,
+          "rssKiB": 460972,
+          "cpuSeconds": 4.55,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 11029,
+          "rssKiB": 460960,
+          "cpuSeconds": 4.55,
+          "processCount": 5
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "profile": "/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-desktop-benchmark-jCI9Il",
+      "firstHttpMs": 1763,
+      "rendererRequestMs": 2040,
+      "afterIdleBytes": 10670492,
+      "idle": [
+        {
+          "elapsedMs": 4810,
+          "rssKiB": 462356,
+          "cpuSeconds": 4.47,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 5857,
+          "rssKiB": 462444,
+          "cpuSeconds": 4.48,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 6905,
+          "rssKiB": 462420,
+          "cpuSeconds": 4.48,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 7952,
+          "rssKiB": 462472,
+          "cpuSeconds": 4.52,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 8997,
+          "rssKiB": 462500,
+          "cpuSeconds": 4.53,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 10043,
+          "rssKiB": 462480,
+          "cpuSeconds": 4.53,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 11089,
+          "rssKiB": 462504,
+          "cpuSeconds": 4.53,
+          "processCount": 5
+        }
+      ]
+    }
+  ]
+}

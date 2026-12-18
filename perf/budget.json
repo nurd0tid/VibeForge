@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "about": "P0-RUN-0005 regression budget for packaged desktop builds. Baselines are the last accepted measurements per platform; perf:check fails when a metric is more than maxRegressionPercent worse. Contract targets are reported separately and are goals, not measured results. Update a baseline only with an owner-approved, recorded reason.",
+  "maxRegressionPercent": 10,
+  "platforms": {
+    "darwin-x64": {
+      "source": "docs/overview/evidence/desktop-v4-final-intel-bytes.json and desktop-v4-final-intel-runtime.json (VibeForge 0.1.18, macOS Intel)",
+      "baseline": {
+        "installerBytes": 142424548,
+        "appRegularFileBytes": 338580774,
+        "appAllocatedBytes": 366469120,
+        "idleFootprintMB": 220,
+        "idleProcessTreeRssKiB": 458292,
+        "startupProcessTreeRssKiB": 484096,
+        "firstHttpMs": 1772
+      }
+    }
+  },
+  "targets": {
+    "installerBytes": 157286400,
+    "idleFootprintMB": 300,
+    "firstHttpMs": 3000,
+    "idleCpuPercent": 2
+  },
+  "absoluteCaps": {
+    "idleCpuPercent": 2
+  }
+}

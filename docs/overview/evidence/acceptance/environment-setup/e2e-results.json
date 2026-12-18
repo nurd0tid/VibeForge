@@ -1,0 +1,299 @@
+{
+  "date": "2026-12-15T14:52:20.681Z",
+  "platform": "darwin x64",
+  "flutterRoot": "/usr/local/share/flutter",
+  "runs": {
+    "real": [
+      {
+        "capability": "flutter",
+        "state": "ready",
+        "version": "3.47.4",
+        "path": "/usr/local/share/flutter",
+        "summary": "Flutter SDK is ready.",
+        "durationMs": 733,
+        "items": [
+          {
+            "id": "sdk",
+            "state": "ready",
+            "required": true,
+            "version": "3.47.4",
+            "detail": "Flutter 3.47.4 (stable) from PATH."
+          },
+          {
+            "id": "path",
+            "state": "ready",
+            "required": false,
+            "version": null,
+            "detail": "The flutter command on PATH is this SDK."
+          }
+        ]
+      },
+      {
+        "capability": "dart",
+        "state": "ready",
+        "version": "3.13.3",
+        "path": "/usr/local/share/flutter/bin/cache/dart-sdk/bin/dart",
+        "summary": "Dart SDK is ready.",
+        "durationMs": 745,
+        "items": [
+          {
+            "id": "dart",
+            "state": "ready",
+            "required": true,
+            "version": "3.13.3",
+            "detail": "Dart 3.13.3 bundled with Flutter."
+          }
+        ]
+      },
+      {
+        "capability": "android",
+        "state": "license",
+        "version": "android-36",
+        "path": "/usr/local/share/android-commandlinetools",
+        "summary": "1 of 8 SDK package licenses are not accepted.",
+        "durationMs": 11764,
+        "items": [
+          {
+            "id": "sdk",
+            "state": "ready",
+            "required": true,
+            "version": null,
+            "detail": "Found via flutter config."
+          },
+          {
+            "id": "cmdline-tools",
+            "state": "ready",
+            "required": true,
+            "version": null,
+            "detail": "sdkmanager is installed."
+          },
+          {
+            "id": "platform-tools",
+            "state": "ready",
+            "required": true,
+            "version": "1.0.41",
+            "detail": "adb 1.0.41"
+          },
+          {
+            "id": "platforms",
+            "state": "ready",
+            "required": true,
+            "version": "android-36, build-tools 36.0.0",
+            "detail": "Newest platform android-36, build-tools 36.0.0."
+          },
+          {
+            "id": "jdk",
+            "state": "ready",
+            "required": true,
+            "version": "17.0.19",
+            "detail": "JDK 17.0.19 via flutter config."
+          },
+          {
+            "id": "licenses",
+            "state": "license",
+            "required": true,
+            "version": null,
+            "detail": "1 of 8 SDK package licenses are not accepted."
+          },
+          {
+            "id": "emulator",
+            "state": "ready",
+            "required": false,
+            "version": null,
+            "detail": "1 virtual device: expense_api36"
+          }
+        ]
+      },
+      {
+        "capability": "ios",
+        "state": "ready",
+        "version": "16.2",
+        "path": "/Applications/Xcode.app/Contents/Developer",
+        "summary": "Xcode (iOS & macOS) is ready.",
+        "durationMs": 5854,
+        "items": [
+          {
+            "id": "xcode",
+            "state": "ready",
+            "required": true,
+            "version": "16.2",
+            "detail": "Xcode 16.2 at /Applications/Xcode.app/Contents/Developer."
+          },
+          {
+            "id": "simulator",
+            "state": "ready",
+            "required": false,
+            "version": null,
+            "detail": "Installed: iOS 18.3"
+          },
+          {
+            "id": "cocoapods",
+            "state": "ready",
+            "required": false,
+            "version": "1.16.2",
+            "detail": "CocoaPods 1.16.2."
+          }
+        ]
+      },
+      {
+        "capability": "docker",
+        "state": "not-running",
+        "version": "29.8.2",
+        "path": "/usr/local/bin/docker",
+        "summary": "The Docker engine for context orbstack is not running.",
+        "durationMs": 323,
+        "items": [
+          {
+            "id": "cli",
+            "state": "ready",
+            "required": true,
+            "version": "29.8.2",
+            "detail": "docker 29.8.2"
+          },
+          {
+            "id": "engine",
+            "state": "not-running",
+            "required": true,
+            "version": null,
+            "detail": "The Docker engine for context orbstack is not running."
+          }
+        ]
+      },
+      {
+        "capability": "git",
+        "state": "ready",
+        "version": "2.53.0",
+        "path": "/usr/local/bin/git",
+        "summary": "Git is ready.",
+        "durationMs": 97,
+        "items": [
+          {
+            "id": "git",
+            "state": "ready",
+            "required": true,
+            "version": "2.53.0",
+            "detail": "git 2.53.0"
+          }
+        ]
+      },
+      {
+        "capability": "node",
+        "state": "ready",
+        "version": "24.14.1",
+        "path": "~/.nvm/versions/node/v24.14.1/bin/node",
+        "summary": "Node.js is ready.",
+        "durationMs": 1743,
+        "items": [
+          {
+            "id": "node",
+            "state": "ready",
+            "required": true,
+            "version": "24.14.1",
+            "detail": "Node.js 24.14.1"
+          },
+          {
+            "id": "pnpm",
+            "state": "ready",
+            "required": false,
+            "version": "10.33.0",
+            "detail": "pnpm 10.33.0"
+          }
+        ]
+      },
+      {
+        "capability": "chrome",
+        "state": "ready",
+        "version": "159.0.8154.59",
+        "path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "summary": "Chrome (web debugging) is ready.",
+        "durationMs": 3,
+        "items": [
+          {
+            "id": "chrome",
+            "state": "ready",
+            "required": true,
+            "version": "159.0.8154.59",
+            "detail": "Chrome 159.0.8154.59 for flutter run -d chrome."
+          }
+        ]
+      }
+    ],
+    "doctor": {
+      "summary": "2 categories need attention. 4 of 6 categories are ready.",
+      "sections": [
+        {
+          "capability": "flutter",
+          "state": "ready",
+          "title": "Flutter (Channel stable, 3.47.4, on macOS 15.8.3 24H241 darwin-x64, locale en-ID)"
+        },
+        {
+          "capability": "android",
+          "state": "license",
+          "title": "Android toolchain - develop for Android devices (Android SDK version 36.0.0)"
+        },
+        {
+          "capability": "ios",
+          "state": "ready",
+          "title": "Xcode - develop for iOS and macOS (Xcode 16.2)"
+        },
+        {
+          "capability": "chrome",
+          "state": "ready",
+          "title": "Chrome - develop for the web"
+        },
+        {
+          "capability": "devices",
+          "state": "ready",
+          "title": "Connected device (4 available)"
+        },
+        {
+          "capability": "network",
+          "state": "ready",
+          "title": "Network resources"
+        }
+      ]
+    },
+    "isolated": [
+      {
+        "capability": "flutter",
+        "state": "ready",
+        "summary": "Flutter SDK is ready."
+      },
+      {
+        "capability": "dart",
+        "state": "ready",
+        "summary": "Dart SDK is ready."
+      },
+      {
+        "capability": "android",
+        "state": "not-installed",
+        "summary": "No Android SDK or Android Studio was found."
+      },
+      {
+        "capability": "ios",
+        "state": "not-installed",
+        "summary": "Xcode and the Command Line Tools are not installed."
+      },
+      {
+        "capability": "docker",
+        "state": "not-installed",
+        "summary": "No Docker-compatible engine or docker command was found."
+      },
+      {
+        "capability": "git",
+        "state": "ready",
+        "summary": "Git is ready."
+      },
+      {
+        "capability": "node",
+        "state": "not-installed",
+        "summary": "Node.js is not on the PATH available to VibeForge. Flutter projects do not need it."
+      },
+      {
+        "capability": "chrome",
+        "state": "not-installed",
+        "summary": "Chrome was not found. VibeForge’s built-in web preview works without it; only flutter run -d chrome needs it."
+      }
+    ]
+  }
+}

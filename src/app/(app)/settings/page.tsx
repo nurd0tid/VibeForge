@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useHasHydrated } from '@/hooks/useHasHydrated';
 import { useTheme } from 'next-themes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -9,8 +10,14 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { Settings, Database, Terminal, Server, Plus, Trash2 } from 'lucide-react';
+import { Settings, Server, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { confirmDelete } from '@/lib/confirm-delete';
+import { DesktopResourceUsage } from './DesktopResourceUsage';
+import { DataStorageSection } from './DataStorage';
+import { SecretEncryptionSection } from './SecretEncryption';
+import { AboutSection } from '@/features/about/AboutSection'; // Track H
+import { responseError } from '@/lib/response-error';
 
 interface McpServer {
   name: string;
@@ -22,62 +29,14 @@ interface McpServer {
 }
 
 export default function SettingsPage() {
-  const { theme, setTheme } = useTheme();
-  const [themeReady, setThemeReady] = useState(false);
-  useEffect(() => { setThemeReady(true); }, []);
+  const { resolvedTheme, setTheme } = useTheme();
+  const themeReady = useHasHydrated();
   const queryClient = useQueryClient();
   const [showAddMcp, setShowAddMcp] = useState(false);
   const [mcpName, setMcpName] = useState('');
   const [mcpCommand, setMcpCommand] = useState('');
   const [mcpArgs, setMcpArgs] = useState('');
   const [mcpEnv, setMcpEnv] = useState('');
-
-  const { data: nocodbStatus, refetch: refetchNocodb } = useQuery<{
-    configured: boolean;
-    reachable: boolean;
-    missing: string[];
-    baseUrl: string;
-    workspaceId: string;
-    baseId: string;
-    tokenSaved: boolean;
-  }>({
-    queryKey: ['nocodb-status'],
-    queryFn: async () => {
-      const res = await fetch('/api/system/nocodb');
-      if (!res.ok) throw new Error('Could not read NocoDB status');
-      return res.json();
-    },
-  });
-  const [baseUrl, setBaseUrl] = useState('');
-  const [workspaceId, setWorkspaceId] = useState('');
-  const [baseId, setBaseId] = useState('');
-  const [token, setToken] = useState('');
-  const [savingNoco, setSavingNoco] = useState(false);
-
-  const saveNocoDB = async () => {
-    setSavingNoco(true);
-    try {
-      const res = await fetch('/api/system/nocodb', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          NOCODB_BASE_URL: baseUrl || nocodbStatus?.baseUrl || 'https://app.nocodb.com',
-          NOCODB_WORKSPACE_ID: workspaceId || nocodbStatus?.workspaceId || '',
-          NOCODB_BASE_ID: baseId || nocodbStatus?.baseId || '',
-          NOCODB_API_TOKEN: token,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not save NocoDB settings');
-      setToken('');
-      await refetchNocodb();
-      toast.success(data.reachable ? 'NocoDB is connected.' : 'Saved. The token was stored, but the base did not respond yet.');
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Could not save NocoDB settings');
-    } finally {
-      setSavingNoco(false);
-    }
-  };
 
   const { data: mcpData } = useQuery<{ servers: McpServer[] }>({
     queryKey: ['mcp-servers'],
@@ -117,7 +76,7 @@ export default function SettingsPage() {
           env: envObj,
         }),
       });
-      if (!res.ok) throw new Error('Failed to add MCP server');
+      if (!res.ok) throw await responseError(res, 'Failed to add MCP server');
       toast.success(`MCP server "${mcpName}" added`);
       setMcpName('');
       setMcpCommand('');
@@ -125,31 +84,37 @@ export default function SettingsPage() {
       setMcpEnv('');
       setShowAddMcp(false);
       queryClient.invalidateQueries({ queryKey: ['mcp-servers'] });
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       toast.error(err.message);
     }
   };
 
   const handleDeleteMcpServer = async (name: string) => {
+    const { isConfirmed } = await confirmDelete(`Remove ${name}?`, 'Agents can no longer use its tools. Its command and settings are removed from this computer.', 'Remove');
+    if (!isConfirmed) return;
     try {
       const res = await fetch(`/api/mcp?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to remove MCP server');
+      if (!res.ok) throw await responseError(res, 'Failed to remove MCP server');
       toast.success(`MCP server "${name}" removed`);
       queryClient.invalidateQueries({ queryKey: ['mcp-servers'] });
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       toast.error(err.message);
     }
   };
 
   const handleToggleMcpServer = async (server: McpServer) => {
     try {
-      await fetch('/api/mcp', {
+      const res = await fetch('/api/mcp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...server, enabled: !server.enabled }),
       });
+      if (!res.ok) throw await responseError(res, 'Failed to update MCP server');
       queryClient.invalidateQueries({ queryKey: ['mcp-servers'] });
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       toast.error(err.message);
     }
   };
@@ -162,6 +127,8 @@ export default function SettingsPage() {
           <p className="text-muted-foreground mt-1">Configure your VibeForge workspace.</p>
         </div>
       </div>
+
+      <DesktopResourceUsage />
 
       <Card>
         <CardHeader>
@@ -178,119 +145,31 @@ export default function SettingsPage() {
         <CardContent className="space-y-6">
           <div className="flex items-center justify-between">
             <div>
-              <Label>Application Name</Label>
-              <p className="text-sm text-muted-foreground mt-0.5">The name of your application.</p>
+              <p className="text-sm font-medium">Application name</p>
+              <p className="text-sm text-muted-foreground mt-0.5">Shown in the window title and the About section.</p>
             </div>
-            <Input value="VibeForge" disabled className="w-48" />
+            <span className="text-sm">VibeForge</span>
           </div>
           
           <Separator />
 
           <div className="flex items-center justify-between">
             <div>
-              <Label>Dark Mode</Label>
+              <Label id="settings-dark-mode">Dark Mode</Label>
               <p className="text-sm text-muted-foreground mt-0.5">Toggle between light and dark theme.</p>
             </div>
             <Switch
-              checked={themeReady ? theme === 'dark' : true}
+              aria-labelledby="settings-dark-mode"
+              checked={themeReady ? resolvedTheme === 'dark' : true}
               onCheckedChange={(checked) => setTheme(checked ? 'dark' : 'light')}
             />
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Database className="size-5" />
-            </div>
-            <div>
-              <CardTitle>NocoDB</CardTitle>
-              <CardDescription>Database connection and sync settings.</CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <Label>Connection</Label>
-              <p className="text-sm text-muted-foreground mt-0.5">
-                {nocodbStatus?.reachable
-                  ? 'The saved base answered.'
-                  : nocodbStatus?.configured
-                  ? 'Credentials are saved, but the base did not answer.'
-                  : 'Not configured. Projects, tasks, planner, schedule, logs, and agents stay empty until this is saved.'}
-              </p>
-            </div>
-            <Badge variant="outline">
-              {nocodbStatus?.reachable ? 'Connected' : nocodbStatus?.configured ? 'Saved' : 'Not set'}
-            </Badge>
-          </div>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label className="text-xs">Base URL</Label>
-              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={nocodbStatus?.baseUrl || 'https://app.nocodb.com'} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs">Workspace ID</Label>
-              <Input value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} placeholder={nocodbStatus?.workspaceId || 'From the NocoDB URL'} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs">Base ID</Label>
-              <Input value={baseId} onChange={(e) => setBaseId(e.target.value)} placeholder={nocodbStatus?.baseId || 'From the NocoDB URL'} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs">API token</Label>
-              <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={nocodbStatus?.tokenSaved ? 'Token is saved. Enter a new one to replace it.' : 'Team & Settings → Tokens'} />
-            </div>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            In NocoDB, open a base. The URL looks like <span className="font-mono">app.nocodb.com/#/nc/WORKSPACE_ID/BASE_ID</span>. Create a token under Team &amp; Settings → Tokens, then save it here. The token stays on this computer and is not shown again.
-          </p>
-          <button
-            type="button"
-            onClick={saveNocoDB}
-            disabled={savingNoco}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
-          >
-            {savingNoco ? 'Saving…' : 'Save and test'}
-          </button>
-        </CardContent>
-      </Card>
+      <DataStorageSection />
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Terminal className="size-5" />
-            </div>
-            <div>
-              <CardTitle>Workspace</CardTitle>
-              <CardDescription>Workspace feature toggles.</CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>Enable Terminal</Label>
-              <p className="text-sm text-muted-foreground mt-0.5">Allow terminal access in the workspace.</p>
-            </div>
-            <Switch defaultChecked />
-          </div>
-          
-          <Separator />
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>Enable Git Integration</Label>
-              <p className="text-sm text-muted-foreground mt-0.5">Allow git operations from the workspace.</p>
-            </div>
-            <Switch defaultChecked />
-          </div>
-        </CardContent>
-      </Card>
+      <SecretEncryptionSection />
 
       <Card>
         <CardHeader>
@@ -318,17 +197,20 @@ export default function SettingsPage() {
                     {server.enabled ? 'Saved' : 'Off'}
                   </Badge>
                 </div>
-                <p className="text-xs text-muted-foreground font-mono mt-1 truncate max-w-[400px]">{server.commandOrUrl}</p>
+                <p className="text-xs text-muted-foreground font-mono mt-1 truncate max-w-[400px]" title={server.commandOrUrl}>{server.commandOrUrl}</p>
                 {server.args && server.args.length > 0 && (
                   <p className="text-xs text-muted-foreground mt-0.5">Args: {server.args.join(' ')}</p>
                 )}
               </div>
               <div className="flex items-center gap-2">
                 <Switch
+                  aria-label={`Use ${server.name}`}
                   checked={server.enabled}
                   onCheckedChange={() => handleToggleMcpServer(server)}
                 />
                 <button
+                  aria-label={`Remove ${server.name}`}
+                  title={`Remove ${server.name}`}
                   onClick={() => handleDeleteMcpServer(server.name)}
                   className="text-destructive hover:text-destructive/80 transition-colors p-1"
                 >
@@ -341,8 +223,9 @@ export default function SettingsPage() {
           {showAddMcp && (
             <div className="rounded-lg border p-4 space-y-3">
               <div className="grid gap-2">
-                <Label className="text-xs">Server Name</Label>
+                <Label htmlFor="mcpName" className="text-xs">Server Name</Label>
                 <Input
+                  id="mcpName"
                   value={mcpName}
                   onChange={(e) => setMcpName(e.target.value)}
                   placeholder="e.g. filesystem"
@@ -350,8 +233,9 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="grid gap-2">
-                <Label className="text-xs">Command or URL</Label>
+                <Label htmlFor="mcpCommand" className="text-xs">Command or URL</Label>
                 <Input
+                  id="mcpCommand"
                   value={mcpCommand}
                   onChange={(e) => setMcpCommand(e.target.value)}
                   placeholder="e.g. npx -y @modelcontextprotocol/server-filesystem"
@@ -359,8 +243,9 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="grid gap-2">
-                <Label className="text-xs">Arguments (space-separated)</Label>
+                <Label htmlFor="mcpArgs" className="text-xs">Arguments (space-separated)</Label>
                 <Input
+                  id="mcpArgs"
                   value={mcpArgs}
                   onChange={(e) => setMcpArgs(e.target.value)}
                   placeholder="e.g. /path/to/project"
@@ -368,8 +253,9 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="grid gap-2">
-                <Label className="text-xs">Environment Variables (JSON)</Label>
+                <Label htmlFor="mcpEnv" className="text-xs">Environment Variables (JSON)</Label>
                 <Input
+                  id="mcpEnv"
                   value={mcpEnv}
                   onChange={(e) => setMcpEnv(e.target.value)}
                   placeholder='e.g. {"API_KEY":"sk-..."}'
@@ -404,6 +290,9 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Track H: About (version, creator credit, license, third-party notices) */}
+      <AboutSection />
     </div>
   );
 }

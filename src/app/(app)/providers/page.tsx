@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useHasHydrated } from '@/hooks/useHasHydrated';
+import { Fragment, useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Button } from '@/components/ui/button';
@@ -14,7 +15,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Plus, Plug, Zap, Trash2, Check, ChevronsUpDown, Key, Server, RefreshCw, Pencil, Loader2 } from 'lucide-react';
@@ -24,8 +24,11 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { toast } from 'sonner';
 import { confirmDelete } from '@/lib/confirm-delete';
 import type { Provider, NocoDBListResponse } from '@/types';
-import { PROVIDER_PRESETS, getPresetById } from '@/lib/provider-presets';
+import { PROVIDER_PRESETS, getPresetById, presetForStored } from '@/lib/provider-presets';
 import { getField, getFieldBool } from '@/lib/nocodb-fields';
+import { responseError } from '@/lib/response-error';
+import { CapabilityBadges, ProviderCapabilityDetails } from '@/features/agent/ModelCapabilities';
+
 
 const providerSchema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -81,7 +84,7 @@ function useDeleteProvider() {
   return useMutation({
     mutationFn: async (id: number) => {
       const res = await fetch(`/api/providers/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete provider');
+      if (!res.ok) throw await responseError(res, 'Failed to delete provider');
       return true;
     },
     onSuccess: () => {
@@ -111,8 +114,16 @@ function useUpdateProvider() {
   });
 }
 
+const API_KEY_MODES = [
+  { value: 'env', label: 'Environment Variable' },
+  { value: 'direct-local', label: 'Direct (Local Config)' },
+  { value: 'none', label: 'No API Key (Local/Proxy)' },
+];
+
 export default function ProvidersPage() {
+  const [capabilityRow, setCapabilityRow] = useState<string | null>(null);
   const { data, isLoading, error, refetch } = useProviders();
+  const hydrated = useHasHydrated();
   const createProvider = useCreateProvider();
   const updateProvider = useUpdateProvider();
   const deleteProvider = useDeleteProvider();
@@ -131,7 +142,7 @@ export default function ProvidersPage() {
     register,
     handleSubmit,
     setValue,
-    watch,
+    getValues,
     control,
     reset,
     formState: { errors },
@@ -154,8 +165,9 @@ export default function ProvidersPage() {
     },
   });
 
-  const selectedPresetId = watch('presetId');
-  const selectedMode = watch('apiKeyMode');
+  const selectedPresetId = useWatch({ control, name: 'presetId' });
+  const selectedMode = useWatch({ control, name: 'apiKeyMode' });
+  const typedBaseUrl = useWatch({ control, name: 'base_url' });
   const currentPreset = useMemo(() => getPresetById(selectedPresetId), [selectedPresetId]);
   
   const handlePresetSelect = (presetId: string) => {
@@ -165,7 +177,7 @@ export default function ProvidersPage() {
     setValue('presetId', presetId);
     setValue('base_url', preset.baseUrl || '');
     
-    if (!watch('name') || PROVIDER_PRESETS.some(p => p.name === watch('name'))) {
+    if (!getValues('name') || PROVIDER_PRESETS.some(p => p.name === getValues('name'))) {
       setValue('name', preset.name);
     }
     
@@ -194,14 +206,14 @@ export default function ProvidersPage() {
         body: JSON.stringify({
           providerId: editProviderId,
           type: currentPreset.type,
-          baseUrl: watch('base_url'),
-          apiKeyMode: watch('apiKeyMode'),
-          apiKeyEnvName: watch('apiKeyEnvName'),
-          directApiKey: watch('directApiKey'),
+          baseUrl: getValues('base_url'),
+          apiKeyMode: getValues('apiKeyMode'),
+          apiKeyEnvName: getValues('apiKeyEnvName'),
+          directApiKey: getValues('directApiKey'),
         }),
       });
       const data = await res.json();
-      const displayName = watch('name') || currentPreset?.name || 'Provider';
+      const displayName = getValues('name') || currentPreset?.name || 'Provider';
       if (data.success) {
         setTestResult({ success: true, message: 'Connection successful' });
         toast.success(`${displayName}: Connection successful`);
@@ -209,9 +221,10 @@ export default function ProvidersPage() {
         setTestResult({ success: false, message: data.error || 'Connection failed' });
         toast.error(`${displayName}: Connection failed`, { description: data.error });
       }
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       setTestResult({ success: false, message: err.message || 'Test failed' });
-      toast.error(`${watch('name') || currentPreset?.name || 'Provider'}: Test failed`, { description: err.message });
+      toast.error(`${getValues('name') || currentPreset?.name || 'Provider'}: Test failed`, { description: err.message });
     } finally {
       setIsTesting(false);
     }
@@ -227,26 +240,27 @@ export default function ProvidersPage() {
         body: JSON.stringify({
           providerId: editProviderId,
           type: currentPreset.type,
-          baseUrl: watch('base_url'),
-          apiKeyMode: watch('apiKeyMode'),
-          apiKeyEnvName: watch('apiKeyEnvName'),
-          directApiKey: watch('directApiKey'),
+          baseUrl: getValues('base_url'),
+          apiKeyMode: getValues('apiKeyMode'),
+          apiKeyEnvName: getValues('apiKeyEnvName'),
+          directApiKey: getValues('directApiKey'),
         }),
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
       
       if (data.models && data.models.length > 0) {
-        const modelNames = data.models.map((m: any) => m.id);
+        const modelNames = data.models.map((m: { id: string }) => m.id);
         setFetchedModels(modelNames);
         toast.success(`Fetched ${modelNames.length} models`);
-        if (!watch('default_model') || !modelNames.includes(watch('default_model'))) {
+        if (!getValues('default_model') || !modelNames.includes(getValues('default_model'))) {
           setValue('default_model', modelNames[0]);
         }
       } else {
         toast.info('No models found');
       }
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       toast.error('Failed to fetch models', { description: err.message });
     } finally {
       setIsFetchingModels(false);
@@ -254,7 +268,10 @@ export default function ProvidersPage() {
   };
 
   const onSubmit = (values: ProviderFormValues) => {
-    if (!currentPreset) return;
+    if (!currentPreset) {
+      toast.error('Choose a provider type first.');
+      return;
+    }
     const payload = {
       ...values,
       type: currentPreset.type,
@@ -318,11 +335,11 @@ export default function ProvidersPage() {
       const detail = await res.json();
       const localConfig = detail.localConfig || {};
 
-      const presetId = localConfig.presetId || provider.type || 'custom-openai';
-      const preset = getPresetById(presetId);
-      if (preset) {
-        setFetchedModels(preset.models || []);
-      }
+      // NocoDB returns the column title ("Type"); match a preset by id, then by type, then use Custom.
+      const storedType = getField(rec, 'type', 'Type') || provider.type || '';
+      const preset = presetForStored(localConfig.presetId, storedType);
+      const presetId = preset.id;
+      setFetchedModels(preset.models || []);
 
       setValue('presetId', presetId);
       setValue('name', getField(rec, 'name', 'Name') || provider.name || '');
@@ -338,7 +355,8 @@ export default function ProvidersPage() {
       setValue('directApiKey', '');
 
       setIsDialogOpen(true);
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       toast.error('Failed to load provider', { description: err.message });
     }
   };
@@ -353,7 +371,7 @@ export default function ProvidersPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           providerId: provider.Id,
-          type: provider.type,
+          type: getField(rec, 'type', 'Type') || provider.type,
           baseUrl: getField(rec, 'base_url', 'Base URL'),
         }),
       });
@@ -364,7 +382,8 @@ export default function ProvidersPage() {
       } else {
         toast.error(`${displayName}: Connection failed`, { description: data.error });
       }
-    } catch (err: any) {
+    } catch (caught) {
+      const err = caught instanceof Error ? caught : new Error(String(caught));
       const rec = provider as unknown as Record<string, unknown>;
       const displayName = getField(rec, 'name', 'Name') || provider.name || provider.Id || 'Provider';
       toast.error(`${displayName}: Test failed`, { description: err.message });
@@ -373,7 +392,8 @@ export default function ProvidersPage() {
     }
   };
 
-  if (isLoading) return <LoadingState />;
+  // The server has no provider data: keep the skeleton until hydration ends, even when the client cache already has it.
+  if (isLoading || !hydrated) return <LoadingState />;
 
   if (error) {
     return (
@@ -402,7 +422,7 @@ export default function ProvidersPage() {
             </DialogHeader>
             
             <div className="flex-1 overflow-y-auto px-6 py-4 min-h-0">
-              <form id="provider-form" onSubmit={handleSubmit(onSubmit as any)} className="space-y-8 pb-4">
+              <form id="provider-form" onSubmit={handleSubmit(onSubmit)} className="space-y-8 pb-4">
                 
                 {/* Basic Section */}
                 <div className="space-y-4">
@@ -468,7 +488,7 @@ export default function ProvidersPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold tracking-tight">2. Connection</h3>
-                    <Button type="button" variant="ghost" size="sm" onClick={handleTestConnection} disabled={isTesting}>
+                    <Button type="button" variant="outline" size="sm" onClick={handleTestConnection} disabled={isTesting}>
                       {isTesting ? <RefreshCw className="mr-2 size-3 animate-spin" /> : <Zap className="mr-2 size-3" />}
                       Test Connection
                     </Button>
@@ -488,7 +508,7 @@ export default function ProvidersPage() {
                         control={control}
                         name="apiKeyMode"
                         render={({ field }) => (
-                          <Select value={field.value} onValueChange={field.onChange}>
+                          <Select items={API_KEY_MODES} value={field.value} onValueChange={field.onChange}>
                             <SelectTrigger>
                               <SelectValue />
                             </SelectTrigger>
@@ -520,6 +540,7 @@ export default function ProvidersPage() {
                             id="provider-direct-key" 
                             type={showKey ? 'text' : 'password'} 
                             {...register('directApiKey')} 
+                            className="pr-16"
                             placeholder={editProviderId ? 'Leave blank to keep the saved key' : 'sk-...'}
                           />
                           <Button 
@@ -558,12 +579,15 @@ export default function ProvidersPage() {
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold tracking-tight">3. Models</h3>
                     {currentPreset?.supportsModelFetch && (
-                      <Button type="button" variant="ghost" size="sm" onClick={handleFetchModels} disabled={isFetchingModels}>
+                      <Button type="button" variant="outline" size="sm" onClick={handleFetchModels} disabled={isFetchingModels}>
                         <RefreshCw className={`mr-2 size-3 ${isFetchingModels ? 'animate-spin' : ''}`} />
                         Fetch Models
                       </Button>
                     )}
                   </div>
+                  {currentPreset?.supportsModelFetch && (typedBaseUrl || currentPreset.baseUrl) && (
+                    <p className="text-xs break-all text-muted-foreground">Fetch Models sends your key to {typedBaseUrl || currentPreset.baseUrl} and asks for its model list.</p>
+                  )}
 
                   <div className="space-y-2">
                     <Label htmlFor="provider-model">Default Model</Label>
@@ -575,10 +599,10 @@ export default function ProvidersPage() {
                             name="default_model"
                             render={({ field }) => (
                               <Select value={field.value} onValueChange={field.onChange}>
-                                <SelectTrigger>
+                                <SelectTrigger id="provider-model">
                                   <SelectValue placeholder="Select a model..." />
                                 </SelectTrigger>
-                                <SelectContent className="max-h-56 overflow-y-auto">
+                                <SelectContent>
                                   {fetchedModels.map(m => (
                                     <SelectItem key={m} value={m}>{m}</SelectItem>
                                   ))}
@@ -589,6 +613,7 @@ export default function ProvidersPage() {
                         </div>
                         <Input 
                           className="flex-1"
+                          aria-label="Custom model"
                           placeholder="Or type custom model..."
                           {...register('default_model')}
                         />
@@ -717,25 +742,29 @@ export default function ProvidersPage() {
                 const baseUrl = getField(rec, 'base_url', 'Base URL');
                 const defaultModel = getField(rec, 'default_model', 'Default Model');
                 const isActive = getFieldBool(rec, 'is_active', 'Is Active');
-                const supportsTools = getFieldBool(rec, 'supports_tools', 'Supports Tools');
-                const supportsReasoning = getFieldBool(rec, 'supports_reasoning', 'Supports Reasoning');
-                
+                const providerKey = String(provider.Id);
+                const expanded = capabilityRow === providerKey;
+
                 return (
-                  <TableRow key={provider.Id}>
+                  <Fragment key={provider.Id}>
+                  <TableRow>
                     <TableCell className="font-medium">
                       <div className="flex flex-col">
-                        <span>{provider.name}</span>
+                        <span>{getField(rec, 'name', 'Name') || provider.name}</span>
                         <span className="text-xs text-muted-foreground truncate max-w-[200px]">{baseUrl || 'Default'}</span>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline">{provider.type}</Badge>
+                      <Badge variant="outline">{getField(rec, 'type', 'Type') || provider.type || 'Unknown'}</Badge>
                     </TableCell>
                     <TableCell className="font-mono text-xs">{defaultModel || 'N/A'}</TableCell>
                     <TableCell>
-                      <div className="flex gap-1">
-                        {supportsTools && <Badge variant="secondary" className="text-[10px] px-1 py-0 h-4">Tools</Badge>}
-                        {supportsReasoning && <Badge variant="secondary" className="text-[10px] px-1 py-0 h-4">Reasoning</Badge>}
+                      {/* Evidence-based capabilities of the default model (table, metadata, verification), not stored flags. */}
+                      <div className="flex flex-wrap items-center gap-1">
+                        <CapabilityBadges providerId={providerKey} model={defaultModel} />
+                        <Button type="button" variant="ghost" size="xs" aria-expanded={expanded} onClick={() => setCapabilityRow(expanded ? null : providerKey)}>
+                          {expanded ? 'Hide details' : 'Details'}
+                        </Button>
                       </div>
                     </TableCell>
                     <TableCell>
@@ -780,6 +809,14 @@ export default function ProvidersPage() {
                       </div>
                     </TableCell>
                   </TableRow>
+                  {expanded && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="bg-muted/30 whitespace-normal">
+                        <ProviderCapabilityDetails providerId={providerKey} model={defaultModel} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
                 );
               })}
             </TableBody>

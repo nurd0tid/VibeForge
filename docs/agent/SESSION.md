@@ -1,4 +1,6 @@
-# SESSION.md — Current Project Session
+# SESSION.md — Session history
+
+History only. The current state and next work are in [NEXT_ACTION.md](NEXT_ACTION.md).
 
 This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
 
@@ -6,17 +8,640 @@ This file tracks the current development phase, recent changes, and active block
 
 ## Current Goal
 
-**VibeForge MVP** — Build a fully functional AI Coding Workspace with autonomous tool execution, visual agent activity timeline, and full provider management.
+Build the professional local-first workspace under the [Revision 4 Master Development Contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md). Revision 3 is [archived](../overview/archive/VIBEFORGE_MASTER_CONTRACT_V3.md) and inactive. Preserve the existing coding, agent, and infrastructure workflows while expanding the product through the [parity ledger](../overview/FEATURE_PARITY_LEDGER.md).
 
 ## Current Phase
 
-**Desktop app and first-run workspace**
+**P0 — Desktop baseline, optimization and distribution verification**
 
 The workspace fills the window. Opening the app with no folder shows a project home: Open project, Clone repo, and recent folders. A newer GitHub release shows an in-app Restart / Later notice. List pages stay empty when NocoDB is not configured. The beginner guide is `docs/agent/VIBE_CODING.md`. Desktop installers are built with `pnpm desktop:build` and published from a `v*` tag.
 
 Chat UI now lives in `WorkspaceChatPane`, `WorkspaceComposer`, `agent/menus.ts`, and `agent/live-diff.ts`. The agent stream stays in the workspace page so the running loop was not rewritten. `pnpm release` runs typecheck, lint, test, and build before tagging.
 
 ## Key Changes This Session
+
+### 15 December 2026 — "finish the product" pass
+
+- **Builder (ACC-0002A):** the finance app was built by hand in the GUI, with a new LineChart widget and hex colour fields. analyze and format are clean, `flutter test` passes 45/45, and the web build passes. [Evidence](../overview/evidence/acceptance/builder-finance-manual/README.md).
+- **Design Studio:** handle editing, snapping, batch rename, copy/paste properties, gradients, stroke join and cap, blend modes, inner shadow, blur, text spacing, wrap, min/max sizes. Exports PNG (transparent), SVG and PDF. Parity E2E 15/15.
+- **Code Workspace:**
+  - TS and Dart language servers (`src/lib/language-server.ts`).
+  - Tabs scoped per project.
+  - Format fixed to format the active file only.
+  - Resize handles fixed: `aria-orientation` styling and no `disabled` on the terminal separator.
+  - Diff editor model disposal fixed.
+  - Interrupted replies stay resumable.
+- **SSH:** SFTP files, process signals and port forwards. E2E 16/16 against a disposable local sshd.
+- **API Workbench:** WebSocket and GraphQL.
+- **Docker:** provider catalog (Docker Desktop, Colima, Rancher, Podman, Engine, WSL 2), verified by fixtures.
+- **App-wide:**
+  - Menu commands and the command palette: router in `src/lib/app-commands.ts`.
+  - Workspace light theme.
+  - Toasts no longer cover drawers.
+  - `responseError` shows the server's reason.
+  - Providers and Projects hydration fixed.
+- **Lint:** 72 → 17 warnings. **Docs:** 12 duplicate files merged; README rewritten with two showcases.
+- **Blockers:**
+  - No database server, and OrbStack is stopped by the owner, so the DB rows and the Docker live journeys are blocked.
+  - The chat-turn tests write `agent_runs` records into the connected NocoDB base.
+
+### 15 December 2026 — product audit: trees, converter wrappers, NocoDB, bottom bar
+
+- **Widget tree** (`FF-SHELL-0029`): full labels, sideways scroll, deep reveal, path bar, resizable side panel that remembers its width (`src/components/layout/SideResizer.tsx`). Same for Design Studio layers. Tree E2E 5/5, Design E2E 26/26.
+- **Converter** (`D2C-0006`): folds padding-only Container wrappers into the inner Container's margin. 490 → 438 widgets; 9/9 goldens identical.
+- **NocoDB** (`WS-NOCO-0001/0002`): table IDs resolved by name; Base ID vs Workspace ID validated; clear Settings status; project delete cascades with counts. Fixture tests 5/5. Read-only check of the real base passed.
+- **Bottom bar** (`FF-WGT-0080`): new page part generated as `Scaffold.bottomNavigationBar`. Flutter widget tests 10/10 (six sizes, safe area, text scale 2, keyboard, no route stacking). GUI 3/3. The clearer refusal message is in `flutter-builder/page.tsx`.
+- **NocoDB cleanup (owner approved):** deleted 9 records left from deleted projects (schedules 1–2, task_plans 1–2, tasks 1–5) and closed agent run 5 as `cancelled` with a note. A dry run afterwards finds 0 orphans and 0 stale runs.
+- **Converter bottom nav** (`D2C-0007`): a full-width bar on a frame's bottom edge becomes the page's Bottom bar, using the bar's fill. Its safe area is on unless the design already leaves 20 pt or more below the bar's content. A Material-style tab with its own bar is now an Issues warning instead of a refusal; the refusal broke the first ACC-0002B rerun. ACC-0002B rerun: GUI 7/7, analyze clean, 47/47 tests, web build. Results went to a staging folder and replaced the evidence only after it passed.
+- **Route audit** (`UI-AUD-0002`): new read-only `scripts/desktop-route-audit.mjs` covers 18 routes × 2 sizes × 2 themes in Electron. It found no exceptions, console errors or failed requests. Fixed:
+  - unlabelled Settings switches and the MCP delete button;
+  - the dead disabled Application Name field;
+  - truncated names with no tooltip;
+  - the Flutter Builder dead end for a non-Flutter folder (new `MissingProject.tsx`);
+  - empty states with no next step (`EmptyState` `actionHref`);
+  - a red zero Blocked count.
+
+  After the fixes: 72/72 clean. Workspace ignores the light theme: logged as `UI-AUD-0003`, not fixed. Gates: typecheck clean, 239/239 tests, lint 0 errors (74 old warnings), docs 0 broken links.
+- **Control audit** (`UI-AUD-0001`, `WS-EXPL-0001`): new `scripts/desktop-control-audit.mjs` presses every visible control on 18 routes in Electron, against fixture data, with every `/api` write blocked. Final run: 133 page controls work, 0 with no effect, 0 errors, 0 load errors; 16 side-effect controls skipped. Fixed:
+  - Workspace New File, New Folder, Rename and Forward a Port were dead in Electron (`window.prompt`); they now use the in-app `src/lib/ask-text.tsx` dialog, and Delete uses `confirmDelete`;
+  - New File overwrote an existing file; the file API now refuses with 409;
+  - the Projects hydration error;
+  - Schedule's day **+** sending `PATCH /api/schedules/undefined`;
+  - Docs cards not operable from the keyboard;
+  - unnamed icon buttons.
+
+  Explorer E2E 7/7; work consistency E2E 8/8. [Evidence](../overview/evidence/acceptance/control-audit/README.md). Still open: controls inside dialogs and menus, the skipped controls, shortcuts and the palette, other platforms. 
+- **Control audit, second level** (`UI-AUD-0001`): the audit now presses every control inside each dialog, menu and list, reloading and reopening before each, and requires a message for every refused save. Final run: 215 controls work (82 inside overlays); 0 silent failures, 0 covered, 0 no effect, 0 errors. Fixed: Edit Provider opened with no preset and Update Provider did nothing, for providers saved without a `presetId` (the page read `provider.type`, NocoDB returns `Type`; the fallback preset id did not exist). New `presetForStored` with tests 2/2. Open: options of lists inside dialogs, the 21 skipped controls, shortcuts and the palette.
+- **Skipped controls tested** (`UI-AUD-0001`, `WS-ERR-0001`, `WS-TASK-0010`): new `scripts/desktop-side-effects-e2e.mjs`, 14/14. It covers native pickers (answered through the main-process inspector, `launchWorkspace({ mainProcess: true })`), Projects Browse, the terminal, four deletes with Cancel and a refused delete, and Play Task with a scripted agent reply. Fixed: refused saves and deletes now show the server's reason (`src/lib/response-error.ts`); Play Task now shows the agent chat and the Tasks panel instead of running out of sight. API and .fig import and Start OrbStack are covered by their own E2Es.
+- **File API restricted** (`WS-SEC-0001`, owner approved): `/api/workspace/file` now needs the app's own header and the open folder as `root`, and every target must resolve strictly inside it after symbolic links (`src/lib/workspace-file-access.ts`). The disk root and the home folder are refused as roots; the project folder itself cannot be deleted or renamed. Unit 3/3; HTTP probe of 11 cases; explorer E2E 8/8 including open and save.
+- **Work consistency** (`WS-WORK-0001/0002/0003/0004`): new `src/lib/work-records.ts` holds the shared statuses, labels, project check and `createEach`.
+  - Task and schedule cache keys are split.
+  - `useTasks` and `useSchedules` take `{ all: true }`, used by the Dashboard, Kanban and Schedule.
+  - The Planner reports honestly, blocks double conversion and refreshes caches.
+  - The duplicate `TaskDrawer` on the Tasks page is removed; the drawer footer is pinned.
+  - Select labels are fixed (drawer, Schedule, Providers).
+  - The agent tools validate the project and statuses; the Workspace refreshes after them.
+
+  Results: GUI E2E `scripts/desktop-work-consistency-e2e.mjs` 7/7, 242/242 tests, lint 0 errors (72 warnings).
+- **ACC-0002B runtime redone** with the new bar:
+  - iOS 18.3 simulator walkthrough of Home, Live Chart, Buy Stock and Deposit, with new screenshots;
+  - 12 web captures pixel-identical to the stored ones;
+  - visual-diff scores unchanged.
+- **Gates:** `pnpm test` 239/239; lint 0 errors (74 old warnings); docs links 0 broken; Builder desktop 10/10.
+- **Incident:** a shell output filter printed `.env.local` lines, including the NocoDB token, into this agent session's tool output. Nothing was written elsewhere. Rotating the token is the owner's decision.
+
+### Multi-track execution — 2026-12-15 (interactive session)
+
+The owner's full-scope execution correction moved work to eight parallel tracks. This interactive session holds the dev-autopilot lease, and the scheduled autopilot is paused. Five background agents each owned separate files; this session integrated and checked their results. Nothing has been committed. The resume state for every track is in [NEXT_ACTION.md](NEXT_ACTION.md).
+
+**Track B (this session)**
+- Navigation bar tabs share one `NavBarShell` with an `IndexedStack`, so state is kept and routes don't pile up (`FF-APP-0013`).
+- Custom code widgets (`FF-CODE-0002`) and custom code actions (`FF-CODE-0003`) live in developer-owned `lib/` files, created once and never overwritten. The ACC-0002C hybrid demo passes `flutter analyze` and its widget tests, and its developer files come through regeneration byte-identical.
+- In conversion, instances of one design component become one Builder component, with text differences as parameters. This is the **Design components** review choice, on by default.
+- Placed components take On tap.
+- **Color data type (`FF-STATE-0014`).**
+  - Page, app and component variables and parameters can be `Color`.
+  - Container fill and border, Text colour and Icon colour can bind to them.
+  - Persisted Colors are saved as ARGB ints.
+  - API JSON values stay String/int/double/bool, so item fields and call variables never offer Color.
+  - Conversion turns colour-only differences into Color parameters. The finance MethodCard is now one component used three times, and the widget count drops from 541 to 487.
+  - The real analyzer caught a missing `dart:ui` import in `app_state.dart`, which is now fixed.
+- **Custom code functions (`FF-CODE-0004`).**
+  - They are synchronous Dart functions in developer-owned `lib/` files.
+  - They are usable as a **Custom function** value, with typed arguments, in actions, conditions and component values.
+  - They share one panel implementation with custom actions.
+  - The desktop check finds plain signatures, including Color defaults.
+  - Hybrid evidence, step 7: developer-written `changeLabel` and `changeColor` survive regeneration, `flutter analyze` is clean and 3/3 tests pass.
+  - The Builder E2E has a new custom function journey and passes 36/36.
+- **Fix.** A Color parameter in the custom code panels now starts at `#000000`; it used to start at `0`, which validation rejects.
+- **Generator fix.** A nav-bar navigate now uses a braced `if`. The finance GUI acceptance had failed `flutter analyze` on `curly_braces_in_flow_control_structures`.
+- **Finance GUI rerun (ACC-0002B).** It passes with navigation bar tabs: analyze clean, 47/47 tests, web build at 4 viewports.
+  - The rerun script now restores the preserved README, native iOS and visual-diff evidence on every exit.
+  - The portable project copy is re-copied and checked again in a fresh folder: analyze clean, 47/47 tests.
+
+**Integrated from the agents**
+- **A:** `.fig` import (GUI E2E 11/11).
+- **C:** API Workbench (15 + 1 journeys).
+- **D:** Docker Workbench on real OrbStack (20 journeys). OrbStack was left stopped, and all test resources were removed.
+- **E:** agent dock with real tools (12/12, fixture provider).
+- **F:** `/setup` (15 journeys).
+- **H:** licence and notices.
+
+**Integration fixes by this session**
+- The Agent dock's floating launcher covered the inspector's Add child widget button, which failed the Builder E2E. The launcher is now a 28 px strip in the layout row. Builder E2E 35/35 and agent E2E 12/12 pass.
+- `build.files` was missing six runtime desktop modules: Docker, Setup and the three `.fig` modules. They are added, with a guard test.
+- Setup is in the sidebar and the command palette.
+- Package author and licence metadata are set, and the notices ship in `legal/`.
+- `images.unoptimized` is on and sharp/libvips is excluded from tracing. A production build and an unpacked Intel package (`release/track-g-sharp`, nothing published) confirm the saving:
+  - The app is 335.3 MB of regular files, against 352.5 MB on 13 December.
+  - Logos load unoptimized.
+  - Idle RSS is 474 MiB, +4.4% against the 13 Dec build measured back to back. The JS heap is +0.4 MB, so the growth is renderer and GPU memory. The 300 MB goal is still open.
+  - [Evidence](../overview/evidence/desktop-intel-optimization.md).
+
+**Gates:** `pnpm test` 232/232, typecheck clean, lint 0 errors (74 old warnings), licence audit exit 0, docs links 0 broken.
+
+### Dashed Container borders and rotated layers in conversion — 2026-12-14 (scheduled run)
+
+- **Scheduled run** `scheduled-202612142333`, track V4-01 (`FF-IMPORT-0004`, in part).
+- **Dashed Container borders.** A Container gains **Border dash pattern (lengths)**, shown once it has a border color.
+  - Generated as `CustomPaint(foregroundPainter: DashedBorderPainter(...))` in `vectors.dart`, inside the box and along its rounded outline.
+  - The margin moves to an outer `Padding`. A conditional border color or width still applies.
+  - The canvas draws an SVG dashed overlay.
+  - The converter keeps the dashes of design frames and rectangles.
+- **Rotated and flipped layers.** Frames, rectangles, text and images keep their size and design centre, wrapped in Transform rotate (degrees) and/or Transform scale −1 (mirror).
+  - The shared `boxIn` gives the same centred box for placement, bands, padding and hug height.
+- **Checks:**
+  - `pnpm test` 146/146; typecheck clean; lint 0 errors and the same 74 warnings.
+  - A converted fixture is clean under `flutter analyze`, and its widget test passes. Its golden render places every layer where the design does.
+  - Builder GUI E2E 35/35, including a new Border dash pattern journey.
+  - Finance rerun: GUI 6/6, `flutter analyze` clean, `flutter test` 47/47, and the release web build.
+  - [Evidence](../overview/evidence/design-to-flutter-borders-rotation/README.md).
+- **E2E harness.** Unattended runs timed out at random tree-row and dialog-close steps.
+  - The likely cause is frame throttling of a covered window; it is not proven.
+  - The test Electron now launches with Chromium's anti-throttling switches, and `pickRow` retries tree-row clicks.
+  - The passing run needed no retries.
+- **Not run:** iOS simulator. The simulator tools refuse an unattended session.
+
+### Period tabs and deposit methods as page state, conditional values — 2026-12-14 (scheduled run)
+
+- **Scheduled run** `scheduled-202612142229`, track V4-01. It took the lease after the interactive session released it cleanly.
+- **Conditional values (`FF-PROP-0026`).**
+  - A widget property holds cases (condition, value), checked in order; when none holds, the fixed value applies.
+  - Supported so far: Container color, border color and border width, and Text text and color.
+  - Model: `conditional`, `conditionalProps` and `setConditional` in `model.ts`. A conditional property cannot also be bound, item-bound or responsive.
+  - `logic.ts`: conditions are validated and follow variable renames. `evaluateCondition` drives the canvas preview with initial state.
+  - `dart.ts`: generates nested ternaries. App state in a condition makes the page listen.
+  - `propActive`: a conditional border color reveals and applies Border width.
+  - Inspector: `ConditionalValueEditor` (If / Else if, + Case).
+- **ACC-0002-RT run** with `scripts/desktop-builder-finance-e2e.mjs`.
+  - The new GUI journey sets the Live Chart `period` and Deposit `method` page variables, Update state on tap, and conditional fills, text colors and borders.
+  - GUI 6/6; `flutter analyze` clean; `flutter test` 47/47, including a real-tap state test; release web build.
+  - A portable copy was re-verified in a fresh folder.
+  - [Evidence](../overview/evidence/acceptance/builder-finance-state/README.md).
+  - Not run: the iOS simulator and web captures for this slice.
+- **Tab-style bottom navigation (`FF-ACT-0020`).** Navigate actions gain the reference's **Allow back navigation** checkbox. When it is off, the generated code calls `pushNamedAndRemoveUntil(route, (route) => false)`.
+  - The rerun sets Wallet and Deposit's Home item as tab switches, and sends Deposit's Back to the Home tab.
+  - The navigation test asserts `canPop()` is false after each switch. GUI 6/6, `flutter test` 47/47, and the portable copy was re-verified.
+- **Polygons and stars (`FF-IMPORT-0004`, in part).** Design-to-Flutter conversion now turns them into closed `VectorPath` widgets.
+  - The corners come from the shared `src/lib/design-shapes.ts`, which the Design Studio canvas now also uses.
+  - Unit test passes. A converted star and hexagon compile (`flutter analyze` clean), pass a widget test and render.
+  - [Evidence](../overview/evidence/design-to-flutter-shapes/README.md).
+- **Dashed strokes (`FF-IMPORT-0004`, in part).** The Vector widget gains **Dash pattern (lengths)**.
+  - The generated `VectorPainter.dashed` draws it along each contour, and the canvas uses SVG `stroke-dasharray`.
+  - Converted vectors, lines, polygons and stars keep their dash lengths.
+  - A dashed line and a dashed star rendered correctly in a Flutter golden capture.
+  - The finance E2E passed again: 6/6, analyzer clean, 47/47.
+- **Every shadow (`FF-IMPORT-0004`, in part).** A Container gains **More shadows**, one `color blur spread x y` line per shadow, up to 8.
+  - Generated as extra `BoxShadow`s in order, and previewed as a CSS shadow list.
+  - The converter carries every design shadow, so the "only the first shadow" note is gone.
+  - A two-shadow card compiled and rendered in Flutter.
+  - Still open: dashed Container borders and rotated non-vector layers.
+- **Native run not made.** The iOS simulator tools refuse an unattended session, so the native run of this slice waits for an attended session.
+- **Checks:** `pnpm test` 144/144; Builder regression E2E 34/34; typecheck clean; lint 0 errors and the same 74 warnings.
+
+### Revision 4 activation, responsive Design-to-Flutter conversion and runtime navigation — 2026-12-14
+
+- **Revision 4 registered.**
+  - The [Revision 4 contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md) is now linked from `AGENTS.md`, `.claude/CLAUDE.md`, `.cursor/rules/vibeforge.mdc`, `INDEX.md` and the agent and overview docs.
+  - Revision 3 moved to `docs/overview/archive/` with an inactive banner. The earlier correction documents carry a note that their scheduling is superseded.
+  - The ledger gained 12 Revision 4 rows: ACC-0002A/B/C/RT, AGENT-WB, SETUP, AUTO, LIC-0001 and UI-AUD-0001.
+- **Development lease:** `scripts/dev-autopilot.mjs` (acquire, heartbeat, release, status, pause, resume) with `scripts/dev-autopilot.test.mjs` (4/4). It keeps two agent sessions from working the same tree at once and records why each session stopped and what is next, in `.vibeforge/dev-autopilot/`, which git ignores.
+- **ACC-0002B, conversion review.** The import dialog gains Page layout and Drawn status bar choices. A drawn status bar is detected and replaced by Safe area, so the clock is no longer doubled.
+- **ACC-0002B, responsive layout.**
+  - Content becomes scrolling bands with the bottom bar pinned.
+  - Side-by-side items become Rows with Spacer gaps and Expanded, and over-wide rows scroll sideways.
+  - Items keep their edge or centre anchors. Text and auto-layout frames grow with their content, and single-word values are cut with an ellipsis.
+  - VectorPath gains **Fit: width**, which scales the path in `VectorPainter`.
+- **Actions.**
+  - Layout and display widgets accept On tap; it is generated as `Semantics(button) > GestureDetector`.
+  - Vector artwork no longer swallows taps. Before this fix, a sparkline blocked taps on its stock row natively.
+  - The old unit test that said Text has no On tap event was changed on purpose. Spacer is now the example of a widget with no tap event.
+- **ACC-0002 run** with `scripts/desktop-builder-finance-e2e.mjs`.
+  - GUI: the conversion, then navigation and demo notices set with the widget tree search and the Actions inspector.
+  - `flutter test` 46/46: content, real-tap navigation, and 42 responsive cases.
+  - Release web build; captures at 4 sizes. Aligned content SSIM against the design is 0.843 / 0.942 / 0.874.
+  - All three screens reached on the iOS simulator.
+  - A portable project copy is stored and verified with the standard CLI.
+  - [Evidence](../overview/evidence/acceptance/builder-finance-semantic/README.md).
+- **Checks:** `pnpm test` 138/138; Builder regression E2E 34/34; typecheck clean; lint 0 errors and the same 74 warnings as before.
+- **Continuation:** see the continuation section below.
+
+### Stage 3 finance app from the design, and the ACC-0001 recording — 2026-12-14
+
+- **Recording:** the full Design Studio finance run was recorded with an opt-in CDP screencast (`VF_RECORD` in `scripts/electron-cdp.mjs`). It is encoded to WebM by `scripts/recording-encoder.cjs`, and `scripts/recording-gif.py` makes a labelled 12× GIF. [Evidence](../overview/evidence/acceptance/design-finance-recording/README.md).
+- **Design → Builder conversion:** `src/lib/flutter-builder/from-design.ts` and the Pages panel dialog `src/features/flutter-builder/DesignImport.tsx`.
+  - Free placement becomes Stack/Positioned.
+  - Auto layout becomes Row/Column with gap, padding, alignment, hug, fill and absolute children.
+  - Text keeps its font and line height.
+  - Image fills become project assets.
+  - Vectors become a new `VectorPath` widget generated as CustomPaint.
+  - Each page is one undoable edit, and a report lists what was not carried over exactly.
+- **Flutter Builder backend:** `putAsset` and `readAsset` in `desktop/flutter-builder.cjs` (type, magic-byte and hash checks; pubspec backup).
+- **ACC-0002 run:** GUI 4/4 passed. `flutter analyze` is clean, the widget tests pass 3/3, and the release web build succeeds. The web output is captured by `scripts/flutter-web-screens.cjs` and compared with `scripts/visual-diff.py`. Home runs on the iPhone 16 simulator. [Evidence](../overview/evidence/acceptance/builder-finance/README.md).
+- **Regression fix:** the existing Builder E2E's Page view "Add page" text match now targets the Properties panel, because the Pages panel has "Add pages from Design Studio…".
+- **Checks:** `pnpm test` 132/132; `desktop/flutter-builder.test.cjs` 7/7; typecheck clean; lint 0 errors.
+
+### Stage 2 finance design acceptance and real-world mandate — 2026-12-14
+
+- **Mandate:** the owner's [real-world acceptance mandate](../overview/REAL_WORLD_ACCEPTANCE.md) is registered. It is linked from `AGENTS.md` and `NEXT_ACTION.md`.
+- **Finance reference:** stored at `docs/overview/evidence/acceptance/reference/finance-app-reference.png`.
+- **Design Studio additions:**
+  - **Pen tool.** It creates vector layers with straight and cubic segments, and a path can be closed.
+  - **Paints and effects.** Linear gradients and drop shadows.
+  - **Image fills.** Images are stored by digest by the desktop workbench (`put-image`, `get-image`).
+  - **Inspector controls:**
+    - Hex colors can be typed.
+    - Fills have an opacity percentage.
+    - Fill type and font weight are chosen from in-app menus.
+  - **Test driver.** It can now answer file choosers and wait for events.
+- **Acceptance (`ACC-0001`):** 6 of 6 journeys passed on Intel macOS.
+  - All three screens were built through the GUI, then the app was restarted, the design reopened and edited.
+  - [Evidence](../overview/evidence/acceptance/design-finance/README.md).
+  - The row stays in progress because components and auto layout are still missing.
+- **Checks:**
+  - Rust `cargo test`: 19 passed. Clippy is clean.
+  - `pnpm test`: 125 of 125 passed.
+  - Typecheck is clean. Lint has 0 errors and the same 74 warnings as before.
+  - Design E2E: 26 of 26 passed. Finance E2E: 6 of 6 passed.
+- **Changed files:**
+  - Rust core: `crates/visual-core/src/{model,operations,scene}.rs`, `crates/visual-core/tests/document.rs`.
+  - Desktop: `desktop/design-workbench.cjs` and its test.
+  - Design Studio UI: `src/features/design/{client.ts,DesignCanvas.tsx,Inspector.tsx,Panels.tsx,Toolbar.tsx}`, `src/app/(app)/design/page.tsx`.
+  - Libraries: `src/lib/design-commands.ts` and its test.
+  - Scripts: `scripts/electron-cdp.mjs`, `scripts/desktop-finance-design-e2e.mjs`, `scripts/fixtures/make-avatar.py`.
+  - Docs: the evidence under `docs/overview/evidence/acceptance/`, the ledger files, `NEXT_ACTION.md`, `AGENTS.md`, `REAL_WORLD_ACCEPTANCE.md`.
+
+### Stage 1 editor layout parity — 2026-12-14
+
+**Flutter Builder (FlutterFlow-style editor)**
+- One editor bar holds undo, redo, page and route, ⌘K command search, Generate Dart, app entry and Run.
+- An icon rail switches the left panels.
+- The widget catalog has grid and list views and sections.
+- The widget tree has guides, collapse and row actions.
+- The device canvas has 28 sourced presets, custom size, orientation, zoom and Fit, full screen, frame, status bar, cutouts, safe areas and a keyboard preview.
+- Canvas screenshots go through the validated `vibeforge:capture-region` bridge.
+- The inspector is tabbed and searchable, with widget names and opacity. Opacity generates `Opacity(...)`.
+
+**Design Studio (Figma-style editor)**
+- The Rust core gained line, arrow, polygon, star and section layers, plus page backgrounds.
+- The toolbar gained Region and Shape families.
+- The properties header gained a zoom menu, with shortcuts.
+- With nothing selected, the panel shows Page properties.
+- The inspector is in compact sections.
+
+**Checks on Intel**
+- Rust 17/17, clippy clean.
+- `pnpm test` 124/124, typecheck clean, lint with 0 errors.
+- Electron journeys: Design 26, Builder 34 (on two consecutive runs; one earlier run had a flaky timeout), Builder states 5, Shell 6.
+
+**Evidence and ledger**
+- The eight reviewed screenshots: [Evidence](../overview/evidence/editor-layout-stage1-intel.md).
+- Ledger revision 2026-12-14.43.
+
+**Resume point:** Stage 2 (`ACC-0001`) needs the owner's finance screenshot in the session and Pen/vector paths (`FD-VEC-0006`+).
+
+**Changed files**
+- `crates/visual-core/{src/model.rs,src/operations.rs,src/scene.rs,tests/document.rs}`
+- `desktop/{main,preload}.cjs`
+- `src/app/(app)/{design,flutter-builder}/page.tsx`
+- `src/features/design/{client.ts,DesignCanvas.tsx,Inspector.tsx,Panels.tsx,Toolbar.tsx}`
+- `src/features/flutter-builder/{client.ts,DeviceCanvas.tsx,LayoutPreview.tsx,Panels.tsx,widget-icons.tsx}`
+- `src/lib/{design-commands,design-selection}.ts` and their tests
+- `src/lib/flutter-builder/{model,dart,devices}.ts` and their tests
+- `scripts/{electron-cdp,desktop-design-e2e,desktop-builder-e2e,desktop-builder-states,desktop-shell-e2e}.mjs`
+- The ledger, evidence, and `NEXT_ACTION.md`
+
+### Product experience correction — 2026-12-14
+
+The owner's [correction](../overview/PRODUCT_EXPERIENCE_CORRECTION.md) is registered in AGENTS.md and IMPLEMENTATION_WORKFLOW.md. Browser automation was not connected in this session, so the owner's Figma and FlutterFlow sessions were not inspected directly. The new ledger rows cite the owner's screenshots instead.
+
+- **Frame stability** (`SHELL-0001`). The defect was reproduced in Electron:
+  - An `sr-only` legend in the Builder widget panel was positioned against the app-shell root, 1878 px down.
+  - That made the `overflow: hidden` shell scrollable.
+  - Bringing an inspector field into view scrolled the whole frame up by 253 px and left a blank band at the bottom.
+  
+  The fix uses `overflow: clip` on html, body and the shell containers, and positioned scroll panels. `scripts/electron-cdp.mjs` now fails any journey whose frame scrolls.
+- **Navigation** (`SHELL-0002`, `SHELL-0003`):
+  - The sidebar is grouped as Work, Design & Build, Developer Tools, Infrastructure, AI, Library and System.
+  - `/flutter` and `/flutter-preview` redirect in `next.config.ts` to Builder surfaces.
+  - The command palette opens each surface.
+- **One Flutter studio** (`FF-SHELL-0020`):
+  - The tabs are Build, Web preview and Devices & SDK. Surfaces stay mounted once opened, so a running preview survives tab switches.
+  - Without a project, a launcher offers Create (new `create-project` action running `flutter create` in a chosen folder, with unit tests), Open, Recent and SDK setup.
+  - The page bodies moved to `src/features/flutter/DevicesPanel.tsx` and `src/features/flutter-preview/WebPreviewPanel.tsx`.
+- **Checks on Intel macOS:**
+  - The new `scripts/desktop-shell-e2e.mjs` passes 6 journeys, including a real Flutter Web preview.
+  - Builder E2E passes 34 journeys and Design E2E 20, both with the frame guard.
+  - Repository tests pass 117/117. Typecheck is clean. Lint has 0 errors and the same 74 warnings.
+- **Design Studio without a project** (`FD-SHELL-0012`, in progress):
+  - The design home offers New design, Open… and Recent.
+  - New designs are drafts in `<profile>/designs`, written on every edit.
+  - Open… and Save As… use native dialogs. The main process accepts an external file only after a dialog or from Recent.
+  - Recent (`design-recent.json`) survives restarts.
+  - A project, when one is open, is an optional source; its existing documents still open.
+- **Immersive editor** (`FD-SHELL-0013`, `FD-SHELL-0014`, in progress):
+  - An open design hides the app navigation and status bar.
+  - The left panel holds the document, the File menu, Pages and Layers. The right panel holds the Design inspector. Cmd+\ toggles the panels.
+  - The floating bottom toolbar has tool-family menus and lists only tools that work.
+- **Checks:** Design E2E passes 22 journeys, and the design workbench unit tests include drafts, dialog-only file access, Save As and Recent. Repository tests pass 118/118.
+- **Ledger:** revision 2026-12-14.41 has 557 rows: 156 implemented and 30 in progress. The new rows cover the shell, the Flutter studio, the editor layout seen in the screenshots, independent design documents, standalone API, Docker diagnosis, and the two acceptance designs.
+
+
+### Builder page parts — 2026-12-14
+
+- **Floating action button, drawer, end drawer** (`FF-WGT-0012` to `FF-WGT-0014`) with Open drawer, Open end drawer and Close drawers actions. Parent-type messages now use widget labels (Page instead of Scaffold).
+- **AppBar** (`FF-WGT-0011`): Show default button, Center title, colors, elevation and up to ten App bar actions with On tap actions. Project issues warn when actions leave an end drawer without a way to open it. 31 Builder unit tests, 100 repository tests, the real Flutter verifier with 43 widget types, and 29 E2E journeys pass on Intel.
+- **Page view and Control page view** (`FF-WGT-0015`, `FF-ACT-0018`): the reference page view and indicator properties, the current page as an int widget value, On change, and Previous, Next, First, Last and Jump to. New rows `FF-WGT-0067` to `FF-WGT-0069` track the remaining reference page view features. 32 Builder unit tests, 101 repository tests, 44 widget types in the real Flutter verifier, 32 diagnostics cases and 30 E2E journeys pass on Intel.
+- **Page view starter pages and Active page** (`FF-WGT-0069`): a palette insertion creates three pages; the inspector has Add page; Active page on canvas is editor-only. 33 Builder unit tests and 102 repository tests pass.
+- **Keep page state alive** (`FF-WGT-0067`): a generated `keep_alive.dart`, written only when used and accepted by the desktop writer as an optional managed file. The real Flutter test, with a negative control, proves swiped-away pages stay built.
+- **Page view from an API list** (`FF-WGT-0068`, in progress): one page per item, dots per loaded item, and Last over the loaded extent, tested against the local HTTP fixture. 34 Builder unit tests and 103 repository tests pass.
+- **Infinite scroll** (`FF-BACK-0006`, which completes `FF-WGT-0068`): List view, Grid view and Page view load page by page with Next page index, Number of loaded items or a Last response cursor; an empty page ends the list and a failed page shows Retry. The API verifier makes 17 real requests and asserts the exact paging sequence. Pull to refresh is a new row, `FF-BACK-0018`. 35 Builder unit tests and 104 repository tests pass.
+- **Pull to refresh** (`FF-BACK-0018`): RefreshIndicator on List view and Grid view queries. A failed refresh keeps the items; an infinite list restarts from page 0, and a generation counter drops stale pages. The API verifier makes 29 real requests. 36 Builder unit tests and 105 repository tests pass.
+- **Responsive visibility, breakpoints and canvas devices** (`FF-PROP-0005`, `FF-APP-0012`, `FF-SHELL-0019`): per-widget hidden screen sizes, a generated `responsive.dart` with the theme breakpoints, a Breakpoints panel, and Mobile, Tablet, Tablet landscape and Desktop canvas widths. A page now gets its own message when hidden by a condition, where before it got a broken parent message. 38 Builder unit tests, 107 repository tests and 31 E2E journeys pass.
+- **Responsive values** (`FF-PROP-0006`): Mobile, Tablet, Desktop and Wide values for width, height, padding, font size, icon size and spacing, generated as `responsiveValue(context, ...)` and shown on the canvas device switch. 39 Builder unit tests, 108 repository tests, 31 E2E journeys, 29 real API requests and 32 diagnostics cases pass; lint has 0 errors and 74 existing warnings.
+- **Persisted app state** (`FF-STATE-0012`): a Persisted checkbox on app variables; generated `AppState` loads from `shared_preferences` before the first page and saves on change, and the package is added through the explicit Add package flow. `scripts/flutter-builder-persist-verify.mjs` runs 4 real widget tests. New row `FF-STATE-0013` tracks Secure Persisted Fields. 39 Builder unit tests, 108 repository tests and 31 E2E journeys pass; lint is unchanged.
+- **Secure persisted fields** (`FF-STATE-0013`): an app state setting that stores persisted values with `flutter_secure_storage` and moves plain-preference values over on first start. The persistence verifier now runs 8 real widget tests. Device keychain and keystore runs are still open. 108 repository tests and 31 E2E journeys pass.
+- **Action blocks** (`FF-ACT-0008`): App, Page and Component level blocks with typed parameters, an optional return value and Execute action block. They are generated as `ActionBlocks` statics or State methods. The Action blocks panel edits them. The E2E caught a crash when opening an App level block editor (it walked a missing page root), which is fixed. Real Flutter Blocks page tests, 32 E2E journeys and 109 repository tests pass. Early return is the new unknown row `FF-ACT-0019`.
+- **Dividers, Transform and Blur** (`FF-WGT-0029`, `FF-WGT-0030`, `FF-WGT-0047`, `FF-WGT-0022`): the reference line styles via a generated `dividers.dart` painter, all four transform types with origin, and child or backdrop blur with clips and a bindable switch. The analyzer caught Containers with only a size (`sized_box_for_whitespace`), so those now generate SizedBox. The real Flutter verifier covers 47 widget types. 110 repository tests and 32 E2E journeys pass.
+- **Badge, Tooltip, Progress bar, Count controller and Rating bar** (`FF-WGT-0020`, `FF-WGT-0046`, `FF-WGT-0039`, `FF-WGT-0026`, `FF-WGT-0040`): reference properties through generated helpers (`badges.dart`, `tooltips.dart`, `progress_bars.dart`, `count_controls.dart`, `rating_bars.dart`), each written only when used. Count controller and Rating bar are full inputs with widget state, On change, Set form field and Reset form field. A display-only Rating bar keeps no field, and form actions on it are refused. Real Flutter tests found two issues, both fixed: the tooltip hide timer now starts at release, as in Flutter's Tooltip, and the linear progress label no longer sizes the bar. The analyzer caught a mistyped Set form field value on the new inputs, also fixed. The verifier covers 52 widget types. 113 repository tests and 32 E2E journeys pass; one earlier E2E run timed out once focusing the palette search and passed on rerun. Remaining reference details are tracked as `FF-WGT-0070` to `FF-WGT-0072`.
+- **Mouse region and Timer** (`FF-WGT-0037`, `FF-WGT-0058`):
+  - Mouse region runs actions On mouse enter and exit, with cursor and opacity.
+  - Timer counts down, or counts up with an optional end; runs On timer end; and takes the new Start, Stop and Reset timer action. Its generated `timers.dart` controller counts ticks, so it does not drift, and is disposed with the page.
+  - The generated-app test in the E2E found a real layout error: a Mouse region without a child fills its parent and overflows a Column. Project issues now flag it, and the diagnostics verifier confirms four new real Flutter cases (36 in total).
+  - The E2E's generated tests now render at 800 by 2400, because the UI-built Home page outgrew 1800.
+  - Results: verifier 54 widget types, 115 repository tests, 33 E2E journeys; lint unchanged at 0 errors and 74 warnings.
+  - Flake: one more E2E run timed out at the component child-widgets journey, and the next run passed.
+- **Flippable card and Expandable** (`FF-WGT-0034`, `FF-WGT-0033`):
+  - A new fixed-slot registry rule backs the reference slots: Card front and Card back; Header, Collapsed view and Expanded view.
+  - Palette insertion creates the slots. Deleting, duplicating or moving a slot is refused.
+  - Edit back of card, Active view and slot selection switch the canvas.
+  - Generated `flip_cards.dart` turns in 3D and keeps both sides. Generated `expandables.dart` cross-fades the views and toggles from the icon, header or body.
+  - The diagnostics verifier now adds starter slots and confirms 37 real Flutter cases.
+  - Results: verifier 61 widget types (including the slot types), 116 repository tests, 34 E2E journeys. That makes two timeouts, both in journeys 20 to 21, which today's changes do not touch. This is worth watching.
+- Evidence: 98 repository tests, 28 Builder E2E journeys, `flutter-builder-verify.mjs` (42 widget types, 9 routes), the diagnostics verifier and the API verifier. Lint is unchanged at 74 warnings.
+
+### Builder gradients and shadows — 2026-12-14
+
+- **Gradients and box shadows** (`FF-PROP-0008`, `FF-PROP-0011`) on Container, with an ordered color-stop editor. The real Flutter test samples rendered pixels.
+- Evidence: 97 repository tests, 27 Builder E2E journeys, `flutter-builder-verify.mjs`, the diagnostics verifier and the API verifier. Lint is unchanged at 74 warnings.
+
+### Builder page parameters — 2026-12-14
+
+- **Page parameters** (`FF-SHELL-0007`). Pages declare typed parameters, optionally required; Navigate actions pass values, and generated pages read them from route arguments or URL queries.
+- The E2E `fill` and palette helpers now wait for focus before typing, which turns a lost click into a named timeout.
+- Evidence: 96 repository tests, 26 Builder E2E journeys, `flutter-builder-verify.mjs` (39 widget types, 3 components, a deep-link test), the diagnostics verifier and the API verifier. Lint is unchanged at 74 warnings.
+
+### Builder widget builders — 2026-12-14
+
+- **Widget builders** (`FF-STATE-0011`). Components declare widget builders with typed values; placeholders pass values from the component scope, and each instance chooses a compatible component. Generated as nullable `Widget Function(...)` fields.
+- Evidence: 95 repository tests, 25 Builder E2E journeys, `flutter-builder-verify.mjs` with 39 widget types and 3 components, the diagnostics verifier (29 cases) and the API verifier. Lint is unchanged at 74 warnings.
+
+### Builder child widgets — 2026-12-14
+
+- **Child widgets** (`FF-STATE-0010`). Components declare child widgets with placeholders; each instance supplies its own widget, built in the instance's page. Generated as nullable `Widget` fields.
+- Evidence: 94 repository tests, 24 Builder E2E journeys, `flutter-builder-verify.mjs` with 38 widget types, the diagnostics verifier (29 cases) and the API verifier. Lint is unchanged at 74 warnings.
+
+### Builder component callbacks — 2026-12-14
+
+- **Component callbacks** (`FF-STATE-0009`). Components declare named callbacks with typed values. Execute callback runs the instance's handler, which reads the values as outputs. Generated as nullable async function fields.
+- Evidence: 93 repository tests, 23 Builder E2E journeys (now including a callback handled with a snack bar), and both Flutter verify scripts. Typecheck is clean; lint is unchanged at 74 warnings.
+
+### Builder components — 2026-12-14
+
+- **Components** (`FF-STATE-0008`, `FF-STATE-0003`). Components can be created from the Components list or with Convert to component. Each has typed parameters with defaults and its own state. Instances pass fixed values, variables or list item fields. Generation writes `lib/vibeforge/components/<name>_widget.dart`. Self-containment and page references are refused.
+- Actions inside a repeated child can read the current item's fields.
+- Evidence: 92 repository tests, 23 Builder E2E journeys, and `flutter-builder-verify.mjs` with 36 widget types, 8 routes and 2 components. `flutter-builder-api-verify.mjs` repeats a stateful component per item. Lint is unchanged at 74 warnings.
+
+### Builder API lists — 2026-12-14
+
+- **Repeat for API list** (`FF-BACK-0004`). List-capable widgets repeat their child for each item of a List JSON path, loaded once per page in a cached `FutureBuilder`. Children bind to item fields.
+- Evidence: 89 repository tests, 22 Builder E2E journeys (the list built in the UI loads real data in its widget test), and `scripts/flutter-builder-api-verify.mjs`.
+
+### Builder API calls — 2026-12-14
+
+- **API calls and groups** (`FF-BACK-0001` to `0003`, `FF-ACT-0007`). The editor defines calls with variables, headers, query, JSON body and typed JSON paths, tests them through the API Workbench transport and suggests paths. An API call action exposes Succeeded, Status code, Body and each path to later actions.
+- **Dart.** `lib/vibeforge/api_calls.dart` uses `package:http`. Generation waits until the user adds `http` from the report (`flutter pub add`, with pubspec backup and restore).
+
+Evidence:
+- 88 repository tests.
+- 22 Builder E2E journeys.
+- `scripts/flutter-builder-api-verify.mjs` sends real requests from widget tests.
+
+### Builder confirm dialogs and action outputs — 2026-12-14
+
+- **Confirm dialog.** A Show confirm dialog action awaits the user's choice and stores it as a named bool output (`FF-ACT-0003`, `FF-ACT-0017`). Later actions and nested branches read it; it is out of scope outside its list.
+- **Rename.** Renaming the output updates every action that reads it.
+- **Dart.** The output is declared only when read, and a `mounted` check follows the await.
+
+Evidence:
+- 86 repository tests.
+- 21 Builder E2E journeys; Design E2E passes 20 after the harness scroll change.
+- The real Flutter signup test confirms, cancels and dismisses.
+
+### Builder project issues — 2026-12-14
+
+- **Diagnostics.** `diagnose()` reports layouts that Flutter rejects at runtime: flex in unbounded axes, unbounded lists and grids, Stack expand, AspectRatio, and width-hungry inputs.
+- **UI.** The Issues panel jumps to the widget; the tree and canvas mark it.
+- **Real Flutter check.** A 29-case fixture shows a layout error on exactly the 17 flagged pages and none on 12 valid near-misses. It also proved that a Slider is fine in a Row, so that refusal was removed.
+
+Evidence:
+- 85 repository tests.
+- 20 Builder E2E journeys.
+- `scripts/flutter-builder-diagnostics-verify.mjs` passes.
+- `FF-SHELL-0018` is implemented on Intel. Ledger revision 2026-12-14.12.
+
+### Builder forms and validation — 2026-12-14
+
+- **Form widget and rules.** A Form widget, with the reference's text field rules: Required, min and max characters, a Username, Email, Website or Custom Regex validator, and Automatically validate. Rules outside a Form are refused.
+- **Form actions.** Validate form stops the remaining actions on failure. Set form field writes any input, clamped or kept among its options. Reset form field restores one field.
+- **Generated code.** A `TextFormField` with a braced validator, and a keyed Form inside a source-map `KeyedSubtree`.
+
+Defects found and fixed:
+- Generated single-line `if … return` statements were wrapped by the formatter, which then broke the analyzer's brace lint; they are always braced now.
+- The UI-built home page overflows 800×600, so the widget tests use a taller surface; the editor should flag this (next row).
+
+Evidence:
+- Repository tests: 84/84. Typecheck and lint pass (0 errors, 74 warnings).
+- Real Flutter SDK: 35 widget types and 7 routes; a register test runs every rule, set and reset.
+- Builder E2E: 19 journeys.
+- `FF-WGT-0057` and `FF-ACT-0011` to `FF-ACT-0013` are implemented on Intel. Ledger revision 2026-12-14.11.
+
+### Builder conditions, dialogs, input events and page load — 2026-12-14
+
+- **Actions.** Conditional actions with and/or comparisons and nested If true / Otherwise lists, alert dialogs that later actions wait for, and an On page load list per page.
+- **Inputs.** Inputs fire On change (and On submit for text fields), and their current values can feed any action value or comparison.
+- **Generated code.** Input field names are assigned before generation, so actions can read inputs anywhere on the page.
+- **Safety.** Deleting an input that an action reads is refused, and copies remap their own reads.
+
+Defects found and fixed:
+- Nested action lists overflowed the Properties panel, because a fieldset keeps its content's minimum width.
+- The E2E harness now scrolls a control into view only when a scroll container clips it; scrolling covered canvas elements had broken a Design drag.
+
+Evidence:
+- Repository tests: 83/83. Typecheck and lint pass (0 errors, 74 warnings).
+- Real Flutter SDK: six pages; a signup test runs page load, both branches, a nested condition after a dialog, On change, On submit and a checkbox written to app state.
+- Builder E2E: 18 journeys. Design E2E: 20 journeys.
+- `FF-ACT-0002`, `FF-ACT-0004`, `FF-ACT-0010` and `FF-STATE-0004` are implemented on Intel. Ledger revision 2026-12-14.10.
+
+Files:
+- `src/lib/flutter-builder/{logic,model,dart}.ts` and test
+- `src/features/flutter-builder/LogicPanels.tsx`, `src/app/(app)/flutter-builder/page.tsx`
+- `scripts/{flutter-builder-verify,desktop-builder-e2e,electron-cdp}.mjs`
+- Ledger, evidence and screenshot `flutter-builder-logic-intel.png`
+
+### Builder state, bindings and actions — 2026-12-14
+
+The State panel adds typed page and app variables. Page variables become fields of a stateful page. App variables generate `lib/vibeforge/app_state.dart`, a `ChangeNotifier` singleton that pages listen to. Text, Button label, Image URL and input initial values bind to variables of a compatible type, and any eligible widget can be shown only when a bool variable is true. Each Button holds an ordered On tap action list: navigate, back, update state (set, increment, decrement, toggle) and snack bar. Renames rewrite references. A type change or delete of a variable that is in use is refused.
+
+Defect found and fixed:
+- The E2E widget test escaped a JavaScript interpolation, so the generated test failed analysis.
+
+Evidence:
+- Repository tests: 82/82.
+- Typecheck and lint pass (0 errors, 74 warnings).
+- Real Flutter SDK: 34 widget types across five pages; a state test drives page and app state, visibility and a snack bar.
+- Builder E2E: 17 journeys. The UI-bound button increments a page counter by 2 in a real widget test.
+- `FF-STATE-0001`, `FF-STATE-0002`, `FF-ACT-0001` and `FF-PROP-0007` are implemented on Intel. Ledger revision 2026-12-14.9.
+
+[Evidence](../overview/evidence/flutter-builder-intel.md)
+
+Files:
+- `src/lib/flutter-builder/{logic,model,dart}.ts` and test
+- `src/features/flutter-builder/{LogicPanels,Panels,LayoutPreview}.tsx`, `src/app/(app)/flutter-builder/page.tsx`
+- `desktop/flutter-builder.cjs`, `scripts/{flutter-builder-verify,desktop-builder-e2e}.mjs`
+- Ledger, evidence and screenshot `flutter-builder-state-intel.png`
+
+### Builder form inputs and stateful pages — 2026-12-14
+
+Ten input widgets were added: TextField, Switch, SwitchListTile, Checkbox, CheckboxListTile, Checkbox group, Radio buttons, Choice chips, Dropdown and Slider. A page that contains inputs now generates as a StatefulWidget, with fields named by type and order and disposed text controllers. Radio buttons use `RadioGroup` and Switch uses `activeTrackColor`, so the analyzer stays clean. The registry refuses widgets that need a bounded width as direct children of a Row. Palette search ranks names that start with the query first.
+
+Defects found and fixed:
+- Preview text inherited the app theme's light color.
+- An E2E right-click could race the picker's closing overlay.
+
+Evidence:
+- Repository tests: 81/81.
+- Typecheck and lint pass (0 errors, 74 warnings).
+- Real Flutter SDK: 34 widget types; a widget test drives every input.
+- Builder E2E: 16 journeys. The UI-built stateful home page passes `flutter analyze` and `flutter test`.
+- `FF-WGT-0042` and `FF-WGT-0048` to `FF-WGT-0056` are implemented on Intel.
+
+[Evidence](../overview/evidence/flutter-builder-intel.md)
+
+Files:
+- `src/lib/flutter-builder/{model,dart}.ts` and test
+- `src/features/flutter-builder/{Panels,LayoutPreview}.tsx`
+- `scripts/{flutter-builder-verify,desktop-builder-e2e}.mjs`
+- the ledger and evidence pages
+
+### Builder per-side padding and per-corner radii — 2026-12-14
+
+Container, Padding and Card keep each uniform padding, margin and corner radius value and add nullable per-side or per-corner overrides, so saved apps stay valid. A toggle in the inspector reveals the four fields. Generated Dart switches between `EdgeInsets.all` and `fromLTRB`, and between `BorderRadius.circular` and `only`.
+
+Evidence: repository tests 80/80; typecheck and lint pass (0 errors, 74 warnings); the real Flutter SDK measures the offsets and radii; the Builder E2E passes 15 journeys. `FF-PROP-0010` is implemented on Intel, and evidence is added to `FF-PROP-0001`.
+
+Files:
+- `src/lib/flutter-builder/{model,dart}.ts` and test
+- `src/features/flutter-builder/{Panels,LayoutPreview}.tsx`
+- `scripts/{flutter-builder-verify,desktop-builder-e2e}.mjs`
+- the ledger and evidence pages
+
+### Builder wrap, unwrap, copy and paste with a widget context menu — 2026-12-14
+
+Cmd/Ctrl+B opens a Wrap with picker that lists only legal wrappers; the reference documents Cmd+B for wrapping. The new `unwrapWidget` operation replaces a widget with its children. The new `insertTree` operation pastes a copied subtree with fresh IDs, into the selected container or after the selection. The tree rows and the preview share a right-click menu: Wrap with, Unwrap, Copy, Cut, Paste, Duplicate, Move and Delete.
+
+Evidence: repository tests 79/79; typecheck and lint pass (0 errors, 74 warnings); the Builder E2E passes 14 journeys. New ledger rows `FF-SHELL-0014` to `FF-SHELL-0017` are implemented on Intel. The unwrap and paste bindings are recorded as unknown in the reference. [Evidence](../overview/evidence/flutter-builder-intel.md)
+
+Files:
+- `src/lib/flutter-builder/model.ts` and test
+- `src/app/(app)/flutter-builder/page.tsx`
+- `scripts/desktop-builder-e2e.mjs`
+- the ledger and evidence pages
+
+### Builder drag and drop, layout widget catalog, Design layer drag and drop — 2026-12-14
+
+Flutter Builder now supports drag and drop. A widget dragged from the palette onto the preview or a tree row is inserted there, and tree rows can be dragged to reorder or reparent them. Each drop is planned as one validated operation, with before, after or inside hints, and an illegal drop is refused. Ten layout widgets were added with real Dart and preview support: Stack, Positioned, Align, ListView (vertical, and horizontal with a bounded height), GridView, Wrap, Card, Flexible, Spacer and AspectRatio. Registry checks refuse property combinations that Flutter rejects at runtime. Design Studio layer rows can be dragged above, below or into frames and groups, keeping each layer's canvas position.
+
+Evidence:
+- Repository tests: 78/78.
+- Typecheck and lint pass (0 errors, 74 pre-existing warnings).
+- `flutter-builder-verify` passes on all 24 widget types: analyze, format, and a widget test that measures real layout geometry.
+- Builder E2E: 13 journeys.
+- Design E2E: 20 journeys.
+- The E2E runs found a lost drag release, a harness launch race and a collapsed grid-cell preview; all three are fixed.
+
+Ledger changes:
+- Implemented on Intel: `FF-SHELL-0004`, `FF-WGT-0008`, `FF-WGT-0009`, `FF-WGT-0010`, `FF-WGT-0019`, `FF-WGT-0024`, `FF-WGT-0029`, `FF-WGT-0043` and `FF-PROP-0018`.
+- New rows for Positioned, Align and Wrap.
+- Layer drag and drop is recorded on `FD-HIER-0018`.
+
+Evidence pages: [Builder](../overview/evidence/flutter-builder-intel.md), [Design](../overview/evidence/design-editor-intel.md).
+
+Files:
+- `src/lib/flutter-builder/{model,dart}.ts` and test
+- `src/features/flutter-builder/{Panels,LayoutPreview}.tsx`
+- `src/app/(app)/flutter-builder/page.tsx`
+- `scripts/{flutter-builder-verify,desktop-builder-e2e,electron-cdp}.mjs`
+- `src/lib/design-selection.ts` and test
+- `src/features/design/Panels.tsx`
+- `src/app/(app)/design/page.tsx`
+- the ledger and evidence pages
+
+### Design Studio groups, frame selection and clipping — 2026-12-14
+
+The shared Rust document gained a group kind that always fits its children, `groupNodes` and `ungroupNode` operations, and frame `clipsContent` with clip-aware scene output and hit testing. Design Studio groups (Cmd/Ctrl+G), ungroups (Shift+Cmd/Ctrl+G), frames a selection (Option/Alt+Cmd/Ctrl+G), selects through groups with Cmd/Ctrl-click deep select and double-click to enter, clips frame content by default, and places shapes drawn inside a frame into it. Rust 15/15 with clippy clean, repository tests 75/75, typecheck, lint (0 errors, 74 pre-existing warnings), engine smoke and 19 Electron journeys passed. `FD-HIER-0004`, `FD-HIER-0007`, `FD-HIER-0008` and `FD-HIER-0014` are implemented on Intel. [Evidence](../overview/evidence/design-editor-intel.md)
+
+Files: `crates/visual-core/src/{model,scene,operations,lib}.rs`, `crates/visual-core/tests/document.rs`, `src/lib/design-{selection,commands}.ts` and test, `src/features/design/{client.ts,DesignCanvas,Inspector,Panels}.tsx`, `src/app/(app)/design/page.tsx`, `scripts/desktop-design-e2e.mjs`, the ledger and evidence.
+
+### Design Studio multi-selection and alignment — 2026-12-14
+
+Design Studio selects several layers by Shift-click, Cmd/Ctrl-click and range-click in the layer list, by marquee, and by Cmd/Ctrl+A. Delete, duplicate, nudge, visibility, lock, stacking, flip and drag-move act on the whole selection as one undo step. Align (six edges and centers) and distribute spacing work from a new alignment bar, Option/Alt shortcuts and the context menu. 8 new unit tests; the Design E2E grew to 16 journeys and passed; repository tests 72/72, typecheck and lint (0 errors, 74 pre-existing warnings) passed. Ledger `FD-HIER-0002`, `FD-HIER-0003`, `FD-GEO-0005` and `FD-GEO-0006` are implemented on Intel. [Evidence](../overview/evidence/design-editor-intel.md)
+
+Files: `src/lib/design-selection.ts` and test, `src/lib/design-commands.ts`, `src/features/design/{DesignCanvas,Panels,Inspector}.tsx`, `src/app/(app)/design/page.tsx`, `scripts/desktop-design-e2e.mjs`, the ledger and evidence.
+
+### Flutter Builder core — 2026-12-14
+
+The Flutter Builder now edits a versioned app document in the opened Flutter project and generates real Dart into `lib/vibeforge`. It has 14 widgets with typed, validated properties, page routes and a start page, a searchable palette, a widget tree, an inspector, undo and redo, and Button navigation. Hand-edited generated files block writes until the user chooses to replace them with a backup. An 11-journey Electron E2E builds an app through the UI, then `flutter analyze` reports no issues and a widget test taps the UI-built button to reach the second page. The every-widget fixture also passes analyze, format and tests. The E2E caught and fixed a crash when selecting a conflicting file. Repository tests 64/64, typecheck, lint (0 errors) and `pnpm build` passed. Design Studio's 13 journeys still pass on the shared harness. 30 Builder ledger rows moved forward (19 implemented, 11 in progress); none is `verified`. [Evidence](../overview/evidence/flutter-builder-intel.md)
+
+Files: `src/lib/flutter-builder/{model,dart}.ts`, `src/lib/flutter-builder.test.ts`, `desktop/flutter-builder.cjs` and test, `desktop/snapshot-history.cjs`, `desktop/{main,preload}.cjs`, `src/features/flutter-builder/{client.ts,Panels.tsx,LayoutPreview.tsx}`, `src/app/(app)/flutter-builder/page.tsx`, `src/app/(app)/layout.tsx`, `src/components/layout/Sidebar.tsx`, `scripts/{electron-cdp,desktop-builder-e2e}.mjs`, `scripts/flutter-builder-verify.mjs`, `scripts/desktop-design-e2e.mjs` (moved onto the shared harness), `package.json` (packaged file list), `tsconfig.json` (`allowImportingTsExtensions` for the shared model imported by Node tests), the ledger and evidence.
+
+### Design Studio editing core and continuous execution protocol — 2026-12-14
+
+The owner made continuous execution standing policy. It is registered once in [IMPLEMENTATION_WORKFLOW.md](IMPLEMENTATION_WORKFLOW.md#owner-continuous-execution-protocol-december-14) and linked from `AGENTS.md` and `RECOVERY.md`.
+
+Design Studio gained undo and redo through the engine's validated snapshot restore, layer visibility, lock, opacity, rotation, flip, corner radius, stroke and text style in the shared Rust document, world-transform rendering and hit testing, resize and rotate handles, inline text editing, keyboard shortcuts, context menus, a nested layer tree, and page rename, delete and reorder. 13 Electron journeys driven through Chrome DevTools Protocol input passed on Intel, with every assertion read from the saved file. Rust 12/12, repository tests 52/52, typecheck, lint (0 errors) and `pnpm build` passed. 27 ledger rows moved forward; none is `verified` while Apple Silicon, Windows and native reference observation remain open. [Evidence](../overview/evidence/design-editor-intel.md)
+
+Files: `crates/visual-core/src/{model,scene,operations}.rs`, `crates/visual-core/tests/document.rs`, `desktop/design-workbench.cjs`, `desktop/design-workbench.test.cjs`, `scripts/desktop-design-smoke.cjs`, `scripts/desktop-design-e2e.mjs`, `src/lib/design-{commands,geometry}.ts` and tests, `src/features/design/{client.ts,DesignCanvas,Inspector,Panels,DesignMenu}.tsx`, `src/app/(app)/design/page.tsx`, `AGENTS.md`, `docs/agent/{IMPLEMENTATION_WORKFLOW,RECOVERY,SESSION,NEXT_ACTION}.md`, the ledger and evidence.
+
+### Native workbench integration — 2026-12-14
+
+The Intel test installer includes the Rust visual core and working Design Studio, Docker Compose inventory, Flutter Devices, Flutter Web Preview and API Workbench slices. Native tests saved and reopened a two-page design, inspected a Compose container, ran Flutter Doctor, used a button in a real embedded Dart application, and sent GET and JSON POST to an isolated HTTP fixture. The production build, 40 Node tests, eight Rust tests and packaged regression smoke passed. The installer checksum passed. The compressed DMG is 146,975,633 bytes. The idle-memory, cross-platform and complete product gates remain active. [Acceptance evidence](../overview/evidence/native-product-workbenches.md)
+
+Changes for this checkpoint include `crates/visual-core/`, `desktop/{after-pack,api-workbench,design-workbench,docker-inventory,flutter-devices,flutter-web-preview,main,preload,resource-monitor.test}.cjs`, workbench adapter tests, `src/app/(app)/{api-workbench,design,docker,flutter,flutter-preview}/`, `src/features/{api-workbench,design,flutter,flutter-preview}/`, navigation and layout, `scripts/{build-visual-core.cjs,desktop-design-smoke.cjs,desktop-docker-fixture.mjs}`, verification and release build steps, the installer footprint evidence, and the agent instructions and ledger. The existing checked-in release pipeline still owns publication. Local Rust tooling is isolated from the workstation shell configuration.
+
+### Parallel product execution authorized — 2026-12-13
+
+The owner directed the agent to keep the desktop measurements and targets active while implementing independent product capabilities. The instruction chain now treats missing platform or live service evidence as a verification blocker for the affected scenario. Schema and bridge contracts, integrated UI and device adapters are being implemented in separate source areas under one desktop integration owner.
+
+### Master contract activation and Intel optimization — 2026-12-13
+
+Started on `main` at `2e6ce31ec08b6f649194f212fb42a8b119161293`, matching upstream HEAD. The only initial untracked file was the owner's contract. It was moved byte-for-byte to its canonical path and registered in the agent instruction chain. The release baseline is 0.1.18. The installed 0.1.17 universal app was left intact. The parity ledger has 516 initial scenarios and explicit reference gaps.
+
+The first Intel package measurement showed 177,633,268 compressed DMG bytes and 473,052,444 extracted app bytes. The optimized artifact used 149,725,677 and 352,157,589 bytes respectively. Median process-tree RSS fell from 462,472 to 429,620 KiB and median first renderer request from 2,040 to 1,831 ms. Startup and first-settle CPU fell from 4.47 to 3.68 CPU seconds. Idle CPU was effectively unchanged. Slowest renderer startup and idle memory remain above the contract targets. [Raw evidence and reproduction](../overview/evidence/desktop-intel-optimization.md)
+
+The package hook removes foreign PTY binaries while preserving the Darwin helper on both architectures. Staging excludes local credentials and workspace state. Existing MCP runtime configuration now belongs in desktop user data, with migration when a legacy bundle-local configuration is present at launch. The local server supplies an instance proof, startup probes run closer together, and unused routes no longer preload eagerly. The isolated packaged smoke passed on Intel outside the checkout.
+
+Files changed in this slice include `AGENTS.md`, `INDEX.md`, `README.md`, `.claude/CLAUDE.md`, `.cursor/rules/vibeforge.mdc`, `docs/agent/{AI,IMPLEMENTATION_WORKFLOW,MASTER_PROMPT,RECOVERY,SESSION,NEXT_ACTION}.md`, `docs/architecture/system-architecture.md`, `docs/overview/{vision,product-requirements,VIBEFORGE_MASTER_CONTRACT,FEATURE_PARITY_LEDGER}.md`, `docs/overview/FEATURE_PARITY_LEDGER.json`, `docs/overview/evidence/`, `desktop/{after-pack,main,stage-server,update-assets,update-assets.test}.cjs`, `scripts/{desktop-footprint,desktop-runtime-benchmark,desktop-packaged-smoke,desktop-native-mac}.mjs`, `.github/workflows/desktop-native-verification.yml`, `package.json`, `next.config.ts`, `src/app/api/{mcp,system/desktop-ready}/route.ts`, and `src/components/layout/Sidebar.tsx`.
+
+### On-demand workbenches and resource attribution — 2026-12-13
+
+The Intel installer was mounted and copied to a temporary install location. The extracted build passed the isolated packaged smoke. Three fresh-profile runs after deferring workspace chat, bottom panels, Markdown and provider startup took 1.53 to 1.85 seconds at the renderer request proxy. Median RSS was 422,728 KiB. These measurements still leave the idle memory target open. [Follow-up Intel evidence](../overview/evidence/desktop-intel-optimization.md)
+
+The Docker workbench discovers existing contexts and inspects local containers through narrow desktop IPC. The installed Docker CLI accepted the Unix-socket fixture. The native workbench showed container and redacted inspection fields, cleared them when switching contexts, and restored its saved selection on restart. The actual OrbStack engine was stopped and reported offline. The global context remained unchanged. [Docker evidence](../overview/evidence/docker-intel-inventory.md)
+
+Settings now samples app-owned Electron processes and the Next server on demand. The native Intel candidate showed Desktop, GPU, Network Service, Renderer and Workspace server with real CPU and resident memory. Closing the card unmounted its sampling query. The `Cmd+J` crash was reproduced, traced to the command palette, and verified fixed. The native palette opened Docker with `Cmd+Shift+P`. The latest packaged smoke passed all 20 additional PTY lifecycles and verified release of each stream. An unrelated loopback service failed the app instance proof. [Native evidence](../overview/evidence/desktop-intel-resources-and-shortcuts.md)
+
+Additional files in this slice include `desktop/{docker-inventory,docker-inventory.test,resource-monitor,resource-monitor.test,server-resource-sampler,main,preload,stage-server}.cjs`, `src/app/(app)/{layout,workspace/page,docker/page,settings/page,settings/DesktopResourceUsage}.tsx`, `src/app/(app)/workspace/components/WorkspaceBrowser.tsx`, `src/components/{layout/Sidebar,layout/CommandPalette,ui/command}.tsx`, `src/stores/ui.store.ts`, `scripts/desktop-docker-fixture.mjs`, `package.json`, `docs/ai/project-context.md`, and the parity ledger and evidence. The local memory bank now links the canonical checkpoint.
 
 ### Connection screens and delete confirmation — 2026-12-13
 
@@ -169,8 +794,30 @@ Changed files
 
 ## Current Blockers
 
-None.
+- OrbStack was stopped. The Mac fixture verified CLI and IPC behavior. Live development container operations and remote SSH-backed Docker still need their own evidence.
+- Apple Silicon and Windows native verification, signed upgrade and rollback, and representative long-running workloads remain open. The Intel idle memory budget has not been met.
+- The configured NocoDB base responded successfully. Its projects table had no matching VibeForge record for this checkout. Progress is persisted locally and no tasks were attached to an unrelated project.
+- During an installer-copy setup, native app selection launched a temporary bundle with default arguments and regenerated the normal profile's diagnostic server log. Later native tests used the isolated profile. The installed bundle and saved connection settings were preserved.
 
 ## Next Action
+
+### Continuation across sessions (Revision 4 Section 36.1)
+
+- **Scope.** The whole Revision 4 contract, as the 18 owner obligations in `completionTracks` of `docs/overview/FEATURE_PARITY_LEDGER.json` (V4-01 to V4-18, in Section 37 priority order). Each session reconciles its work against them.
+- **Scheduler.** The desktop-app scheduled task `vibeforge-revision4-continuation` runs every 15 minutes, with up to about 15 minutes of dispatch delay.
+  - A due run is held while another run is in progress, and a run that finds the lease taken exits at once without changes.
+  - A run cannot start its own successor: `run_scheduled_task` refuses a task with a run in progress. So each run keeps working through slices and tracks for up to about 80 minutes.
+  - Runs happen only while the Claude desktop app is open and the Mac is awake.
+- **Lease and limits.** `scripts/dev-autopilot.mjs`:
+  - `acquire` exits 3 if another session is active, 5 if paused, 6 past 36 sessions in 24 hours.
+  - `next` picks the first eligible track: open, dependencies done, not parked.
+  - `record` notes progress, no-progress or blocked. Three sessions in a row without progress, or a blocked report, park a track for 24 hours, and the run moves on to the next track.
+  - Three failed or interrupted sessions in a row pause everything until the owner runs `resume`.
+  - An interrupted session's lease goes stale after 90 minutes and the next session takes over, checking what the interrupted session left.
+- **Owner controls.**
+  - `node scripts/dev-autopilot.mjs pause "<reason>"` and `resume`, or turn off or delete the task in the app.
+  - `status` shows the lease, pause reason, failure streak and per-track attempts. The history is in `.vibeforge/dev-autopilot/journal.jsonl`.
+- **What runs may never do.** Commit, push, publish, relicense, install system software or SDKs, change OS or approval settings, handle credentials, or touch production or pre-existing resources. Each such need is recorded as a blocker.
+- **Interactive sessions** take the same lease, so they never write alongside a scheduled run.
 
 Read [NEXT_ACTION.md](NEXT_ACTION.md).

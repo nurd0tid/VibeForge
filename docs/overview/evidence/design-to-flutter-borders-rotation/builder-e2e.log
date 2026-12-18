@@ -1,0 +1,37 @@
+PASS create a Builder app with a Home page, Scaffold, Column and Text
+PASS palette search and Enter insert a Button into the selected Column
+PASS inspector text property commits on Enter and persists
+PASS add a page with a derived route and switch pages
+PASS conditional property: On tap → navigate reveals Destination page and both persist
+PASS toolbar Undo and Shift+Cmd+Z redo restore saved revisions
+PASS preview click selects; Cmd+D duplicates and Backspace deletes the copy
+PASS drag a Text from the palette onto the preview before the Button, then drag its tree row below the Button
+PASS palette adds a GridView, the inspector sets Columns, and a Container drops inside it
+PASS Cmd+B wraps in Padding, the context menu unwraps, copy and paste make a fresh Text after the Button, and right-click Delete removes it
+PASS the inspector edits one padding side and one corner independently, the preview follows, and relinking clears the sides
+PASS the inspector sets a linear gradient, adds a color and edits its stop, refuses an out-of-range stop, adds a box shadow, and the preview paints both
+PASS a border color reveals Border dash pattern, 0 0 is refused and not saved, and 6 3 draws the border in dashes on the canvas
+PASS a Dropdown takes edited options and refuses an initial choice outside them; a Switch from the palette starts on; the page will generate as a StatefulWidget
+PASS a page variable and an app variable from the State panel bind to a Text and a Button label, the app variable turns Persisted on and off, Secure persisted fields turns on with its warning and off, and an On tap action increments by a step of 2
+PASS a condition on the Switch value opens an alert dialog or shows a snack bar, deleting the read Switch is refused, and On page load shows page state
+PASS a required field inside a Form, and a button that validates the Form, shows a snack bar and resets the field; Unwrap is disabled for the Form because the field needs it
+PASS turning off Size to children on a List view in a Column raises a layout issue that marks the preview and tree, jumps to the widget and clears when fixed
+PASS a confirm dialog sets an output, a new condition tests it, and renaming the output renames its use
+PASS an API group and call are defined and tested against a local server, a suggested JSON path is added, an action runs the call and branches on Succeeded, renaming the path follows into the action, deleting a used call is refused, and a List view repeats a Text bound to a field of each item of a List path, with infinite scroll toggled on and off and pull to refresh on
+PASS Convert to component turns a Container into GreetingCard with an instance in its place; a String parameter bound to its Text shows its default in the component canvas; a callback with a String value is declared and the instance handles it with a snack bar reading that value; an instance passes its own value; the palette places a second instance and leaves the component out while it is edited
+PASS Child widgets: the component declares extra and places its placeholder from the palette; each instance gains an empty child widget; a Text dropped into one instance shows only there and stays selectable on the page
+PASS Widget builders: GreetingCard declares badge with a renamed String value, places it from the palette and passes its own title parameter; the instance chooses a compatible component, which the canvas builds with that value
+PASS Page parameters: Order Details declares a String parameter bound to a Text that shows its default; the Home button navigates with a Navigate action that passes its own value
+PASS Page parts: the palette puts a Drawer and a floating action button on the page; the selected drawer shows over the page with its Text; the button floats on the canvas and its On tap opens the drawer
+PASS App bar: the palette puts an App bar action on the page; it shows in the canvas app bar, takes a tooltip and an On tap action; the page turns on Center title
+PASS Page view: the palette puts a Page view with three starter pages in the Column; Add page appends and shows a fourth; the canvas shows the page holding the selection; Text goes into two pages; a Button runs Control page view on it
+PASS Responsive visibility and values: a Text hidden on Mobile and Tablet leaves the Mobile canvas and shows on the Desktop canvas with its Wide font size; Breakpoint large changes in the theme
+PASS Action blocks: an App level block takes a String parameter, shows it in a snack bar and returns it; a button runs it with its own value and shows the returned output; deleting the used block is refused
+PASS Timer and Mouse region: the palette adds a Timer shown as 01:00; a button runs a timer action changed to Reset timer; an empty Mouse region is flagged as a layout issue until a Text goes into it; with the click cursor it starts the timer On mouse enter; deleting the used Timer is refused
+PASS Flippable card and Expandable: the palette adds them with Card front and back, Header, Collapsed and Expanded view slots; Edit back of card and selecting the Expanded view switch the canvas; deleting a slot is refused
+PASS Generate Dart writes app and page files; Use as app entry replaces lib/main.dart with a backup
+PASS a hand-edited file blocks generation, shows the conflict and is replaced only when chosen, with a backup
+PASS leave and reopen the Builder with pages and widgets intact
+PASS flutter analyze reports no issues; widget tests tap the UI-built buttons to navigate, update bound state, open the dialog, take the otherwise branch, validate the form, confirm and call the API
+
+35 Flutter Builder journeys passed in Electron (darwin x64).

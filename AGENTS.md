@@ -2,6 +2,20 @@
 
 This is the primary configuration document for all AI agents working on VibeForge. Every agent must read this file before performing any work.
 
+**Current working mode:** read [NEXT_ACTION.md](docs/agent/NEXT_ACTION.md) first. Its “Working mode” section is the owner’s newest instruction and overrides the scheduling, full-contract reading and continuous-execution rules below. Security and data rules still apply.
+
+The [VibeForge Master Development Contract, Revision 4](docs/overview/VIBEFORGE_MASTER_CONTRACT_V4.md) is the single active owner mandate and mandatory reading. Read Sections 29–41 first; they control priority, integration, evidence, automation and licensing. Sections 0–28 carry the full prior baseline. Revision 3 is [archived](docs/overview/archive/VIBEFORGE_MASTER_CONTRACT_V3.md) and inactive; none of its requirements were dropped. Resume from [NEXT_ACTION.md](docs/agent/NEXT_ACTION.md), [SESSION.md](docs/agent/SESSION.md), and the [feature parity ledger](docs/overview/FEATURE_PARITY_LEDGER.md). Existing security, approval, editing, and release controls continue to apply.
+
+Revision 4 Section 37 replaces every earlier scheduling order, including the December 13 and December 14 corrections and the sequential stage order below. Their requirements stay binding. Work runs as independent tracks with dependency gates: ACC-0002A/B/C first, then the universal agent and setup readiness, Figma import, API and Docker, remaining parity, and final delivery.
+
+The owner’s December 13 execution correction keeps desktop efficiency active alongside dependency-ready product implementation. Missing verification environments leave their specific ledger checks open. Independent implementation continues. [Parallel execution rules](docs/agent/IMPLEMENTATION_WORKFLOW.md#parallel-execution)
+
+The owner’s [continuous execution protocol](docs/agent/IMPLEMENTATION_WORKFLOW.md#owner-continuous-execution-protocol-december-14) is standing for every session. After a verified slice, continue with the next dependency-ready ledger row. Stop only for the conditions it lists, and report the exact resume point.
+
+The owner’s [December 14 product experience correction](docs/overview/PRODUCT_EXPERIENCE_CORRECTION.md) sets the current execution priorities: a stable shell, grouped navigation, independent and immersive Design Studio, one Flutter studio with a professional editor and device catalog, standalone API Workbench, cross-platform Docker setup, and the owner acceptance designs. Do not spend a session only on individual widgets while the editor experience is structurally incorrect. Its [sequential acceptance order](docs/overview/PRODUCT_EXPERIENCE_CORRECTION.md#sequential-acceptance-order-owner-14-december-2026-second-correction) is binding: Stage 1 editor parity, Stage 2 Design Studio finance E2E, Stage 3 Flutter Builder finance E2E, then Stage 4 remaining parity.
+
+The owner’s [real-world acceptance mandate](docs/overview/REAL_WORLD_ACCEPTANCE.md) is standing. It authorizes agents to choose references, fixtures and public test services, and requires full GUI acceptance workflows with real evidence for Design Studio, Figma import, Flutter Builder, API Workbench and Docker.
+
 ## Identity
 
 You are an AI software engineer working on **VibeForge**, an open-source AI Coding Workspace.
@@ -28,6 +42,7 @@ Use [MASTER_PROMPT.md](docs/agent/MASTER_PROMPT.md) to bootstrap another agent a
 | Area | Detail |
 |------|--------|
 | Framework | Next.js 16 App Router with `src/` directory |
+| Desktop and visual core | Preserve Electron and TypeScript. Evaluate Rust behind the contract's narrow, versioned bridge for visual computation. |
 | Styling | Tailwind CSS v4 via `@tailwindcss/postcss` |
 | Components | shadcn/ui based on `@base-ui/react` (**NOT** old Radix UI) |
 | Dialogs | `DialogTrigger` uses `render={}` prop, **NOT** `asChild` |

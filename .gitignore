@@ -47,3 +47,8 @@ providers.local.json
 desktop/server
 desktop/node_modules
 desktop/project-root.txt
+/crates/*/target/
+
+# Editor files copied from node_modules by next.config.ts
+/public/monaco/
+/public/monaco.*.tmp/

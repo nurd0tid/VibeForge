@@ -6,6 +6,8 @@ VibeForge is an open-source, local-first AI Coding Workspace. It is not a SaaS p
 
 The stack centers on **Next.js 16 (App Router)** as both the frontend runtime and the local backend API server. There is no separate remote API server.
 
+The [Master Development Contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md) preserves the Electron and Next.js shell for the initial phases. It introduces a benchmarked, narrow Rust bridge for shared visual computation. The bridge does not replace the existing filesystem, approval, persistence, or terminal contracts.
+
 ## Core Stack
 
 | Layer | Technology |
@@ -29,8 +31,8 @@ The stack centers on **Next.js 16 (App Router)** as both the frontend runtime an
 |---------|---------|
 | **User Data** | Stored in NocoDB, which the user controls. Nothing leaves the user's machine by default. |
 | **File System** | Directly reads and writes the user's local git repositories via Node.js `fs/promises`. |
-| **AI API Keys** | Stored in `.env.local` or `.vibeforge/providers.json`. Keys are sent directly to AI provider endpoints (never proxied). |
-| **Configuration** | MCP configuration in `.vibeforge/mcp.json`, provider config in `.vibeforge/providers.json`. |
+| **AI API Keys** | Stored in `.env.local` or `providers.local.json` (desktop user data folder, or `.vibeforge/providers.local.json` in development). Keys are sent directly to AI provider endpoints (never proxied). |
+| **Configuration** | MCP configuration in `mcp.json` and provider configuration in `providers.local.json`, both in the desktop user data folder (under `.vibeforge/` in development). |
 
 ## Architecture Layers
 

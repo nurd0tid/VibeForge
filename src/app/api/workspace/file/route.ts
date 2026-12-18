@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
+import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
+import { FileAccessError, insideProject, projectRoot } from '@/lib/workspace-file-access';
+
+// Every method acts only inside the open project folder (`root`) and only for the app's own window.
+const refused = (error: unknown) =>
+  error instanceof FileAccessError ? NextResponse.json({ error: error.message }, { status: error.status }) : null;
 
 export async function GET(request: NextRequest) {
+  if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
   try {
     const { searchParams } = request.nextUrl;
     const targetPath = searchParams.get('path');
@@ -11,7 +18,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Path parameter is required' }, { status: 400 });
     }
 
-    const resolvedPath = path.resolve(targetPath);
+    const resolvedPath = await insideProject(await projectRoot(searchParams.get('root')), targetPath);
 
     try {
       const stats = await fs.stat(resolvedPath);
@@ -26,18 +33,39 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       content,
-      path: resolvedPath,
+      path: path.resolve(targetPath),
     });
   } catch (error) {
+    const denied = refused(error);
+    if (denied) return denied;
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
+/**
+ * Saves without a moment where the file is empty or half written (a watcher, language server or a second read sees
+ * the old or the new content, never a truncated file): write a sibling temporary file, then rename it over the target.
+ * The file keeps its permissions. Symbolic links and other special files are written through in place.
+ */
+async function saveAtomically(target: string, content: string) {
+  const stat = await fs.lstat(target).catch(() => null);
+  if (stat && !stat.isFile()) { await fs.writeFile(target, content, 'utf8'); return; }
+  const temporary = path.join(path.dirname(target), `.${path.basename(target)}.vf-${process.pid}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.tmp`);
+  try {
+    await fs.writeFile(temporary, content, { encoding: 'utf8', mode: stat ? stat.mode & 0o7777 : 0o666 });
+    await fs.rename(temporary, target);
+  } catch (error) {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function PUT(request: NextRequest) {
+  if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
   try {
     const body = await request.json();
-    const { path: targetPath, content } = body;
+    const { path: targetPath, content, createOnly, root } = body;
 
     if (!targetPath) {
       return NextResponse.json({ error: 'Path is required' }, { status: 400 });
@@ -47,25 +75,37 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Content is required' }, { status: 400 });
     }
 
-    const resolvedPath = path.resolve(targetPath);
+    const resolvedPath = await insideProject(await projectRoot(root), targetPath);
 
     // Ensure the parent directory exists
     const parentDir = path.dirname(resolvedPath);
     await fs.mkdir(parentDir, { recursive: true });
 
-    await fs.writeFile(resolvedPath, content, 'utf8');
+    // createOnly: New File and New Folder must never replace something that already exists.
+    try {
+      if (createOnly) await fs.writeFile(resolvedPath, content, { encoding: 'utf8', flag: 'wx' });
+      else await saveAtomically(resolvedPath, String(content));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        return NextResponse.json({ error: `${path.basename(createOnly === 'folder' ? parentDir : resolvedPath)} already exists.` }, { status: 409 });
+      }
+      throw error;
+    }
 
     return NextResponse.json({
       success: true,
-      path: resolvedPath,
+      path: path.resolve(targetPath),
     });
   } catch (error) {
+    const denied = refused(error);
+    if (denied) return denied;
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
 export async function DELETE(request: NextRequest) {
+  if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
   try {
     const { searchParams } = request.nextUrl;
     const targetPath = searchParams.get('path');
@@ -74,27 +114,32 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Path parameter is required' }, { status: 400 });
     }
 
-    const resolvedPath = path.resolve(targetPath);
+    // The project folder itself is never a target: insideProject only accepts paths strictly inside it.
+    const resolvedPath = await insideProject(await projectRoot(searchParams.get('root')), targetPath);
     await fs.rm(resolvedPath, { recursive: true, force: true });
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = refused(error);
+    if (denied) return denied;
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
 export async function PATCH(request: NextRequest) {
+  if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
   try {
     const body = await request.json();
-    const { action, source, destination } = body;
+    const { action, source, destination, root } = body;
 
     if (!source || !destination) {
       return NextResponse.json({ error: 'Source and destination paths are required' }, { status: 400 });
     }
 
-    const resolvedSource = path.resolve(source);
-    const resolvedDest = path.resolve(destination);
+    const base = await projectRoot(root);
+    const resolvedSource = await insideProject(base, source);
+    const resolvedDest = await insideProject(base, destination);
     const parentDir = path.dirname(resolvedDest);
     await fs.mkdir(parentDir, { recursive: true });
 
@@ -113,6 +158,8 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    const denied = refused(error);
+    if (denied) return denied;
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });
   }

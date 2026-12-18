@@ -1,0 +1,6 @@
+# Same line endings on macOS, Linux and Windows: tests and generators compare exact file contents.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.fig binary
+THIRD_PARTY_NOTICES.md -text

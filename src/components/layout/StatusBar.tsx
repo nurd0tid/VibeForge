@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useUiStore } from '@/stores/ui.store';
 import { useHasHydrated } from '@/hooks/useHasHydrated';
-import { useNocoDBStatus } from '@/hooks/useNocoDBStatus';
+import { describeStorage, useNocoDBStatus } from '@/hooks/useNocoDBStatus';
 import { Badge } from '@/components/ui/badge';
 import { Database, Cpu } from 'lucide-react';
 import { getField } from '@/lib/nocodb-fields';
@@ -34,7 +34,8 @@ export function StatusBar() {
     refetchInterval: 60_000,
   });
 
-  const { data: nocodb, isPending, isError } = useNocoDBStatus();
+  const storage = useNocoDBStatus();
+  const { isPending } = storage;
 
   const activeProvider = providersData?.list?.find((provider) => {
     const record = provider as unknown as Record<string, unknown>;
@@ -46,10 +47,11 @@ export function StatusBar() {
     ? `${providerName || 'Provider'} - ${providerModel || 'unknown'}`
     : 'No AI Provider';
   const branchLabel = folder ? (git?.isRepo && git.branch ? git.branch : 'no git') : 'No folder';
-  const nocodbOn = Boolean(nocodb?.configured && nocodb?.reachable);
+  // Where projects and tasks are kept: the local store, or NocoDB (an error when NocoDB mode cannot be reached).
+  const { mode: storageMode, error: storageError, label: storageLabel, title: storageTitle } = describeStorage(storage);
 
   return (
-    <div className="flex items-center justify-between px-4 py-1 text-xs border-t bg-muted/40 text-muted-foreground select-none">
+    <div data-status-bar className="flex items-center justify-between px-4 py-1 text-xs border-t bg-muted/40 text-muted-foreground select-none">
       <div className="flex items-center gap-4">
         <span>{branchLabel}</span>
         {folder && (
@@ -66,14 +68,12 @@ export function StatusBar() {
           <span>{providerLabel}</span>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <Database className="size-3" />
-          <div className="flex items-center gap-1">
-            <span>NocoDB</span>
-            <Badge variant="outline" className={`h-4 rounded-sm px-1 py-0 text-[10px] ${nocodbOn ? 'border-green-500/20 bg-green-500/10 text-green-600' : 'text-muted-foreground'}`}>
-              {isPending ? 'Checking' : isError || (nocodb?.configured && !nocodbOn) ? 'Offline' : nocodbOn ? 'Sync' : 'Off'}
-            </Badge>
-          </div>
+        <div className={`flex items-center gap-1.5 ${storageError ? 'text-destructive' : ''}`} title={storageTitle} role="status" aria-label={storageError ? `${storageLabel}, unreachable` : storageLabel} data-storage-status={isPending ? 'checking' : storageError ? 'error' : storageMode}>
+          <Database className="size-3" aria-hidden />
+          <span>{storageLabel}</span>
+          {storageError && (
+            <Badge variant="outline" className="h-4 rounded-sm border-destructive/30 bg-destructive/10 px-1 py-0 text-[10px] text-destructive">Unreachable</Badge>
+          )}
         </div>
       </div>
     </div>

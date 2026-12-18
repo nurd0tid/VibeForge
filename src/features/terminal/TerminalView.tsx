@@ -1,14 +1,21 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTheme } from 'next-themes';
 import type { Terminal } from '@xterm/xterm';
 import type { SearchAddon } from '@xterm/addon-search';
 import { workbenchHeaders, workbenchRequest } from '@/features/remote/client';
+import { attachSession, detachSession, keptSession } from './kept-terminals';
 import { subscribeAgentTerminal } from './agent-output';
 import '@xterm/xterm/css/xterm.css';
 
 const endpoint = '/api/workspace/terminal/session';
-export type TerminalSpec = { cwd?: string; vpsId?: string; startup?: string; agentProject?: string };
+const TERMINAL_THEMES = {
+  dark: { background: '#111417', foreground: '#d9e1e8', cursor: '#e6bd65', selectionBackground: '#33495b' },
+  light: { background: '#ffffff', foreground: '#1f2328', cursor: '#9a6700', selectionBackground: '#b6d3f2', black: '#24292f', white: '#6e7781', brightWhite: '#8c959f', yellow: '#9a6700', brightYellow: '#7d4e00' },
+};
+/** `keep` names a shell that goes on when this view leaves the page (see kept-terminals.ts). */
+export type TerminalSpec = { keep?: string; cwd?: string; vpsId?: string; startup?: string; agentProject?: string; docker?: { endpoint: string; container: string; shell: string } };
 
 export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec; visible: boolean; query?: string }) {
   const host = useRef<HTMLDivElement>(null);
@@ -16,6 +23,13 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
   const searchRef = useRef<SearchAddon | null>(null);
   const [phase, setPhase] = useState<'connecting' | 'open' | 'failed'>('connecting');
   const [failure, setFailure] = useState('');
+  const { resolvedTheme } = useTheme();
+  const terminalTheme = resolvedTheme === 'light' ? TERMINAL_THEMES.light : TERMINAL_THEMES.dark;
+  const themeRef = useRef(terminalTheme);
+  useEffect(() => {
+    themeRef.current = terminalTheme;
+    if (instance.current) instance.current.options.theme = terminalTheme;
+  }, [terminalTheme]);
   const term = query.trim().split(/\s+/).find((part) => part && !part.startsWith('!'))?.replace(/\\/g, '') ?? '';
 
   useEffect(() => {
@@ -45,7 +59,7 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
       const terminal = new Terminal({
         cursorBlink: true, convertEol: Boolean(spec.agentProject), disableStdin: Boolean(spec.agentProject),
         scrollback: 3000, fontSize: 13, fontFamily: 'Menlo, Consolas, monospace',
-        theme: { background: '#111417', foreground: '#d9e1e8', cursor: '#e6bd65', selectionBackground: '#33495b' },
+        theme: themeRef.current,
       });
       instance.current = terminal;
       const fit = new FitAddon();
@@ -71,7 +85,12 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
         fit.fit();
       });
       resize.observe(root);
-      if (root.clientWidth && root.clientHeight) { fit.fit(); terminal.focus(); }
+      if (root.clientWidth && root.clientHeight) {
+        fit.fit();
+        // The shell starts asynchronously: take focus only if the user has not moved on to another field or dialog.
+        const focused = document.activeElement;
+        if (!focused || focused === document.body || root.contains(focused)) terminal.focus();
+      }
       const dimensions = terminal.onResize(({ cols, rows }) => send({ action: 'resize', cols, rows }));
       const input = terminal.onData((data) => {
         for (let offset = 0; offset < data.length; offset += 32768) {
@@ -93,15 +112,27 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
         setPhase('open');
         return;
       }
-      const session = await workbenchRequest<{ id: string }>(endpoint, {
-        action: 'open', cwd: spec.cwd, vpsId: spec.vpsId, cols: terminal.cols, rows: terminal.rows,
-      });
-      if (controller.signal.aborted) { close(session.id); return; }
-      id = session.id;
-      setPhase('open');
-      const response = await fetch(`${endpoint}?id=${id}`, { headers: workbenchHeaders, signal: controller.signal });
-      if (!response.ok || !response.body) throw new Error('Terminal output could not be opened.');
-      if (spec.startup) send({ action: 'write', data: spec.startup + '\r' });
+      const read = (session: string) => fetch(`${endpoint}?id=${session}`, { headers: workbenchHeaders, signal: controller.signal });
+      const running = spec.keep ? keptSession(spec.keep) : undefined;
+      let response = running ? await read(running) : undefined;
+      if (running && response?.ok) {
+        // The same shell as before this view was away; the stream starts with its recent output.
+        id = running;
+        attachSession(spec.keep!, id);
+        setPhase('open');
+        send({ action: 'resize', cols: terminal.cols, rows: terminal.rows });
+      } else {
+        const session = await workbenchRequest<{ id: string }>(endpoint, {
+          action: 'open', cwd: spec.cwd, vpsId: spec.vpsId, docker: spec.docker, cols: terminal.cols, rows: terminal.rows,
+        });
+        if (controller.signal.aborted) { close(session.id); return; }
+        id = session.id;
+        if (spec.keep) attachSession(spec.keep, id);
+        setPhase('open');
+        response = await read(id);
+      }
+      if (!response?.ok || !response.body) throw new Error('Terminal output could not be opened.');
+      if (spec.startup && id !== running) send({ action: 'write', data: spec.startup + '\r' });
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -128,7 +159,7 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
     });
     return () => {
       controller.abort();
-      if (id) close(id);
+      if (id && !(spec.keep && detachSession(spec.keep))) close(id);
       dispose();
     };
   }, [spec]);
@@ -141,10 +172,10 @@ export function TerminalView({ spec, visible, query = '' }: { spec: TerminalSpec
   }, [term, visible]);
 
   return (
-    <div className={`absolute inset-0 bg-[#111417] ${visible ? '' : 'hidden'}`}>
+    <div className={`absolute inset-0 bg-white dark:bg-[#111417] ${visible ? '' : 'hidden'}`}>
       <div ref={host} className="absolute inset-0 px-3 py-1" />
       {phase !== 'open' && (
-        <div className="absolute inset-0 grid place-content-center bg-[#111417] px-6 text-center text-sm text-[#bdbdbd]">
+        <div className="absolute inset-0 grid place-content-center bg-white px-6 text-center text-sm text-[#555] dark:bg-[#111417] dark:text-[#bdbdbd]">
           {phase === 'failed' ? failure : 'Connecting to the shell…'}
         </div>
       )}

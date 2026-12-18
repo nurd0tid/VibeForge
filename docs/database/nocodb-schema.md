@@ -29,6 +29,29 @@ These helpers check both snake_case and Title Case formats, ensuring compatibili
 
 ---
 
+## Connection and table lookup
+
+Settings → NocoDB stores four values in the local env file (never in a task record):
+
+| Setting | Example | Used for |
+|---|---|---|
+| Server URL | `https://app.nocodb.com` | Every request |
+| Base ID | `p1a2b3c4d5e6f7g` (starts with `p`) | Every request: `/api/v1/db/data/noco/<base>/<table>` |
+| Workspace ID | `w1a2b3c4` (starts with `w`) | Optional reference only; no request uses it |
+| API token | from Team & Settings → Tokens | The `xc-token` header |
+
+The base field also takes a pasted base URL (`app.nocodb.com/#/<workspace>/<base>/<table>`). A workspace ID or table ID pasted there is refused with the reason.
+
+The NocoDB workspace and base are not VibeForge projects. A VibeForge project is a record in the `projects` table, and the `Project ID` column of other tables holds that record's `Id`.
+
+Table IDs differ in every base, so `src/lib/nocodb.ts` looks them up by name from the base's table list (`/api/v1/db/meta/projects/<base>/tables`) and caches them per base. A title such as `Daily Logs` matches `daily_logs`. The IDs of the original base are used only when the table list cannot be read. The Settings check reports which required tables are missing.
+
+**Required tables:** `projects`, `tasks`, `task_plans`, `schedules`, `daily_logs`, `weekly_logs`, `agent_runs`, `providers`.
+
+**Planned tables:** `project_context_updates`, `agent_logs`, `skills`, `decisions` and `blockers`. They are described below, but nothing reads or writes them yet, so a base without them is complete.
+
+**Deleting a project** also deletes its records in `schedules`, `task_plans`, `agent_runs`, `daily_logs`, `weekly_logs` and `tasks`, children first. The confirmation lists the counts first. If a step fails, the project is kept and the error says what was removed, so trying again finishes the job.
+
 ## Tables
 
 ### projects

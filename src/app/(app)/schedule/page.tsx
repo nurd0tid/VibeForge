@@ -82,11 +82,11 @@ const STATUS_OPTIONS = [
 ];
 
 const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
-  planned: { label: 'Planned', className: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20' },
-  in_progress: { label: 'In Progress', className: 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border-yellow-500/20' },
-  done: { label: 'Done', className: 'bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20' },
+  planned: { label: 'Planned', className: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20' },
+  in_progress: { label: 'In Progress', className: 'bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 border-yellow-500/20' },
+  done: { label: 'Done', className: 'bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/20' },
   skipped: { label: 'Skipped', className: 'bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20' },
-  blocked: { label: 'Blocked', className: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20' },
+  blocked: { label: 'Blocked', className: 'bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/20' },
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -276,7 +276,8 @@ function ScheduleFormDialog({
   editItem?: Schedule | null;
   onSuccess: () => void;
 }) {
-  const isEditing = !!editItem;
+  // A day's + button prefills the date and day without an Id: that is a new item, not an edit.
+  const isEditing = !!editItem?.Id;
   const createSchedule = useCreateSchedule();
   const updateSchedule = useUpdateSchedule();
 
@@ -300,7 +301,7 @@ function ScheduleFormDialog({
       status,
     };
 
-    if (isEditing && editItem) {
+    if (isEditing && editItem?.Id) {
       updateSchedule.mutate(
         { id: editItem.Id, ...payload },
         {
@@ -372,7 +373,7 @@ function ScheduleFormDialog({
           </div>
           <div className="space-y-2">
             <Label>Status</Label>
-            <Select value={status} onValueChange={(val) => val && setStatus(val)}>
+            <Select items={STATUS_OPTIONS} value={status} onValueChange={(val) => val && setStatus(val)}>
               <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -423,7 +424,7 @@ export default function SchedulePage() {
   const hasHydrated = useHasHydrated();
   const storedProjectId = useUiStore((state) => state.activeProjectId);
   const activeProjectId = hasHydrated ? storedProjectId : null;
-  const { data, isLoading, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useSchedules(activeProjectId);
+  const { data, isLoading, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useSchedules(activeProjectId, { all: true });
 
   const [currentWeekStart, setCurrentWeekStart] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
   const [search, setSearch] = useState('');
@@ -520,11 +521,17 @@ export default function SchedulePage() {
 
   if (!activeProjectId) {
     return (
-      <div className="flex flex-1 flex-col p-8 max-w-7xl mx-auto w-full">
+      <div className="flex flex-1 flex-col p-8 max-w-7xl mx-auto w-full gap-8">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Schedule</h1>
+          <p className="text-muted-foreground mt-1">Plan work by day and week.</p>
+        </div>
         <EmptyState
           icon={CalendarClock}
           title="No project selected"
           description="Select a project from the Projects page to view its schedule."
+          actionLabel="Go to Projects"
+          actionHref="/projects"
         />
       </div>
     );
@@ -565,6 +572,8 @@ export default function SchedulePage() {
               <button
                 className={`p-1.5 rounded-md transition-colors ${viewMode === 'board' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                 title="Board view"
+                aria-label="Board view"
+                aria-pressed={viewMode === 'board'}
                 onClick={() => setViewMode('board')}
               >
                 <LayoutGrid className="size-4" />
@@ -572,6 +581,8 @@ export default function SchedulePage() {
               <button
                 className={`p-1.5 rounded-md transition-colors ${viewMode === 'timeline' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                 title="Timeline view"
+                aria-label="Timeline view"
+                aria-pressed={viewMode === 'timeline'}
                 onClick={() => setViewMode('timeline')}
               >
                 <CalendarDays className="size-4" />
@@ -579,6 +590,8 @@ export default function SchedulePage() {
               <button
                 className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                 title="List view"
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
                 onClick={() => setViewMode('list')}
               >
                 <List className="size-4" />

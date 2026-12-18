@@ -6,12 +6,13 @@ Use this document whenever the AI session resets or context has been lost. Follo
 
 1. Read `README.md` — Get a high-level understanding of the project.
 2. Read `AGENTS.md` — Reload all project rules, structure, and constraints.
+   Read the [Master Development Contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md) and reconcile [ledger evidence](../overview/FEATURE_PARITY_LEDGER.md) with the working tree.
 3. Read `docs/agent/IMPLEMENTATION_WORKFLOW.md` for workflow and done criteria.
 4. Read [the session notes](SESSION.md) for recent changes and blockers.
 5. Read [the backlog](NEXT_ACTION.md) when resuming queued work.
 6. Check recent daily logs and task status if NocoDB is connected.
 7. Read [the project context](../ai/project-context.md) for the current architecture.
-8. Resume the requested task from its most recent verified state.
+8. Resume the requested task from its most recent verified state. Then follow the [continuous execution protocol](IMPLEMENTATION_WORKFLOW.md#owner-continuous-execution-protocol-december-14): keep selecting the next dependency-ready ledger row until a listed stopping condition applies.
 
 ## Verifying State Before Continuing
 

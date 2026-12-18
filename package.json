@@ -1,8 +1,17 @@
 {
   "name": "vibeforge",
   "version": "0.1.18",
+  "license": "MIT",
+  "homepage": "https://github.com/nurd0tid/VibeForge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nurd0tid/VibeForge.git"
+  },
   "private": true,
-  "author": "nurd0tid",
+  "author": {
+    "name": "Muhamad Nur",
+    "url": "https://github.com/nurd0tid"
+  },
   "main": "desktop/main.cjs",
   "scripts": {
     "postinstall": "node scripts/prepare-pty.cjs",
@@ -11,10 +20,15 @@
     "start": "next start -H 127.0.0.1 -p 3456",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/*.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts desktop/*.test.cjs",
     "desktop": "electron .",
+    "visual:build": "node scripts/build-visual-core.cjs",
     "desktop:build": "pnpm build && node desktop/stage-server.cjs && electron-builder --mac dir",
-    "release": "node scripts/release.mjs"
+    "desktop:installer:mac": "pnpm build && node desktop/stage-server.cjs && node scripts/desktop-native-mac.mjs",
+    "release": "node scripts/release.mjs",
+    "license:audit": "node scripts/license-audit.mjs",
+    "docs:links": "node scripts/docs-link-check.mjs",
+    "perf:check": "node scripts/perf-check.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
@@ -38,6 +52,7 @@
     "geist": "^1.7.2",
     "idb-keyval": "^6.2.6",
     "material-icon-theme": "^5.41.0",
+    "monaco-editor": "0.55.1",
     "mysql2": "^3.26.6",
     "next": "16.2.9",
     "next-themes": "^0.4.6",
@@ -56,6 +71,7 @@
     "ssh2": "^1.17.0",
     "tailwind-merge": "^3.6.0",
     "tw-animate-css": "^1.4.0",
+    "typescript-language-server": "6.1.0",
     "vaul": "^1.1.2",
     "zod": "^4.4.3",
     "zustand": "^5.0.14"
@@ -79,7 +95,7 @@
   "build": {
     "appId": "dev.vibeforge.app",
     "productName": "VibeForge",
-    "copyright": "Copyright © 2026 nurd0tid",
+    "copyright": "Copyright © 2026 Muhamad Nur (nurd0tid)",
     "asar": true,
     "directories": {
       "app": "desktop",
@@ -88,6 +104,42 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "update-assets.cjs",
+      "docker-inventory.cjs",
+      "resource-monitor.cjs",
+      "design-clipboard.cjs",
+      "design-library.cjs",
+      "design-merge.cjs",
+      "design-workbench.cjs",
+      "snapshot-history.cjs",
+      "flutter-builder.cjs",
+      "flutter-build.cjs",
+      "flutter-android.cjs",
+      "flutter-environments.cjs",
+      "flutter-git.cjs",
+      "flutter-source.cjs",
+      "flutter-tests.cjs",
+      "flutter-text-font.cjs",
+      "flutter-versions.cjs",
+      "flutter-settings.cjs",
+      "merge-text.cjs",
+      "flutter-devices.cjs",
+      "api-workbench.cjs",
+      "flutter-web-preview.cjs",
+      "environment-center.cjs",
+      "environment-probes.cjs",
+      "fig-import.cjs",
+      "fig-kiwi.cjs",
+      "fig-map.cjs",
+      "docker-workbench.cjs",
+      "docker-files.cjs",
+      "docker-tar.cjs",
+      "docker-database.cjs",
+      "docker-ssh-socket.cjs",
+      "docker-log-share.cjs",
+      "docker-project-link.cjs",
+      "secret-cipher.cjs",
+      "server-secret-key.cjs",
       "package.json",
       "node_modules/electron-updater/**/*",
       "node_modules/builder-util-runtime/**/*",
@@ -116,6 +168,16 @@
         "to": "server",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": ".",
+        "to": "legal",
+        "filter": [
+          "LICENSE",
+          "NOTICE",
+          "AUTHORS",
+          "THIRD_PARTY_NOTICES.md"
         ]
       }
     ],

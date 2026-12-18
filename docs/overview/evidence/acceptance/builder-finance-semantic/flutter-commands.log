@@ -1,0 +1,73 @@
+$ flutter pub get
+exit 0 in 1.2 s
+Resolving dependencies...
+Downloading packages...
+  cupertino_icons 1.0.9 (2.0.0 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.18.3 (1.19.0 available)
+  test_api 0.7.12 (0.7.16 available)
+  vector_math 2.4.0 (2.4.4 available)
+Got dependencies!
+5 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+
+$ flutter analyze
+exit 0 in 5.8 s
+Resolving dependencies...
+Downloading packages...
+  cupertino_icons 1.0.9 (2.0.0 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.18.3 (1.19.0 available)
+  test_api 0.7.12 (0.7.16 available)
+  vector_math 2.4.0 (2.4.4 available)
+Got dependencies!
+5 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Analyzing finance_app...                                        
+No issues found! (ran in 3.9s)
+
+$ flutter test
+exit 0 in 14.7 s
+as no layout errors
+00:02 +27: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /live-chart at tablet 768x1024, text x1.0 has no layout errors
+00:02 +28: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /live-chart at tablet 768x1024, text x1.3 has no layout errors
+00:02 +29: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /live-chart at landscape 844x390, text x1.0 has no layout errors
+00:02 +30: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /live-chart at landscape 844x390, text x1.3 has no layout errors
+00:02 +31: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /live-chart at desktop 1280x800, text x1.0 has no layout errors
+00:02 +32: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /live-chart at desktop 1280x800, text x1.3 has no layout errors
+00:03 +33: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at compact 320x568, text x1.0 has no layout errors
+00:03 +34: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at compact 320x568, text x1.3 has no layout errors
+00:03 +35: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at design 375x812, text x1.0 has no layout errors
+00:03 +36: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at design 375x812, text x1.3 has no layout errors
+00:03 +37: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at phone 390x844, text x1.0 has no layout errors
+00:03 +38: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at phone 390x844, text x1.3 has no layout errors
+00:03 +39: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at large phone 430x932, text x1.0 has no layout errors
+00:03 +40: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at large phone 430x932, text x1.3 has no layout errors
+00:03 +41: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at tablet 768x1024, text x1.0 has no layout errors
+00:03 +42: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at tablet 768x1024, text x1.3 has no layout errors
+00:03 +43: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at landscape 844x390, text x1.0 has no layout errors
+00:03 +44: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at landscape 844x390, text x1.3 has no layout errors
+00:03 +45: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at desktop 1280x800, text x1.0 has no layout errors
+00:03 +46: /private/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-finance-app-1foNHQ/finance_app/test/responsive_test.dart: /deposit at desktop 1280x800, text x1.3 has no layout errors
+00:03 +47: All tests passed!
+
+$ flutter build web --release --no-web-resources-cdn
+exit 0 in 35.1 s
+Resolving dependencies...
+Downloading packages...
+  cupertino_icons 1.0.9 (2.0.0 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.18.3 (1.19.0 available)
+  test_api 0.7.12 (0.7.16 available)
+  vector_math 2.4.0 (2.4.4 available)
+Got dependencies!
+5 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Compiling lib/main.dart for the Web...                          
+Font asset "CupertinoIcons.ttf" was tree-shaken, reducing it from 257628 to 1472 bytes (99.4% reduction). Tree-shaking can be disabled by providing the --no-tree-shake-icons flag when building your app.
+Font asset "MaterialIcons-Regular.otf" was tree-shaken, reducing it from 1645184 to 7852 bytes (99.5% reduction). Tree-shaking can be disabled by providing the --no-tree-shake-icons flag when building your app.
+Compiling lib/main.dart for the Web...                             34.0s
+✓ Built build/web
+
+Wasm dry run succeeded. Consider building and testing your application with the `--wasm` flag. See docs for more info: https://docs.flutter.dev/platform-integration/web/wasm
+Use --no-wasm-dry-run to disable these warnings.

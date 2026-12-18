@@ -6,6 +6,7 @@ import { useProject, useProjects } from '@/features/projects/hooks';
 import { useTasks } from '@/features/tasks/hooks';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { TASK_STATUS_LABELS } from '@/lib/work-records';
 import { FolderKanban, CheckSquare, Clock, AlertTriangle, LayoutDashboard } from 'lucide-react';
 import { getField } from '@/lib/nocodb-fields';
 import { LoadingState } from '@/components/common/LoadingState';
@@ -20,9 +21,10 @@ export default function DashboardPage() {
   
   const { data: projectsData, isLoading: isLoadingProjects, error: projectsError } = useProjects();
   const { data: activeProject } = useProject(activeProjectId);
-  const { data: tasksData, isLoading: isLoadingTasks, error: tasksError } = useTasks(activeProjectId);
+  const { data: tasksData, isLoading: isLoadingTasks, error: tasksError } = useTasks(activeProjectId, { all: true });
   
-  if (isLoadingProjects || isLoadingTasks) {
+  // Cached query data exists only in the browser, so render the server's loading state until hydration.
+  if (!hasHydrated || isLoadingProjects || isLoadingTasks) {
     return <LoadingState />;
   }
 
@@ -33,7 +35,8 @@ export default function DashboardPage() {
     return <ErrorState message={tasksError.message} />;
   }
 
-  const totalProjects = projectsData?.list.length || 0;
+  // The project list is one page; the server's row count is the real total.
+  const totalProjects = projectsData?.pageInfo?.totalRows ?? projectsData?.list.length ?? 0;
   const totalTasks = tasksData?.list.length || 0;
   const inProgressTasks = tasksData?.list.filter(t => t.status === 'in_progress').length || 0;
   const blockedTasks = tasksData?.list.filter(t => t.status === 'blocked').length || 0;
@@ -42,7 +45,7 @@ export default function DashboardPage() {
     ? [...tasksData.list].sort((a, b) => new Date(b.UpdatedAt).getTime() - new Date(a.UpdatedAt).getTime()).slice(0, 5)
     : [];
 
-  const pName = activeProject ? getField(activeProject as any, 'name', 'Name') : '';
+  const pName = activeProject ? getField(activeProject as unknown as Record<string, unknown>, 'name', 'Name') : '';
 
   return (
     <div className="flex flex-1 flex-col p-8 max-w-7xl mx-auto w-full gap-6">
@@ -93,11 +96,12 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Blocked Tasks</CardTitle>
-            <AlertTriangle className="size-4 text-destructive" />
+            <AlertTriangle className={`size-4 ${blockedTasks ? 'text-destructive' : 'text-muted-foreground'}`} aria-hidden />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-destructive">{blockedTasks}</div>
-            <p className="text-xs text-muted-foreground mt-1">Requires attention</p>
+            {/* Red only when something is blocked: a zero is not an alarm. */}
+            <div className={`text-2xl font-bold ${blockedTasks ? 'text-destructive' : ''}`}>{blockedTasks}</div>
+            <p className="text-xs text-muted-foreground mt-1">{blockedTasks ? 'Requires attention' : 'Nothing is blocked'}</p>
           </CardContent>
         </Card>
       </div>
@@ -110,6 +114,8 @@ export default function DashboardPage() {
             icon={LayoutDashboard}
             title="No project selected"
             description="Select a project from the Projects page to view its tasks here."
+            actionLabel="Go to Projects"
+            actionHref="/projects"
           />
         ) : recentTasks.length === 0 ? (
           <EmptyState 
@@ -132,7 +138,7 @@ export default function DashboardPage() {
                   task.status === 'in_progress' ? 'secondary' : 
                   task.status === 'blocked' ? 'destructive' : 'outline'
                 }>
-                  {task.status}
+                  {TASK_STATUS_LABELS[task.status] ?? task.status}
                 </Badge>
               </Card>
             ))}

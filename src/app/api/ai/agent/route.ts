@@ -1,0 +1,60 @@
+import { parseToolCalls, readStreamWithEmit } from '@/lib/agent-stream';
+import { agentTurnSchema, buildAgentSystemPrompt, proseOf } from '@/lib/agent-tools';
+import { networkMessage, openTurn, ProviderCallError, resolveProviderTarget, type ProviderTarget } from '@/lib/ai/provider-call';
+
+/**
+ * One model turn of a workbench agent. The dock runs the loop: it sends the conversation, this route resolves the
+ * same provider configuration Code Workspace uses (keys never reach the renderer), sends the turn in the provider's
+ * own format (images and reasoning settings included), streams the reply, and returns the tool calls it found.
+ * Tools then run in the renderer through each workbench's own validated commands.
+ */
+export async function POST(req: Request) {
+  let body: unknown;
+  try { body = await req.json(); } catch { return Response.json({ error: 'The request body is not JSON.' }, { status: 400 }); }
+  const parsed = agentTurnSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json({ error: `Invalid agent request: ${parsed.error.issues.slice(0, 3).map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ')}` }, { status: 400 });
+  }
+  const turn = parsed.data;
+
+  let target: ProviderTarget;
+  try {
+    target = await resolveProviderTarget(turn.providerId, turn.model);
+  } catch (error) {
+    const status = error instanceof ProviderCallError ? error.status : 500;
+    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status });
+  }
+
+  const system = buildAgentSystemPrompt({
+    workbench: turn.workbench, context: turn.context, tools: turn.tools, chatMode: turn.chatMode, approvalMode: turn.approvalMode,
+  });
+  const messages = turn.messages.filter((message) => message.content.trim() || message.attachments?.length);
+
+  const signal = req.signal;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      let closed = false;
+      const emit = (event: string, data: unknown) => {
+        if (closed || signal.aborted) return;
+        try { controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { closed = true; }
+      };
+      try {
+        emit('model', { provider: target.name, model: target.model });
+        const { response, protocol } = await openTurn(target, { system, messages, reasoning: turn.reasoning, signal });
+        const result = await readStreamWithEmit(response.body!, (delta) => emit('delta', { text: delta }), undefined, {
+          protocol, onReasoning: (delta) => emit('reasoning', { text: delta }),
+        });
+        signal.throwIfAborted();
+        emit('turn', { text: proseOf(result.fullText), raw: result.fullText, reasoning: result.reasoning, toolCalls: parseToolCalls(result.fullText), usage: result.usage ?? null });
+      } catch (error) {
+        if (signal.aborted) return;
+        emit('error', { message: networkMessage(error, target.baseUrl) });
+      } finally {
+        closed = true;
+        try { controller.close(); } catch {}
+      }
+    },
+  });
+  return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' } });
+}

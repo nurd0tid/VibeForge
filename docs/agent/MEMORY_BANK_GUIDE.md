@@ -8,7 +8,7 @@ The Memory Bank is the single source of truth for the project's long-term contex
 
 ## Structure and Location
 
-The Memory Bank resides in `.vibeforge/memory-bank.md` and its associated sub-files within the project repository. It is generated and maintained via specific commands.
+The Memory Bank resides in each user project: the sub-files below live in `.vibeforge/memory-bank/`, and `.vibeforge/memory-bank.md` is an index of them. The agent reads and writes them with the `memory_list`, `memory_read` and `memory_write` tools. `/init-memory` creates them; the update workflow below keeps them current. This guide absorbs the former `UPDATE_MEMORY_SKILL.md`; the step-by-step skill is [memory-bank-update](../skills/memory-bank-update.md).
 
 ### Core Files
 
@@ -24,6 +24,9 @@ The Memory Bank resides in `.vibeforge/memory-bank.md` and its associated sub-fi
 | `fixedDoNotBreak.md` | Tricky, non-obvious fixes that must not be reversed | When fixing a complex edge case or applying a fragile workaround |
 | `regressionGuard.md` | Project-specific checks and guardrails | When identifying a pattern of recurring errors |
 | `updateLog.md` | Chronological log of Memory Bank modifications | Atomic with any other Memory Bank update |
+| `nextAction.md` | The single next move | At the end of every session |
+| `modules.md` | Project modules and which are Locked | When a module is added or its status changes |
+| `dailyLog.md` | Task board and session log | After each work session |
 
 ---
 
@@ -33,17 +36,18 @@ To generate a new Memory Bank or reset an existing one, use the `/init-memory` c
 
 This command will:
 1. Scan the project for existing context.
-2. Generate all required sub-files.
+2. Generate the sub-files listed above (13 files) and the `.vibeforge/memory-bank.md` index.
 3. Populate initial data based on project state and configuration.
 
 ---
 
 ## Update Workflow (Bi-Directional Sync)
 
-To trigger a manual update cycle, issue one of these commands:
+To trigger a manual update cycle, use `@update-memory-bank` or type one of these commands:
 - `update memory`
 - `UMB`
 - `sync memory`
+- `update memory bank`
 
 However, the agent is expected to update the memory implicitly as part of its task completion workflow.
 

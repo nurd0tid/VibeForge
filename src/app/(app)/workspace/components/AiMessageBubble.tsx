@@ -3,11 +3,13 @@
 import { memo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
+import { markdownComponents } from '@/components/common/markdown';
 import remarkGfm from 'remark-gfm';
 import { useUiStore } from '@/stores/ui.store';
 import type { AgentFileChange } from '@/lib/agent-changes';
 import { agentModes, type AgentMode } from '../agent/modes';
-import type { AgentStep } from '@/stores/workspace.store';
+import type { AgentStep, AiAttachmentMeta } from '@/stores/workspace.store';
+import { withoutAttachedNote } from './attachment-meta';
 import {
   Cpu,
   Loader2,
@@ -22,6 +24,7 @@ import {
   Brain,
   CornerUpLeft,
   ArrowUpRight,
+  Paperclip,
 } from 'lucide-react';
 
 export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; active?: boolean; onOpenChange?: (change: AgentFileChange) => void }) {
@@ -62,8 +65,8 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
   };
   const approvalButtons = waiting && (
     <div className="flex items-center gap-2 px-3 py-2">
-      <button type="button" disabled={submitting} onClick={() => void choose(true)} className="rounded-md bg-white px-2 py-1 text-[12px] font-medium text-black disabled:opacity-50">Allow</button>
-      <button type="button" disabled={submitting} onClick={() => void choose(false)} className="rounded-md px-2 py-1 text-[12px] text-[#d0d0d0] hover:bg-white/10 disabled:opacity-50">Skip</button>
+      <button type="button" disabled={submitting} onClick={() => void choose(true)} className="rounded-md bg-primary px-2 py-1 text-[12px] font-medium text-primary-foreground disabled:opacity-50">Allow</button>
+      <button type="button" disabled={submitting} onClick={() => void choose(false)} className="rounded-md px-2 py-1 text-[12px] text-[var(--ws-d0d0d0)] hover:bg-ws-ink/10 disabled:opacity-50">Skip</button>
     </div>
   );
   const filePath = String(step.toolArgs?.path || step.toolArgs?.file || '');
@@ -72,7 +75,7 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
   const isRunning = Boolean(active && !isFinished && !waiting);
 
   if (isEditFile || isWriteFile) {
-    const actionIcon = isEditFile ? <Pencil className="size-3.5 text-[#a3a3a3] shrink-0" /> : <FilePlus className="size-3.5 text-[#a3a3a3] shrink-0" />;
+    const actionIcon = isEditFile ? <Pencil className="size-3.5 text-[var(--ws-a3a3a3)] shrink-0" /> : <FilePlus className="size-3.5 text-[var(--ws-a3a3a3)] shrink-0" />;
     const actionLabel = waiting ? 'Awaiting approval'
       : step.skipped ? 'Skipped'
       : step.isError ? (step.toolOutput?.startsWith('Blocked:') ? 'Blocked' : 'Failed')
@@ -88,42 +91,42 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
     const change = step.reviewStatus !== 'reverted' ? step.fileChange : undefined;
 
     return (
-      <div className="overflow-hidden rounded-xl border border-white/10 bg-[#161616]">
+      <div className="overflow-hidden rounded-xl border border-ws-ink/10 bg-[var(--ws-161616)]">
         <div className="flex items-center">
-        <button type="button" aria-expanded={change ? undefined : expanded} onClick={() => change && onOpenChange ? onOpenChange(change) : setExpanded((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.05]">
-          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : step.isError ? <XCircle className="size-3.5 text-[#f85149] shrink-0" /> : actionIcon}
-          <FileCode className="size-3.5 shrink-0 text-[#8a8a8a]" />
-          <span className="truncate font-mono text-[12px] text-[#e6e6e6]">{fileName}</span>
-          <span className={`text-[12px] ${isRunning ? 'vibeforge-wave-text' : 'text-[#8a8a8a]'}`}>{actionLabel}</span>
+        <button type="button" aria-expanded={change ? undefined : expanded} onClick={() => change && onOpenChange ? onOpenChange(change) : setExpanded((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left hover:bg-ws-ink/[0.05]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[var(--ws-a3a3a3)] shrink-0" /> : step.isError ? <XCircle className="size-3.5 text-[var(--ws-f85149)] shrink-0" /> : actionIcon}
+          <FileCode className="size-3.5 shrink-0 text-[var(--ws-8a8a8a)]" />
+          <span className="truncate font-mono text-[12px] text-[var(--ws-e6e6e6)]">{fileName}</span>
+          <span className={`text-[12px] ${isRunning ? 'vibeforge-wave-text' : 'text-[var(--ws-8a8a8a)]'}`}>{actionLabel}</span>
           <span className="ml-auto flex items-center gap-2 font-mono text-[12px]">
-            {addedLines.length > 0 && <span className="text-[#3fb950]">+{addedLines.length}</span>}
-            {removedLines.length > 0 && <span className="text-[#f85149]">−{removedLines.length}</span>}
+            {addedLines.length > 0 && <span className="text-[var(--ws-3fb950)]">+{addedLines.length}</span>}
+            {removedLines.length > 0 && <span className="text-[var(--ws-f85149)]">−{removedLines.length}</span>}
           </span>
-          {change && <ArrowUpRight className="size-3 shrink-0 text-sky-300" />}
+          {change && <ArrowUpRight className="size-3 shrink-0 text-sky-700 dark:text-sky-300" />}
         </button>
-        {change && <button type="button" title="Expand patch" aria-label="Expand patch" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mr-2 shrink-0 rounded p-1 text-white/50 hover:bg-white/10">
+        {change && <button type="button" title="Expand patch" aria-label="Expand patch" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mr-2 shrink-0 rounded p-1 text-ws-ink/50 hover:bg-ws-ink/10">
           <ChevronRight className={`size-3.5 ${expanded ? 'rotate-90' : ''}`} />
         </button>}
         </div>
         {(removedLines.length > 0 || addedLines.length > 0) && (
-          <div className="max-h-64 overflow-auto border-t border-white/10 font-mono text-[12px] leading-5">
+          <div className="max-h-64 overflow-auto border-t border-ws-ink/10 font-mono text-[12px] leading-5">
             {removedLines.slice(0, previewLimit).map((line, i) => (
-              <div key={`old-${i}`} className="flex bg-[#f85149]/10 px-3">
-                <span className="w-4 shrink-0 text-[#f85149]">-</span>
-                <span className="whitespace-pre text-[#ffb4ab]">{line || ' '}</span>
+              <div key={`old-${i}`} className="flex bg-[var(--ws-f85149)]/10 px-3">
+                <span className="w-4 shrink-0 text-[var(--ws-f85149)]">-</span>
+                <span className="whitespace-pre text-[var(--ws-ffb4ab)]">{line || ' '}</span>
               </div>
             ))}
             {addedLines.slice(0, previewLimit).map((line, i) => (
-              <div key={`new-${i}`} className="flex bg-[#3fb950]/10 px-3">
-                <span className="w-4 shrink-0 text-[#3fb950]">+</span>
-                <span className="whitespace-pre text-[#b4f0c4]">{line || ' '}</span>
+              <div key={`new-${i}`} className="flex bg-[var(--ws-3fb950)]/10 px-3">
+                <span className="w-4 shrink-0 text-[var(--ws-3fb950)]">+</span>
+                <span className="whitespace-pre text-[var(--ws-b4f0c4)]">{line || ' '}</span>
               </div>
             ))}
           </div>
         )}
-        {filePath && expanded && <div className="truncate px-3 py-1 font-mono text-[11px] text-[#6a6a6a]">{filePath}</div>}
+        {filePath && expanded && <div className="truncate px-3 py-1 font-mono text-[11px] text-[var(--ws-6a6a6a)]">{filePath}</div>}
 
-        {step.isError && <p className="px-3 py-2 text-[12px] text-[#ffb4ab]">{step.toolOutput}</p>}
+        {step.isError && <p className="px-3 py-2 text-[12px] text-[var(--ws-ffb4ab)]">{step.toolOutput}</p>}
         {approvalButtons}
       </div>
     );
@@ -133,17 +136,17 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
     const lineCount = step.toolOutput ? step.toolOutput.split('\n').length : 0;
     return (
       <div className="text-[13px]">
-        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-white/[0.04]">
-          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : <FileCode className="size-3.5 text-[#a3a3a3] shrink-0" />}
-          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{isRunning ? 'Reading' : 'Read'}</span>
-          <span className="truncate text-[#8d8d8d]">{fileName}</span>
+        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-ws-ink/[0.04]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[var(--ws-a3a3a3)] shrink-0" /> : <FileCode className="size-3.5 text-[var(--ws-a3a3a3)] shrink-0" />}
+          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[var(--ws-cfcfcf)]'}>{isRunning ? 'Reading' : 'Read'}</span>
+          <span className="truncate text-[var(--ws-8d8d8d)]">{fileName}</span>
           {isFinished && lineCount > 0 && (
-            <span className="shrink-0 text-[11px] text-[#666]">{lineCount} lines</span>
+            <span className="shrink-0 text-[11px] text-[var(--ws-666666)]">{lineCount} lines</span>
           )}
-          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[#666] transition-transform ${expanded ? 'rotate-90' : ''}`} />
+          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[var(--ws-666666)] transition-transform ${expanded ? 'rotate-90' : ''}`} />
         </button>
         {expanded && step.toolOutput && (
-          <div className="ml-4 text-[9px] text-[#aaa] bg-[#1a1a1a] border border-[#333] rounded p-1.5 mt-0.5 max-h-24 overflow-y-auto whitespace-pre-wrap">
+          <div className="ml-4 text-[9px] text-[var(--ws-aaaaaa)] bg-[var(--ws-1a1a1a)] border border-[var(--ws-333333)] rounded p-1.5 mt-0.5 max-h-24 overflow-y-auto whitespace-pre-wrap">
             {step.toolOutput.slice(0, 600)}{step.toolOutput.length > 600 ? '\n…' : ''}
           </div>
         )}
@@ -156,11 +159,11 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
     const preview = lines.slice(0, 5);
     return (
       <div className="text-[13px]">
-        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-white/[0.04]">
-          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : <FolderOpen className="size-3.5 text-[#a3a3a3] shrink-0" />}
-          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{isRunning ? 'Exploring' : 'Explored'}</span>
-          <span className="truncate text-[#8d8d8d]">{fileName || filePath}</span>
-          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[#666] transition-transform ${expanded ? 'rotate-90' : ''}`} />
+        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-ws-ink/[0.04]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[var(--ws-a3a3a3)] shrink-0" /> : <FolderOpen className="size-3.5 text-[var(--ws-a3a3a3)] shrink-0" />}
+          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[var(--ws-cfcfcf)]'}>{isRunning ? 'Exploring' : 'Explored'}</span>
+          <span className="truncate text-[var(--ws-8d8d8d)]">{fileName || filePath}</span>
+          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[var(--ws-666666)] transition-transform ${expanded ? 'rotate-90' : ''}`} />
         </button>
         {expanded && (
           <div className="ml-4 flex flex-col gap-0.5 py-0.5">
@@ -168,13 +171,13 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
               const isDir = line.includes('[DIR]');
               const clean = line.replace(/^\[(DIR|FILE)\]\s*/, '').trim();
               return (
-                <div key={i} className="flex items-center gap-1 text-[#aaa]">
-                  {isDir ? <Folder className="size-2 text-[#dcb67a] shrink-0" /> : <FileCode className="size-2 text-[#519aba] shrink-0" />}
+                <div key={i} className="flex items-center gap-1 text-[var(--ws-aaaaaa)]">
+                  {isDir ? <Folder className="size-2 text-[var(--ws-dcb67a)] shrink-0" /> : <FileCode className="size-2 text-[var(--ws-519aba)] shrink-0" />}
                   <span>{clean}</span>
                 </div>
               );
             })}
-            {lines.length > 5 && <span className="text-[#888]">+{lines.length - 5} more…</span>}
+            {lines.length > 5 && <span className="text-[var(--ws-888888)]">+{lines.length - 5} more…</span>}
           </div>
         )}
       </div>
@@ -186,23 +189,23 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
     const statusLabel = waiting ? 'awaiting approval' : step.skipped ? 'skipped' : step.isError ? 'failed' : isFinished ? 'completed' : isRunning ? 'running' : 'stopped';
     return (
       <div className="text-[13px]">
-        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-white/[0.04]">
-          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[#a3a3a3] shrink-0" /> : <Terminal className="size-3.5 text-[#a3a3a3] shrink-0" />}
-          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#cfcfcf]'}>{waiting ? 'Awaiting approval' : step.skipped ? 'Skipped' : isRunning ? 'Running' : step.isError ? 'Failed' : isFinished ? 'Ran' : 'Stopped'}</span>
-          <span className="truncate font-mono text-[12px] text-[#8d8d8d]">{command}</span>
-          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[#666] transition-transform ${expanded ? 'rotate-90' : ''}`} />
+        <button type="button" onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-ws-ink/[0.04]">
+          {isRunning ? <Loader2 className="size-3.5 animate-spin text-[var(--ws-a3a3a3)] shrink-0" /> : <Terminal className="size-3.5 text-[var(--ws-a3a3a3)] shrink-0" />}
+          <span className={isRunning ? 'vibeforge-wave-text' : 'text-[var(--ws-cfcfcf)]'}>{waiting ? 'Awaiting approval' : step.skipped ? 'Skipped' : isRunning ? 'Running' : step.isError ? 'Failed' : isFinished ? 'Ran' : 'Stopped'}</span>
+          <span className="truncate font-mono text-[12px] text-[var(--ws-8d8d8d)]">{command}</span>
+          <ChevronRight className={`ml-auto size-3.5 shrink-0 text-[var(--ws-666666)] transition-transform ${expanded ? 'rotate-90' : ''}`} />
         </button>
         {expanded && (
 
-        <div className="ml-3 mt-1 border border-[#3a3a3a] rounded overflow-hidden">
-          <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[#252526] border-b border-[#333]">
+        <div className="ml-3 mt-1 border border-[var(--ws-3a3a3a)] rounded overflow-hidden">
+          <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[var(--ws-252526)] border-b border-[var(--ws-333333)]">
             <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: statusColor }} />
             <span className="text-[9px] capitalize" style={{ color: statusColor }}>{statusLabel}</span>
-            <span className="text-[#4ec9b0] font-mono truncate flex-1 text-[9px]">$ {command}</span>
+            <span className="text-[var(--ws-4ec9b0)] font-mono truncate flex-1 text-[9px]">$ {command}</span>
           </div>
 
           {(step.toolOutput || isRunning) && (
-            <div className="bg-[#0e0e0e] h-[120px] overflow-y-auto p-2 whitespace-pre-wrap text-[11px] font-mono leading-relaxed" style={{ color: step.isError ? '#f48771' : '#b7ebc9' }}>
+            <div className="bg-[var(--ws-0e0e0e)] h-[120px] overflow-y-auto p-2 whitespace-pre-wrap text-[11px] font-mono leading-relaxed" style={{ color: step.isError ? '#f48771' : '#b7ebc9' }}>
               {step.toolOutput || (isRunning ? <span className="vibeforge-wave-text">Executing...</span> : null)}
             </div>
           )}
@@ -217,18 +220,18 @@ export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; 
     const label = step.toolName === 'memory_write' ? 'updated memory' : step.toolName === 'memory_read' ? 'read memory' : 'indexed memory';
     return (
       <div className="text-[9px] font-mono flex items-center gap-1.5 py-0.5">
-        {isRunning ? <Loader2 className="size-2.5 animate-spin text-[#007acc] shrink-0" /> : <Brain className="size-2.5 text-[#888] shrink-0" />}
-        <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#aaa]'}>{label}</span>
-        {filePath && <span className="text-[#d4d4d4] truncate max-w-[180px]">{filePath}</span>}
+        {isRunning ? <Loader2 className="size-2.5 animate-spin text-[var(--ws-007acc)] shrink-0" /> : <Brain className="size-2.5 text-[var(--ws-888888)] shrink-0" />}
+        <span className={isRunning ? 'vibeforge-wave-text' : 'text-[var(--ws-aaaaaa)]'}>{label}</span>
+        {filePath && <span className="text-[var(--ws-d4d4d4)] truncate max-w-[180px]">{filePath}</span>}
       </div>
     );
   }
 
   return (
     <div className="text-[9px] font-mono flex items-center gap-1.5 py-0.5">
-      {isRunning ? <Loader2 className="size-2.5 animate-spin text-[#007acc] shrink-0" /> : <Cpu className="size-2.5 text-[#888] shrink-0" />}
-      <span className={isRunning ? 'vibeforge-wave-text' : 'text-[#aaa]'}>{step.toolName}</span>
-      {filePath && <span className="text-[#d4d4d4] truncate max-w-[180px]">{filePath}</span>}
+      {isRunning ? <Loader2 className="size-2.5 animate-spin text-[var(--ws-007acc)] shrink-0" /> : <Cpu className="size-2.5 text-[var(--ws-888888)] shrink-0" />}
+      <span className={isRunning ? 'vibeforge-wave-text' : 'text-[var(--ws-aaaaaa)]'}>{step.toolName}</span>
+      {filePath && <span className="text-[var(--ws-d4d4d4)] truncate max-w-[180px]">{filePath}</span>}
     </div>
   );
 }
@@ -252,15 +255,15 @@ function ExploredGroup({ steps }: { steps: AgentStep[] }) {
   ].filter(Boolean);
   return (
     <div>
-      <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 py-1 text-[13px] text-[#8d8d8d] hover:text-[#d4d4d4]">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 py-1 text-[13px] text-[var(--ws-8d8d8d)] hover:text-[var(--ws-d4d4d4)]">
         {running ? <Loader2 className="size-3.5 animate-spin" /> : <ChevronRight className={`size-3.5 transition-transform ${open ? 'rotate-90' : ''}`} />}
         <span>{running ? 'Exploring' : 'Explored'}</span>
-        {bits.length > 0 && <span className="truncate text-[#6e6e6e]">{bits.join(' · ')}</span>}
+        {bits.length > 0 && <span className="truncate text-[var(--ws-6e6e6e)]">{bits.join(' · ')}</span>}
       </button>
       {open && (
         <div className="mb-1 flex flex-col pl-5">
           {steps.map((step, idx) => (
-            <span key={idx} className="truncate py-0.5 font-mono text-[12px] text-[#9a9a9a]">{fileLabel(step)}</span>
+            <span key={idx} className="truncate py-0.5 font-mono text-[12px] text-[var(--ws-9a9a9a)]">{fileLabel(step)}</span>
           ))}
         </div>
       )}
@@ -276,13 +279,13 @@ function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void 
   if (!Array.isArray(data?.phases) || !data.phases.length) return null;
   return (
     <div className="mb-4 overflow-hidden rounded-xl border border-amber-400/30 bg-amber-950/30">
-      <div className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2">
+      <div className="flex items-center justify-between gap-3 border-b border-ws-ink/10 px-3 py-2">
         <div>
-          <p className="text-[13px] font-medium text-amber-200">Plan</p>
-          {data.objective && <p className="text-[12px] text-[#8a8a8a]">{data.objective}</p>}
+          <p className="text-[13px] font-medium text-amber-700 dark:text-amber-200">Plan</p>
+          {data.objective && <p className="text-[12px] text-[var(--ws-8a8a8a)]">{data.objective}</p>}
         </div>
         {onBuild && (
-          <button type="button" onClick={onBuild} className="shrink-0 rounded-full bg-white px-3 py-1 text-[12px] font-medium text-black">
+          <button type="button" onClick={onBuild} className="shrink-0 rounded-full bg-primary px-3 py-1 text-[12px] font-medium text-primary-foreground">
             Build
           </button>
         )}
@@ -290,20 +293,20 @@ function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void 
       <div className="flex flex-col gap-3 px-3 py-3">
         {data.phases.map((phase, i) => (
           <div key={i}>
-            <p className="text-[13px] text-[#e8e8e8]">{phase.name}</p>
+            <p className="text-[13px] text-[var(--ws-e8e8e8)]">{phase.name}</p>
             <div className="mt-1 flex flex-col">
               {(phase.tasks || []).map((task, j) => (
-                <div key={j} className="flex items-center gap-2 py-0.5 text-[13px] text-[#bdbdbd]">
-                  <span className="size-1.5 rounded-full bg-[#6a6a6a]" />
+                <div key={j} className="flex items-center gap-2 py-0.5 text-[13px] text-[var(--ws-bdbdbd)]">
+                  <span className="size-1.5 rounded-full bg-[var(--ws-6a6a6a)]" />
                   <span className="truncate">{task.title}</span>
-                  {task.estimate_hours ? <span className="ml-auto text-[11px] text-[#6a6a6a]">{task.estimate_hours}h</span> : null}
+                  {task.estimate_hours ? <span className="ml-auto text-[11px] text-[var(--ws-6a6a6a)]">{task.estimate_hours}h</span> : null}
                 </div>
               ))}
             </div>
           </div>
         ))}
         {(data.estimated_effort || data.risks) && (
-          <p className="text-[12px] text-[#8a8a8a]">
+          <p className="text-[12px] text-[var(--ws-8a8a8a)]">
             {[data.estimated_effort, data.risks].filter(Boolean).join(' · ')}
           </p>
         )}
@@ -312,16 +315,28 @@ function PlanCard({ content, onBuild }: { content: string; onBuild?: () => void 
   );
 }
 
-export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, isLast, onBuildPlan, onEdit, workedLabel, mode, onOpenChange }: { role: string; mode?: AgentMode; onOpenChange?: (change: AgentFileChange) => void; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean; onBuildPlan?: () => void; onEdit?: () => void; workedLabel?: string }) {
+export const AiMessageBubble = memo(function AiMessageBubble({ role, content, steps, isLast, onBuildPlan, onEdit, workedLabel, mode, onOpenChange, attachments }: { role: string; attachments?: AiAttachmentMeta[]; mode?: AgentMode; onOpenChange?: (change: AgentFileChange) => void; content: string; steps?: AgentStep[]; model?: string; provider?: string; isLast?: boolean; onBuildPlan?: () => void; onEdit?: () => void; workedLabel?: string }) {
   const isUser = role === 'user';
   const isSystem = role === 'system';
 
   if (isUser) {
     return (
-      <div className="relative rounded-xl border border-white/10 bg-[#1a1a1a] px-3.5 py-2.5 pr-8 text-[14px] leading-relaxed text-[#f3f3f3]">
-        <p className="whitespace-pre-wrap break-words">{content}</p>
+      <div className="relative rounded-xl border border-ws-ink/10 bg-[var(--ws-1a1a1a)] px-3.5 py-2.5 pr-8 text-[14px] leading-relaxed text-[var(--ws-f3f3f3)]">
+        {attachments?.length ? (
+          <div className="mb-2 flex flex-wrap gap-1.5" data-message-attachments>
+            {attachments.map((item) => item.thumbnail ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a small data-URL thumbnail kept in the transcript
+              <img key={item.id} src={item.thumbnail} alt={item.name} title={item.name} data-attachment-thumbnail={item.name} className="size-14 rounded-md border border-ws-ink/10 object-cover" />
+            ) : (
+              <span key={item.id} title={`${item.name} · ${item.mimeType}`} data-attachment-chip={item.name} className="flex h-7 max-w-[180px] items-center gap-1 rounded-md border border-ws-ink/10 px-2 text-[12px] text-[var(--ws-a8a8a8)]">
+                <Paperclip className="size-3 shrink-0" /><span className="truncate">{item.name}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <p className="whitespace-pre-wrap break-words">{attachments?.length ? withoutAttachedNote(content) : content}</p>
         {onEdit && (
-          <button type="button" title="Edit message" onClick={onEdit} className="absolute bottom-2 right-2 rounded p-0.5 text-[#8a8a8a] hover:bg-white/10 hover:text-white">
+          <button type="button" title="Edit message" onClick={onEdit} className="absolute bottom-2 right-2 rounded p-0.5 text-[var(--ws-8a8a8a)] hover:bg-ws-ink/10 hover:text-ws-ink">
             <CornerUpLeft className="size-3.5" />
           </button>
         )}
@@ -332,7 +347,7 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
   if (isSystem) {
     return (
       <div className="flex justify-center">
-        <div className="rounded-full px-3 py-1 text-[12px] text-[#8a8a8a]">
+        <div className="rounded-full px-3 py-1 text-[12px] text-[var(--ws-8a8a8a)]">
           {content}
         </div>
       </div>
@@ -340,7 +355,7 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
   }
 
   return (
-    <div className="min-w-0 text-[14px] leading-relaxed text-[#e8e8e8]">
+    <div className="min-w-0 text-[14px] leading-relaxed text-[var(--ws-e8e8e8)]">
       {mode && <span className={`mb-2 inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium ${agentModes[mode].accent} ${agentModes[mode].text}`}>
         <span aria-hidden="true">{agentModes[mode].glyph}</span>{agentModes[mode].label}
       </span>}
@@ -380,16 +395,16 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
           <>
             <PlanCard content={content} onBuild={onBuildPlan} />
             {cleanContent ? (
-              <div className="prose prose-invert prose-ide max-w-none text-[#e8e8e8] [&_code]:text-[#e8c4a0] [&_pre]:bg-[#141414] [&_pre]:border [&_pre]:border-white/10 [&_pre]:rounded-xl [&_h1]:text-[#f3f3f3] [&_h2]:text-[#f3f3f3] [&_h3]:text-[#f3f3f3] [&_blockquote]:border-white/15 [&_strong]:text-white [&_a]:text-[#8ec8ff] [&_p]:text-[#e8e8e8] [&_li]:text-[#e8e8e8] overflow-hidden break-words">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{cleanContent}</ReactMarkdown>
+              <div className="prose dark:prose-invert prose-ide max-w-none text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)] overflow-hidden break-words">
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{cleanContent}</ReactMarkdown>
               </div>
             ) : null}
           </>
         );
       })()}
 
-      {isLast && !content && <p className="text-[13px] text-[#8a8a8a]">Thinking</p>}
-      {workedLabel && <p className="mt-3 text-[13px] text-[#8a8a8a]">{workedLabel}</p>}
+      {isLast && !content && <p className="text-[13px] text-[var(--ws-8a8a8a)]">Thinking</p>}
+      {workedLabel && <p className="mt-3 text-[13px] text-[var(--ws-8a8a8a)]">{workedLabel}</p>}
     </div>
   );
 });

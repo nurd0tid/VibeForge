@@ -1,0 +1,55 @@
+{
+  "reference": "docs/overview/evidence/acceptance/reference/finance-app-reference.png",
+  "threshold": 40,
+  "window": 8,
+  "screens": {
+    "home": {
+      "mae": 33.52,
+      "mismatch_pct": 22.12,
+      "ssim": 0.5849,
+      "export": "docs/overview/evidence/acceptance/builder-finance-semantic/web-runtime/375x812/Home.png",
+      "reference_rect": [
+        140,
+        235,
+        506,
+        1097
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    },
+    "live-chart": {
+      "mae": 30.99,
+      "mismatch_pct": 22.39,
+      "ssim": 0.7023,
+      "export": "docs/overview/evidence/acceptance/builder-finance-semantic/web-runtime/375x812/Live Chart.png",
+      "reference_rect": [
+        745,
+        166,
+        506,
+        1097
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    },
+    "deposit": {
+      "mae": 14.57,
+      "mismatch_pct": 10.08,
+      "ssim": 0.6988,
+      "export": "docs/overview/evidence/acceptance/builder-finance-semantic/web-runtime/375x812/Deposit.png",
+      "reference_rect": [
+        1350,
+        235,
+        506,
+        1097
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  }
+}

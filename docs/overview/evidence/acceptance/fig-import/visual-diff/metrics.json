@@ -1,0 +1,23 @@
+{
+  "reference": "medium-complex-thumbnail.png (thumbnail.png inside scripts/fixtures/fig/openfig-medium-complex.fig)",
+  "threshold": 40,
+  "window": 8,
+  "screens": {
+    "greatseal": {
+      "mae": 29.88,
+      "mismatch_pct": 49.42,
+      "ssim": 0.5652,
+      "export": "GreatSeal@2x.png exported via scripts/desktop-design-export.mjs (1x copy: greatseal-export-1x.png)",
+      "reference_rect": [
+        0,
+        0,
+        400,
+        333
+      ],
+      "viewport": [
+        365,
+        304
+      ]
+    }
+  }
+}

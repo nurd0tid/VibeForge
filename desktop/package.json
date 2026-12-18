@@ -3,7 +3,11 @@
   "version": "0.1.18",
   "private": true,
   "description": "VibeForge desktop",
-  "author": "nurd0tid",
+  "author": {
+    "name": "Muhamad Nur",
+    "url": "https://github.com/nurd0tid"
+  },
+  "license": "MIT",
   "main": "main.cjs",
   "dependencies": {
     "electron-updater": "6.8.11"

@@ -26,7 +26,7 @@ Do not expose secrets, credentials, internal paths, or personal user data in:
 ## AI Provider Security
 
 - API keys (OpenAI, Anthropic, Gemini, etc.) must be stored locally.
-- Configuration resides in `.vibeforge/providers.json` or `.env.local`.
+- Configuration resides in `providers.local.json` (desktop user data folder, or `.vibeforge/providers.local.json` in development) or `.env.local`.
 - No keys are sent to a remote proxy or telemetry server. The Next.js API route communicates directly with the provider endpoint.
 
 ## File System Protections

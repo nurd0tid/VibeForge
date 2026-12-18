@@ -1,0 +1,238 @@
+'use client';
+
+import { z } from 'zod';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { builderRequest, type BuilderView, type GenerateResult } from '@/features/flutter-builder/client';
+import {
+  applyOperations, BuilderError, insertionTarget, parentOf, registry, starterOperations, widgetDef,
+  type BuilderDocument, type BuilderOperation, type Page, type PropValue,
+} from '@/lib/flutter-builder/model';
+import { widgetTriggers } from '@/lib/flutter-builder/logic';
+import { diagnose } from '@/lib/flutter-builder/diagnostics';
+import { generate } from '@/lib/flutter-builder/dart';
+import { useAgentWorkbench, type AgentTool, type ToolOutcome } from '../registry';
+
+/** Agent tools for the Flutter Builder. Changes run through `applyOperations` and the Builder's save / undo history. */
+type BuilderAgentState = {
+  projectPath: string;
+  page: Page | undefined;
+  selectedId: string | undefined;
+  setSelected: (id: string | undefined) => void;
+};
+
+const propValue = z.union([z.string().max(4000), z.number(), z.boolean(), z.null()]);
+const literal = z.union([z.string().max(500), z.number(), z.boolean()]);
+/** The actions an agent may set; each is one of the Builder's own action types. */
+const agentAction = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('navigate'), page: z.string().max(80).describe('Target page id or page name') }),
+  z.object({ type: z.literal('back') }),
+  z.object({ type: z.literal('snackBar'), message: literal }),
+  z.object({ type: z.literal('alertDialog'), title: literal, message: literal, dismiss: z.string().min(1).max(40).default('OK') }),
+]);
+
+function treeOf(document: BuilderDocument, rootId: string, depth = 0, budget = { left: 200 }): unknown {
+  const widget = document.widgets[rootId];
+  if (!widget || budget.left-- <= 0) return { id: rootId, truncated: true };
+  const def = widgetDef(widget.type);
+  const props = Object.fromEntries(Object.entries(widget.props).filter(([name, value]) => value !== null && def?.props.find((prop) => prop.name === name)?.default !== value).slice(0, 12));
+  return {
+    id: rootId, type: widget.type, ...(widget.name ? { name: widget.name } : {}), ...(Object.keys(props).length ? { props } : {}),
+    ...(widget.actions ? { actions: Object.keys(widget.actions) } : {}),
+    ...(widget.children.length ? { children: depth > 12 ? `${widget.children.length} more levels hidden` : widget.children.map((child) => treeOf(document, child, depth + 1, budget)) } : {}),
+  };
+}
+
+function builderTools(state: BuilderAgentState, queryClient: QueryClient): AgentTool[] {
+  const key = ['flutter-builder', state.projectPath];
+  const view = () => queryClient.getQueryData<BuilderView>(key);
+  const documentOrFail = () => {
+    const document = view()?.document;
+    if (!document) throw new Error('This project has no Builder app yet. Ask the user to create one in the Flutter Builder.');
+    return document;
+  };
+  const currentPage = (document: BuilderDocument) => (state.page && (document.pages.some((page) => page.id === state.page!.id) || document.components?.some((component) => component.id === state.page!.id)) ? state.page : undefined)
+    ?? document.pages.find((page) => page.id === document.startPageId);
+  async function apply(operations: BuilderOperation[], label: string, select?: string): Promise<{ document: BuilderDocument; undo: ToolOutcome['undo'] }> {
+    const document = documentOrFail();
+    let next: BuilderDocument;
+    try { next = applyOperations(document, operations); } catch (error) {
+      throw new Error(error instanceof BuilderError ? error.message : 'That change could not be applied.');
+    }
+    const saved = await builderRequest<BuilderView>({ action: 'save', projectPath: state.projectPath, revision: document.revision, document: next });
+    queryClient.setQueryData(key, saved);
+    if (select) state.setSelected(select);
+    const revision = saved.document?.revision;
+    return {
+      document: saved.document!,
+      undo: {
+        label: `Undo ${label}`,
+        run: async () => {
+          const now = view()?.document;
+          if (!now || now.revision !== revision) throw new Error('The app changed after this action. Use Undo in the Builder to step back through later edits first.');
+          const undone = await builderRequest<BuilderView>({ action: 'undo', projectPath: state.projectPath, revision });
+          queryClient.setQueryData(key, undone);
+          return `${label} was undone.`;
+        },
+      },
+    };
+  }
+  const widgetOrFail = (document: BuilderDocument, id: string) => document.widgets[id] ?? (() => { throw new Error(`No widget with id ${id}.`); })();
+
+  const readPage: AgentTool<{ pageId?: string }> = {
+    name: 'builder_read_page', risk: 'read',
+    description: 'Read the widget tree of the page being edited (or pageId): ids, types, names, non-default properties and action triggers.',
+    input: z.object({ pageId: z.string().max(80).optional() }),
+    run: async ({ pageId }) => {
+      const document = documentOrFail();
+      const page = pageId ? document.pages.find((candidate) => candidate.id === pageId || candidate.name === pageId) : currentPage(document);
+      if (!page) throw new Error(`No page ${pageId}.`);
+      return { output: { app: document.appName, page: { id: page.id, name: page.name, route: page.route }, pages: document.pages.map((candidate) => ({ id: candidate.id, name: candidate.name })), tree: treeOf(document, page.rootId) } };
+    },
+  };
+
+  const listTypes: AgentTool<{ category?: string; type?: string }> = {
+    name: 'builder_list_widget_types', risk: 'read',
+    description: 'List widget types the Builder supports (optionally one category), or the properties of one type with defaults and allowed values.',
+    input: z.object({ category: z.enum(['Layout', 'Base', 'Form', 'Navigation', 'Page', 'Component']).optional(), type: z.string().max(60).optional() }),
+    run: async ({ category, type }) => {
+      if (type) {
+        const def = widgetDef(type);
+        if (!def) throw new Error(`Unknown widget type ${type}.`);
+        return { output: { type: def.type, children: def.children, parents: def.parents, triggers: widgetTriggers[def.type] ?? [], props: def.props.map((prop) => ({ name: prop.name, type: prop.type, default: prop.default, ...(prop.options ? { options: prop.options } : {}), ...(prop.min !== undefined ? { min: prop.min } : {}), ...(prop.max !== undefined ? { max: prop.max } : {}) })) } };
+      }
+      return { output: registry.filter((def) => !def.slot && (!category || def.category === category)).map((def) => ({ type: def.type, category: def.category, children: def.children })) };
+    },
+  };
+
+  const addWidget: AgentTool<{ widgetType: string; parentId?: string; index?: number; props?: Record<string, PropValue> }> = {
+    name: 'builder_add_widget', risk: 'write',
+    description: 'Add a widget. Without parentId it goes into the selected widget, or beside it when the selection has no room, as the palette does.',
+    input: z.object({ widgetType: z.string().max(60), parentId: z.string().max(80).optional(), index: z.number().int().min(0).max(5000).optional(), props: z.record(z.string(), propValue).optional() }),
+    preview: (input) => `Add ${input.widgetType}${input.props ? ` with ${Object.keys(input.props).join(', ')}` : ''}`,
+    run: async ({ widgetType, parentId, index, props }) => {
+      const document = documentOrFail();
+      const def = widgetDef(widgetType);
+      if (!def || def.slot) throw new Error(`Unknown widget type ${widgetType}. Use builder_list_widget_types.`);
+      const unknown = Object.keys(props ?? {}).filter((name) => !def.props.some((prop) => prop.name === name));
+      if (unknown.length) throw new Error(`${widgetType} has no properties named ${unknown.join(', ')}.`);
+      let target: { parentId: string; index?: number } | undefined;
+      if (parentId) { widgetOrFail(document, parentId); target = { parentId, index }; }
+      else {
+        const page = currentPage(document);
+        const anchor = state.selectedId && document.widgets[state.selectedId] ? state.selectedId : page?.rootId;
+        target = anchor ? insertionTarget(document, anchor, widgetType) : undefined;
+      }
+      if (!target) throw new Error(`${def.label} cannot go here. Select or name a container with room for it.`);
+      const id = crypto.randomUUID();
+      const { document: next, undo } = await apply([{ type: 'addWidget', id, widgetType, parentId: target.parentId, ...(target.index !== undefined ? { index: target.index } : {}), ...(props ? { props } : {}) }, ...starterOperations(widgetType, id)], `add ${def.label}`, id);
+      return { output: { added: { id, type: widgetType, parentId: target.parentId, props: next.widgets[id]?.props } }, undo };
+    },
+  };
+
+  const setProperty: AgentTool<{ id: string; props: Record<string, PropValue> }> = {
+    name: 'builder_set_property', risk: 'write',
+    description: 'Set one or more properties of a widget (names and values as listed by builder_list_widget_types).',
+    input: z.object({ id: z.string().max(80), props: z.record(z.string(), propValue).refine((value) => Object.keys(value).length > 0, 'Name at least one property.') }),
+    preview: (input) => `Set ${Object.entries(input.props).map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(', ')}`,
+    run: async ({ id, props }) => {
+      const document = documentOrFail();
+      const widget = widgetOrFail(document, id);
+      const def = widgetDef(widget.type);
+      const unknown = Object.keys(props).filter((name) => !def?.props.some((prop) => prop.name === name));
+      if (unknown.length) throw new Error(`${widget.type} has no properties named ${unknown.join(', ')}.`);
+      const { document: next, undo } = await apply([{ type: 'updateProps', id, props }], `set ${Object.keys(props).join(', ')}`, id);
+      return { output: { updated: { id, type: widget.type, props: Object.fromEntries(Object.keys(props).map((name) => [name, next.widgets[id]?.props[name]])) } }, undo };
+    },
+  };
+
+  const setAction: AgentTool<{ id: string; trigger: string; actions: z.infer<typeof agentAction>[] }> = {
+    name: 'builder_set_action', risk: 'write',
+    description: 'Replace the actions a widget runs on a trigger (for example onTap): navigate to a page, back, snackBar, alertDialog. An empty list removes them.',
+    input: z.object({ id: z.string().max(80), trigger: z.string().max(40), actions: z.array(agentAction).max(20) }),
+    preview: (input) => `${input.trigger}: ${input.actions.map((action) => action.type).join(' → ') || 'no actions'}`,
+    run: async ({ id, trigger, actions }) => {
+      const document = documentOrFail();
+      const widget = widgetOrFail(document, id);
+      const triggers = widgetTriggers[widget.type] ?? [];
+      if (!triggers.includes(trigger)) throw new Error(`${widget.type} has ${triggers.length ? `only these triggers: ${triggers.join(', ')}` : 'no action triggers'}.`);
+      const converted = actions.map((action) => {
+        if (action.type === 'navigate') {
+          const page = document.pages.find((candidate) => candidate.id === action.page || candidate.name === action.page);
+          if (!page) throw new Error(`No page ${action.page}.`);
+          return { type: 'navigate' as const, page: page.id };
+        }
+        if (action.type === 'snackBar') return { type: 'snackBar' as const, message: { literal: action.message } };
+        if (action.type === 'alertDialog') return { type: 'alertDialog' as const, title: { literal: action.title }, message: { literal: action.message }, dismiss: action.dismiss };
+        return { type: 'back' as const };
+      });
+      const { undo } = await apply([{ type: 'setActions', id, trigger, actions: converted }], `set ${trigger} actions`, id);
+      return { output: { updated: { id, trigger, actions: converted.map((action) => action.type) } }, undo };
+    },
+  };
+
+  const removeWidget: AgentTool<{ id: string }> = {
+    name: 'builder_remove_widget', risk: 'destructive',
+    description: 'Remove a widget and its children. Always asks the user first; can be undone.',
+    input: z.object({ id: z.string().max(80) }),
+    preview: (input) => { const widget = view()?.document?.widgets[input.id]; return `Remove ${widget?.type ?? 'widget'} ${widget?.name ?? input.id} and its children`; },
+    run: async ({ id }) => {
+      const document = documentOrFail();
+      const widget = widgetOrFail(document, id);
+      const parent = parentOf(document, id);
+      if (!parent) throw new Error('A page root cannot be removed.');
+      const { undo } = await apply([{ type: 'removeWidget', id }], `remove ${widget.type}`, parent);
+      return { output: { removed: { id, type: widget.type } }, undo };
+    },
+  };
+
+  const analyze: AgentTool<Record<string, never>> = {
+    name: 'builder_analyze', risk: 'read',
+    description: 'Check the app for layout problems Flutter would report at runtime (overflow, unbounded sizes, invalid combinations).',
+    input: z.object({}),
+    run: async () => {
+      const issues = diagnose(documentOrFail());
+      return { output: { issues: issues.slice(0, 50), count: issues.length } };
+    },
+  };
+
+  const generateCode: AgentTool<Record<string, never>> = {
+    name: 'builder_generate_code', risk: 'write',
+    description: 'Generate the Flutter (Dart) source into lib/vibeforge of the project. Files edited by hand are never overwritten; conflicts are reported.',
+    input: z.object({}),
+    preview: () => 'Write generated Dart files to lib/vibeforge',
+    run: async () => {
+      const result = await builderRequest<GenerateResult>({ action: 'generate', projectPath: state.projectPath, files: generate(documentOrFail()) });
+      return {
+        output: {
+          written: result.written, unchanged: result.unchanged.length, removed: result.removed,
+          conflicts: result.conflicts.map((conflict) => ({ path: conflict.path, reason: conflict.reason })),
+          missingDependencies: result.missingDependencies ?? [], formatted: result.formatted,
+        },
+        isError: result.conflicts.length > 0 || Boolean(result.missingDependencies?.length),
+      };
+    },
+  };
+
+  return [readPage, listTypes, analyze, addWidget, setProperty, setAction, generateCode, removeWidget];
+}
+
+export function useBuilderAgent(state: BuilderAgentState) {
+  const queryClient = useQueryClient();
+  useAgentWorkbench('flutter-builder', {
+    label: 'Flutter Builder',
+    context: () => {
+      const document = queryClient.getQueryData<BuilderView>(['flutter-builder', state.projectPath])?.document;
+      if (!document) return { project: state.projectPath, app: null, note: 'No Builder app in this project yet.' };
+      const page = state.page ?? document.pages.find((candidate) => candidate.id === document.startPageId);
+      const selected = state.selectedId ? document.widgets[state.selectedId] : undefined;
+      return {
+        project: state.projectPath, app: document.appName, revision: document.revision,
+        page: page ? { id: page.id, name: page.name, rootId: page.rootId } : null,
+        pages: document.pages.map((candidate) => ({ id: candidate.id, name: candidate.name })),
+        selected: selected ? { id: state.selectedId, type: selected.type, name: selected.name, props: selected.props, triggers: widgetTriggers[selected.type] ?? [] } : null,
+        widgetCount: Object.keys(document.widgets).length,
+      };
+    },
+    tools: builderTools(state, queryClient),
+  });
+}

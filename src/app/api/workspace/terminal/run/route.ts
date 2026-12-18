@@ -3,6 +3,7 @@ import { spawn } from 'child_process';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
+import { childEnvironment } from '@/lib/child-env';
 
 const RUNNING_PROCESSES = new Map<string, ReturnType<typeof spawn>>();
 
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
 
     const stream = new ReadableStream({
       start(controller) {
-        const emit = (event: string, data: any) => {
+        const emit = (event: string, data: unknown) => {
           try {
             controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
           } catch {}
@@ -62,8 +63,7 @@ export async function POST(request: NextRequest) {
           ? ['-NoLogo', '-NonInteractive', '-Command', command]
           : [task ? '-lc' : '-c', command];
 
-        const childEnv = { ...process.env };
-        delete childEnv['PORT'];
+        const childEnv = childEnvironment();
 
         const child = spawn(shell, args, {
           cwd: cwd && cwd.trim() ? cwd.trim() : undefined,

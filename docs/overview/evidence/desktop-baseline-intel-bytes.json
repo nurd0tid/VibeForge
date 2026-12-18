@@ -1,0 +1,235 @@
+{
+  "regularFileBytes": 473052444,
+  "allocatedBytes": 506216448,
+  "symlinks": 14,
+  "files": 4570,
+  "groups": {
+    "Electron framework": 266954508,
+    "server/node_modules": 110064373,
+    "server/.next/node_modules": 73706704,
+    "server/.next/server": 7675487,
+    "desktop other": 7666592,
+    "server/.next/static": 3423037,
+    "server/other": 1965566,
+    "server/public": 889420,
+    "server/docs": 686207,
+    "app.asar": 20550
+  },
+  "largest": [
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework",
+      "bytes": 224109944
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/@img/sharp-libvips-darwin-x64/lib/libvips-cpp.8.17.3.dylib",
+      "bytes": 17990464
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/resources.pak",
+      "bytes": 13192825
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/icudtl.dat",
+      "bytes": 10824576
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/conpty.pdb",
+      "bytes": 6467584
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/conpty.pdb",
+      "bytes": 6467584
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/pty.pdb",
+      "bytes": 6279168
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/pty.pdb",
+      "bytes": 6279168
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/winpty-agent.pdb",
+      "bytes": 6090752
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/winpty-agent.pdb",
+      "bytes": 6090752
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/conpty.pdb",
+      "bytes": 6066176
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/conpty.pdb",
+      "bytes": 6066176
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/pty.pdb",
+      "bytes": 5902336
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/pty.pdb",
+      "bytes": 5902336
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/winpty-agent.pdb",
+      "bytes": 5648384
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/winpty-agent.pdb",
+      "bytes": 5648384
+    },
+    {
+      "path": "Contents/Resources/LICENSES.chromium.html",
+      "bytes": 5608861
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/winpty.pdb",
+      "bytes": 5369856
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/winpty.pdb",
+      "bytes": 5369856
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/winpty.pdb",
+      "bytes": 4952064
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/winpty.pdb",
+      "bytes": 4952064
+    },
+    {
+      "path": "Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib",
+      "bytes": 4481584
+    },
+    {
+      "path": "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/conpty_console_list.pdb",
+      "bytes": 4313088
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/conpty_console_list.pdb",
+      "bytes": 4313088
+    },
+    {
+      "path": "Contents/Resources/server/node_modules/next/dist/server/capsize-font-metrics.json",
+      "bytes": 4301622
+    }
+  ],
+  "duplicateBytes": 73927503,
+  "largestDuplicateGroups": [
+    {
+      "redundantBytes": 6467584,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/conpty.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/conpty.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 6279168,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/pty.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/pty.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 6090752,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/winpty-agent.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/winpty-agent.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 6066176,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/conpty.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/conpty.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 5902336,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/pty.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/pty.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 5648384,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/winpty-agent.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/winpty-agent.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 5369856,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/winpty.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/winpty.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 4952064,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/winpty.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/winpty.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 4313088,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/conpty_console_list.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/conpty_console_list.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 4231168,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/conpty_console_list.pdb",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/conpty_console_list.pdb"
+      ]
+    },
+    {
+      "redundantBytes": 1825797,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/prettier-e89628bf3b9fa317/plugins/flow.js",
+        "Contents/Resources/server/node_modules/prettier/plugins/flow.js"
+      ]
+    },
+    {
+      "redundantBytes": 1825397,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/prettier-e89628bf3b9fa317/plugins/flow.mjs",
+        "Contents/Resources/server/node_modules/prettier/plugins/flow.mjs"
+      ]
+    },
+    {
+      "redundantBytes": 1194024,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-arm64/conpty/OpenConsole.exe",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe"
+      ]
+    },
+    {
+      "redundantBytes": 1148448,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/node-pty-c710df912a232c01/prebuilds/win32-x64/conpty/OpenConsole.exe",
+        "Contents/Resources/server/node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe"
+      ]
+    },
+    {
+      "redundantBytes": 905822,
+      "paths": [
+        "Contents/Resources/server/.next/node_modules/prettier-e89628bf3b9fa317/plugins/typescript.js",
+        "Contents/Resources/server/node_modules/prettier/plugins/typescript.js"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "VibeForge-0.1.18-mac.dmg",
+      "bytes": 177633268,
+      "sha256": "592ad65b54161d3d8557586ffa41c9f6866459dd972d1c75d4b702e2d4c88f1a"
+    }
+  ]
+}

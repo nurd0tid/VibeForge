@@ -43,3 +43,15 @@ All interaction with NocoDB must occur through the server-side client wrapper lo
 - The wrapper handles authentication headers automatically.
 - The wrapper normalizes responses and error handling.
 - Always use the helper functions from `src/lib/nocodb-fields.ts` to extract values by their Title Case keys.
+
+---
+
+## 5. Persistence Rules
+
+This section absorbs the former `docs/agent/NOCODB_PERSISTENCE.md`.
+
+- NocoDB is optional. Without a connection, the workspace, providers and visual tools still work; Projects, Tasks, Planner and Schedule stay empty.
+- Core tables include `projects`, `tasks`, `task_plans`, `schedules`, `daily_logs`, `weekly_logs`, `agent_runs` and `providers`; [the schema](nocodb-schema.md) lists every table and column.
+- All CRUD operations go through the VibeForge `/api/` routes, never directly from the client to NocoDB.
+- NocoDB REST API v1 returns JSON keyed by column **Title** (often Title Case with spaces). Do not assume snake_case or camelCase keys: check both `record.field_name` and `record['Field Name']`, using `getField()` and `getFieldBool()`.
+- Retry transient failures where safe, and surface clear, readable errors instead of generic crash screens.

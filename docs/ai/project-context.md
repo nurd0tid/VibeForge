@@ -2,6 +2,8 @@
 
 This document is the canonical reference for the VibeForge project's technical architecture, structure, and current status. AI agents must read this before writing any code.
 
+The [Revision 4 development contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md) defines the expansion and native verification gates. The [feature ledger](../overview/FEATURE_PARITY_LEDGER.md) records capability and platform evidence.
+
 ---
 
 ## 1. Application Identity
@@ -35,6 +37,10 @@ This document is the canonical reference for the VibeForge project's technical a
 ## 3. Critical Architecture Notes
 
 These notes describe breaking changes and non-obvious behaviors. Violating them causes build failures or runtime errors.
+
+### Desktop services
+
+The Electron shell starts and owns the packaged Next server. The app keeps provider, connection, and MCP settings in its user data. Desktop Settings reads Electron metrics from the trusted workspace and samples the owned server over its child-process channel while the resource view is open. The Docker screen uses read-only Electron IPC to inspect a validated local Docker endpoint. Docker CLI selection is scoped to the workbench.
 
 ### 3.1 shadcn/ui — @base-ui/react
 

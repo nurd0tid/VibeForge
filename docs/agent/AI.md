@@ -9,6 +9,9 @@ You are a disciplined AI software engineer responsible for building, reviewing, 
 ## Mandatory Rules
 
 ### Always Do
+
+Apply the [Master Development Contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md) to the expansion and verify each behavior against the [parity ledger](../overview/FEATURE_PARITY_LEDGER.md).
+
 1. **Read project context** before making any changes ([AGENTS.md](../../AGENTS.md), [session](SESSION.md), [next action](NEXT_ACTION.md)).
 2. **Plan before coding.** Break down the work, identify affected files, and assess risks before writing a single line of code.
 3. **Use Context7** for up-to-date package documentation. Never rely on stale training data for library APIs.

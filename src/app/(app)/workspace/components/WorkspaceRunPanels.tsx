@@ -6,8 +6,8 @@ import { parseWorkspaceProblem, type WorkspaceProblem } from '@/lib/workspace-di
 import { subscribeAgentTerminal } from '@/features/terminal/agent-output';
 import type { AiMessage, ChatSession } from '@/stores/workspace.store';
 
-const ansi = /\u001b\[[0-9;?]*[ -/]*[@-~]/g; // eslint-disable-line no-control-regex
-const button = 'flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs text-neutral-200 hover:bg-white/10 disabled:opacity-40';
+const ansi = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;  
+const button = 'flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs text-[var(--ws-e6e6e6)] hover:bg-ws-ink/10 disabled:opacity-40';
 
 export function panelMatch(text: string, query: string) {
   const parts = query.trim().split(/\s+/).filter(Boolean);
@@ -35,12 +35,10 @@ export function useWorkspaceChecks(project: string) {
   const [problems, setProblems] = useState<WorkspaceProblem[]>([]);
   const [running, setRunning] = useState(false);
 
-  useEffect(() => {
-    setOutput('');
-    setProblems([]);
-    setRunning(false);
-    return () => { active.current?.abort(); active.current = null; };
-  }, [project]);
+  // Another project starts with empty results (adjusted while rendering); its running check is cancelled below.
+  const [resultsFor, setResultsFor] = useState(project);
+  if (resultsFor !== project) { setResultsFor(project); setOutput(''); setProblems([]); setRunning(false); }
+  useEffect(() => () => { active.current?.abort(); active.current = null; }, [project]);
 
   async function run(command: string) {
     if (!command.trim() || active.current || !project) return;
@@ -126,7 +124,7 @@ export function WorkspaceOutput({ project, checks, channel, query, locked, clear
   useEffect(() => { const element = display.current; if (element && locked) element.scrollTop = element.scrollHeight; }, [shown, locked]);
 
   return <div className="flex h-full min-h-0 flex-col">
-    <pre ref={display} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[13px] leading-5 text-[#cccccc]" aria-label="Command output">{shown || (channel === 'tasks' ? 'Run a workspace command to see its output.' : 'Agent command output will appear here.')}</pre>
+    <pre ref={display} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[13px] leading-5 text-[var(--ws-cccccc)]" aria-label="Command output">{shown || (channel === 'tasks' ? 'Run a workspace command to see its output.' : 'Agent command output will appear here.')}</pre>
   </div>;
 }
 
@@ -143,17 +141,19 @@ export function WorkspaceProblems({ project, editor, checks, query, severities, 
     groups.set(problem.file, list);
   }
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const skipCollapse = useRef(true);
+  // Compare with the last Collapse All seen, not a one-shot flag: a re-run effect (React strict mode) must not collapse.
+  const seenCollapse = useRef(collapseAll);
   const groupFiles = [...groups.keys()];
   useEffect(() => {
-    if (skipCollapse.current) { skipCollapse.current = false; return; }
+    if (seenCollapse.current === collapseAll) return;
+    seenCollapse.current = collapseAll;
     setClosed(Object.fromEntries(groupFiles.map((file) => [file, true])));
     // groupFiles is read when Collapse All is clicked, not on every list change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapseAll]);
 
   return <div className="flex h-full min-h-0 flex-col">
-    {!problems.length && <p className="px-3 py-1.5 text-[13px] text-[#858585]">{checks.running ? 'Analyzing workspace…' : 'No problems have been detected in the workspace.'}</p>}
+    {!problems.length && <p className="px-3 py-1.5 text-[13px] text-[var(--ws-858585)]">{checks.running ? 'Analyzing workspace…' : 'No problems have been detected in the workspace.'}</p>}
     <ul className="min-h-0 flex-1 overflow-auto">
       {[...groups.entries()].map(([file, items]) => {
         const label = relativePath(project, file);
@@ -161,18 +161,18 @@ export function WorkspaceProblems({ project, editor, checks, query, severities, 
         const dir = label.slice(0, Math.max(0, label.length - name.length)).replace(/\/$/, '');
         const open = !closed[file];
         return <li key={file}>
-          <button type="button" className="flex h-[22px] w-full items-center gap-1 px-2 text-left text-[13px] text-[#cccccc] hover:bg-white/[0.04]" onClick={() => setClosed((state) => ({ ...state, [file]: open }))}>
-            <ChevronRight className={`size-3.5 shrink-0 text-[#c8c8c8] ${open ? 'rotate-90' : ''}`} />
+          <button type="button" className="flex h-[22px] w-full items-center gap-1 px-2 text-left text-[13px] text-[var(--ws-cccccc)] hover:bg-ws-ink/[0.04]" onClick={() => setClosed((state) => ({ ...state, [file]: open }))}>
+            <ChevronRight className={`size-3.5 shrink-0 text-[var(--ws-c8c8c8)] ${open ? 'rotate-90' : ''}`} />
             <span className="shrink-0">{name}</span>
-            {dir && <span className="min-w-0 truncate text-[#858585]">{dir}</span>}
-            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#007acc] px-1 text-[10px] leading-none text-white">{items.length}</span>
+            {dir && <span className="min-w-0 truncate text-[var(--ws-858585)]">{dir}</span>}
+            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--ws-007acc)] px-1 text-[10px] leading-none text-white">{items.length}</span>
           </button>
           {open && items.map((problem, index) => {
             const Icon = problem.severity === 'error' ? AlertCircle : problem.severity === 'warning' ? AlertTriangle : Info;
-            return <button key={`${problem.source}:${problem.line}:${problem.column}:${index}`} type="button" className="flex h-[22px] w-full items-center gap-2 pl-7 pr-3 text-left text-[13px] hover:bg-white/[0.04]" onClick={() => onOpen(problem)}>
-              <Icon className={`size-3.5 shrink-0 ${problem.severity === 'error' ? 'text-[#f14c4c]' : problem.severity === 'warning' ? 'text-[#cca700]' : 'text-[#3794ff]'}`} />
-              <span className="min-w-0 flex-1 truncate text-[#cccccc]">{problem.message}</span>
-              <span className="shrink-0 text-[#858585]">Ln {problem.line}, Col {problem.column}</span>
+            return <button key={`${problem.source}:${problem.line}:${problem.column}:${index}`} type="button" className="flex h-[22px] w-full items-center gap-2 pl-7 pr-3 text-left text-[13px] hover:bg-ws-ink/[0.04]" onClick={() => onOpen(problem)}>
+              <Icon className={`size-3.5 shrink-0 ${problem.severity === 'error' ? 'text-[var(--ws-f14c4c)]' : problem.severity === 'warning' ? 'text-[var(--ws-cca700)]' : 'text-[var(--ws-3794ff)]'}`} />
+              <span className="min-w-0 flex-1 truncate text-[var(--ws-cccccc)]">{problem.message}</span>
+              <span className="shrink-0 text-[var(--ws-858585)]">Ln {problem.line}, Col {problem.column}</span>
             </button>;
           })}
         </li>;
@@ -188,15 +188,15 @@ export function WorkspaceAgentLogs({ project, sessions, activeId, activeMessages
     .filter((message) => message.role === 'assistant' && message.workspacePath === project && message.status)
     .map((message) => ({ session, message }))).sort((left, right) => (right.message.startedAt ?? '').localeCompare(left.message.startedAt ?? '')).slice(0, 40);
 
-  if (!runs.length) return <p className="p-3 text-xs text-neutral-400">No agent runs recorded for this project.</p>;
+  if (!runs.length) return <p className="p-3 text-xs text-[var(--ws-a3a3a3)]">No agent runs recorded for this project.</p>;
   return <div className="h-full overflow-auto px-2 py-1">
-    {runs.map(({ session, message }) => <details key={message.id} className="border-b border-white/10">
-      <summary className="cursor-pointer px-2 py-2 text-xs text-neutral-200">
-        <span className={message.status === 'failed' ? 'text-rose-300' : message.status === 'completed' ? 'text-emerald-300' : 'text-amber-200'}>{message.status}</span> · {session.title} · {message.mode ?? 'agent'}{message.model ? ` · ${message.model}` : ''}
+    {runs.map(({ session, message }) => <details key={message.id} className="border-b border-ws-ink/10">
+      <summary className="cursor-pointer px-2 py-2 text-xs text-[var(--ws-e6e6e6)]">
+        <span className={message.status === 'failed' ? 'text-rose-700 dark:text-rose-300' : message.status === 'completed' ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-200'}>{message.status}</span> · {session.title} · {message.mode ?? 'agent'}{message.model ? ` · ${message.model}` : ''}
       </summary>
       {(message.steps ?? []).filter((step) => step.type === 'tool_call').map((step, index) => <div key={step.toolId ?? index} className="flex gap-2 px-5 py-1 text-xs">
-        <span className="min-w-24 text-neutral-200">{step.toolName}</span><span className={step.isError ? 'text-rose-300' : 'text-neutral-400'}>{step.skipped ? 'Skipped' : step.needsApproval ? 'Awaiting approval' : step.isError ? 'Failed' : step.toolOutput ? 'Finished' : 'Started'}</span>
-        {step.toolName === 'run_command' && typeof step.toolArgs?.command === 'string' && <code className="truncate text-neutral-400">{step.toolArgs.command}</code>}
+        <span className="min-w-24 text-[var(--ws-e6e6e6)]">{step.toolName}</span><span className={step.isError ? 'text-rose-700 dark:text-rose-300' : 'text-[var(--ws-a3a3a3)]'}>{step.skipped ? 'Skipped' : step.needsApproval ? 'Awaiting approval' : step.isError ? 'Failed' : step.toolOutput ? 'Finished' : 'Started'}</span>
+        {step.toolName === 'run_command' && typeof step.toolArgs?.command === 'string' && <code className="truncate text-[var(--ws-a3a3a3)]">{step.toolArgs.command}</code>}
       </div>)}
       <button className={`${button} my-1 ml-3`} type="button" onClick={() => onSelect(session.id)}>Open chat</button>
     </details>)}

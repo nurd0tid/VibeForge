@@ -1,0 +1,23 @@
+PASS API Workbench opens with no project folder and offers New request and Import
+PASS a collection is created from the library
+PASS an environment with a masked secret variable is saved and becomes the active environment
+PASS {{variables}} resolve, the query table syncs with the URL, the secret bearer token reaches the server but is redacted from the response, and 3/3 tests pass
+PASS response views show per-test results and response headers
+PASS a saved request is renamed from the collection tree and its open tab follows
+PASS a folder request sends x-www-form-urlencoded data, skips disabled headers, validates JSON, warns on undefined variables and searches the response
+PASS a duplicated request sends multipart/form-data with a text field and a user-chosen file
+PASS an in-flight request is canceled, a per-request timeout fires, and a refused connection shows a clear error
+PASS the collection runner runs 3 requests in order: 5 tests passed, 0 failed, 0 errors
+PASS a collection exports as Postman v2.1 without secrets and imports back with its folder and 3 requests
+PASS the environment exports in Postman format with the secret value left empty
+PASS a pasted cURL command opens as a request, sends, and exports back to cURL
+PASS history reopens a sent request, and deleting a collection asks for confirmation first
+PASS one read-only GET to JSONPlaceholder returns todo 1
+
+15 API Workbench journeys passed in Electron (darwin x64).
+PASS after a restart the collection, folder, requests, open tabs, active environment and encrypted secret are restored and the saved request passes again
+
+1 API Workbench restart journeys passed in Electron (darwin x64).
+public GET https://jsonplaceholder.typicode.com/todos/1 -> 200
+fixture requests received: 10
+workspace.json and secrets.json contain no plaintext secret

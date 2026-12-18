@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Historical plan (archived in place on 15 December 2026).** This roadmap describes the original rebrand-to-deployment phases. Current scope and scheduling come from the [Revision 4 contract](VIBEFORGE_MASTER_CONTRACT_V4.md) (Sections 13, 28.2 and 37). Current status comes from the [feature parity ledger](FEATURE_PARITY_LEDGER.md) and [NEXT_ACTION.md](../agent/NEXT_ACTION.md). The phases are kept for provenance; none of their requirements were dropped.
+
 This document defines the phased development plan for VibeForge, from initial branding to production deployment.
 
 ---

@@ -1,0 +1,327 @@
+{
+  "machine": {
+    "arch": "x64",
+    "os": "24.6.0",
+    "logicalCpus": 12,
+    "ramBytes": 34359738368
+  },
+  "settleMs": 3000,
+  "intervalMs": 1000,
+  "samplesPerRun": 7,
+  "summary": {
+    "firstHttpMs": {
+      "p50": 1772,
+      "p95": 5783
+    },
+    "rendererRequestMs": {
+      "p50": 2107,
+      "p95": 6265
+    },
+    "idleFootprintMB": {
+      "p50": 220,
+      "p95": 227
+    },
+    "startupProcessTreeRssKiB": {
+      "p50": 484096,
+      "p95": 484260
+    },
+    "processTreeRssKiB": {
+      "p50": 458292,
+      "p95": 458896
+    },
+    "totalMachineCpuPercent": {
+      "p50": 0,
+      "p95": 0
+    }
+  },
+  "samples": [
+    {
+      "run": 1,
+      "profile": "/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-desktop-benchmark-Co91sR",
+      "firstHttpMs": 5783,
+      "rendererRequestMs": 6265,
+      "afterIdleBytes": 9585336,
+      "footprintMB": 220,
+      "startup": [
+        {
+          "elapsedMs": 8858,
+          "rssKiB": 487328,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 9930,
+          "rssKiB": 484260,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 11010,
+          "rssKiB": 484184,
+          "cpuSeconds": 4.09,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 12083,
+          "rssKiB": 484152,
+          "cpuSeconds": 4.09,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 13166,
+          "rssKiB": 484172,
+          "cpuSeconds": 4.1,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 14237,
+          "rssKiB": 480088,
+          "cpuSeconds": 4.11,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 15306,
+          "rssKiB": 480108,
+          "cpuSeconds": 4.12,
+          "processCount": 5
+        }
+      ],
+      "idle": [
+        {
+          "elapsedMs": 45066,
+          "rssKiB": 455048,
+          "cpuSeconds": 4.34,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 46130,
+          "rssKiB": 455056,
+          "cpuSeconds": 4.34,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 47198,
+          "rssKiB": 455056,
+          "cpuSeconds": 4.34,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 48262,
+          "rssKiB": 455056,
+          "cpuSeconds": 4.34,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 49326,
+          "rssKiB": 455056,
+          "cpuSeconds": 4.34,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 50392,
+          "rssKiB": 455056,
+          "cpuSeconds": 4.34,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 51457,
+          "rssKiB": 455056,
+          "cpuSeconds": 4.34,
+          "processCount": 5
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "profile": "/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-desktop-benchmark-nSGH7E",
+      "firstHttpMs": 1772,
+      "rendererRequestMs": 2107,
+      "afterIdleBytes": 9589557,
+      "footprintMB": 227,
+      "startup": [
+        {
+          "elapsedMs": 4841,
+          "rssKiB": 478500,
+          "cpuSeconds": 3.79,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 5906,
+          "rssKiB": 478508,
+          "cpuSeconds": 3.79,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 6970,
+          "rssKiB": 478392,
+          "cpuSeconds": 3.8,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 8037,
+          "rssKiB": 478488,
+          "cpuSeconds": 3.82,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 9101,
+          "rssKiB": 478504,
+          "cpuSeconds": 3.83,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 10167,
+          "rssKiB": 478484,
+          "cpuSeconds": 3.83,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 11229,
+          "rssKiB": 478480,
+          "cpuSeconds": 3.84,
+          "processCount": 5
+        }
+      ],
+      "idle": [
+        {
+          "elapsedMs": 45067,
+          "rssKiB": 458292,
+          "cpuSeconds": 4.28,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 46135,
+          "rssKiB": 458292,
+          "cpuSeconds": 4.28,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 47209,
+          "rssKiB": 458292,
+          "cpuSeconds": 4.28,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 48292,
+          "rssKiB": 458292,
+          "cpuSeconds": 4.28,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 49354,
+          "rssKiB": 458292,
+          "cpuSeconds": 4.28,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 50427,
+          "rssKiB": 458292,
+          "cpuSeconds": 4.28,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 51554,
+          "rssKiB": 458292,
+          "cpuSeconds": 4.28,
+          "processCount": 5
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "profile": "/var/folders/hl/__4tzddj53nf65mtt72_yvcm0000gn/T/vibeforge-desktop-benchmark-RpsbkO",
+      "firstHttpMs": 1717,
+      "rendererRequestMs": 2016,
+      "afterIdleBytes": 9581845,
+      "footprintMB": 200,
+      "startup": [
+        {
+          "elapsedMs": 4789,
+          "rssKiB": 484148,
+          "cpuSeconds": 3.8,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 5847,
+          "rssKiB": 484156,
+          "cpuSeconds": 3.8,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 6914,
+          "rssKiB": 484120,
+          "cpuSeconds": 3.8,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 7978,
+          "rssKiB": 484108,
+          "cpuSeconds": 3.83,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 9044,
+          "rssKiB": 484096,
+          "cpuSeconds": 3.84,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 10111,
+          "rssKiB": 484096,
+          "cpuSeconds": 3.84,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 11175,
+          "rssKiB": 484076,
+          "cpuSeconds": 3.84,
+          "processCount": 5
+        }
+      ],
+      "idle": [
+        {
+          "elapsedMs": 45069,
+          "rssKiB": 458896,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 46130,
+          "rssKiB": 458896,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 47187,
+          "rssKiB": 458896,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 48256,
+          "rssKiB": 458896,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 49327,
+          "rssKiB": 458896,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 50400,
+          "rssKiB": 458896,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        },
+        {
+          "elapsedMs": 51469,
+          "rssKiB": 458896,
+          "cpuSeconds": 4.07,
+          "processCount": 5
+        }
+      ]
+    }
+  ]
+}

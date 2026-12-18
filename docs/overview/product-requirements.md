@@ -4,6 +4,8 @@
 
 **VibeForge** — AI Coding Workspace
 
+Read this specification with the [Master Development Contract](VIBEFORGE_MASTER_CONTRACT_V4.md). The contract is the canonical owner mandate for the expanded product and preserves the existing workspace requirements below.
+
 ---
 
 ## 1. Problem Statement
@@ -133,7 +135,7 @@ Multi-provider configuration:
 - Support for: OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Groq, Ollama, vLLM, 9Router, Custom.
 - Test Connection action that verifies the API key and returns the exact provider display name.
 - Fallback order configuration.
-- Local API key storage via `.vibeforge/providers.json`.
+- Local API key storage in `providers.local.json` (desktop user data folder, or `.vibeforge/providers.local.json` in development).
 
 ### Logs
 

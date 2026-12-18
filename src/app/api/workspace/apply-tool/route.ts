@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
 import fs from 'fs/promises';
 import path from 'path';
 import { replaceOnce, resolveInsideProject } from '@/lib/project-path';
 import { decideAgentApproval } from '@/lib/pending-agent-approval';
 import type { AgentFileChange } from '@/lib/agent-changes';
+import { runOwnedCommand } from '@/lib/owned-command';
 
-const execAsync = promisify(exec);
 const ALLOWED = new Set(['edit_file', 'write_file', 'run_command']);
 
 export async function POST(request: NextRequest) {
@@ -64,10 +62,7 @@ export async function POST(request: NextRequest) {
       await fs.writeFile(filePath, String(args.content ?? ''), 'utf8');
       return NextResponse.json({ ok: true, output: `Created ${args.path}` });
     }
-    const childEnv = { ...process.env };
-    delete childEnv.PORT;
-    const { stdout, stderr } = await execAsync(String(args.command || ''), { cwd: root, timeout: 15000, env: childEnv });
-    return NextResponse.json({ ok: true, output: ((stdout || '') + (stderr ? `\n${stderr}` : '')).slice(0, 4000) || '(no output)' });
+    return NextResponse.json({ ok: true, output: await runOwnedCommand(String(args.command || ''), root, request.signal) });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'The action failed.';
     return NextResponse.json({ error: message }, { status: 500 });

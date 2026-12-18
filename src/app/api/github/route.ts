@@ -32,7 +32,11 @@ export async function POST(request: NextRequest) {
   if (!login) {
     return NextResponse.json({ error: 'GitHub did not accept that token.' }, { status: 401 });
   }
-  await writeGithubToken(token);
+  try {
+    await writeGithubToken(token);
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not save the token.' }, { status: 500 });
+  }
   return NextResponse.json({ connected: true, login });
 }
 

@@ -8,7 +8,7 @@ This checklist covers security requirements that must be verified before any cod
 
 - [ ] **No secrets in repository**: No API keys, NocoDB tokens, passwords, or provider API keys are hardcoded or committed to version control.
 - [ ] **`.env.local` is ignored**: The `.env.local` file is explicitly listed in `.gitignore`.
-- [ ] **`.vibeforge/providers.json` is ignored**: The local provider configuration file is explicitly listed in `.gitignore`.
+- [ ] **The local provider configuration is ignored**: `.gitignore` excludes `.vibeforge/` and `providers.local.json`.
 - [ ] **No NEXT_PUBLIC secrets**: No sensitive environment variables (like NocoDB tokens or LLM API keys) have the `NEXT_PUBLIC_` prefix.
 - [ ] **No secrets in logs**: Console logs, agent runs, and daily logs never output or store raw API keys.
 

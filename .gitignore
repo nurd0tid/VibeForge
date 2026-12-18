@@ -52,3 +52,6 @@ desktop/project-root.txt
 # Editor files copied from node_modules by next.config.ts
 /public/monaco/
 /public/monaco.*.tmp/
+
+# Reference screenshots with unclear redistribution rights stay on the owner's computer
+/docs/overview/evidence/acceptance/reference/

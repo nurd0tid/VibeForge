@@ -6,11 +6,11 @@ The single current state record until final acceptance. Requirements come from t
 
 This section overrides the continuous-execution rules in other documents.
 
-- Work alternates between two computers and two agents: Claude Code on an Intel Mac and Codex on a Windows PC. Only one of them works at a time. Pull before starting; the owner pushes when a session ends.
+- Work alternates between two computers and two agents: Claude Code on an Intel Mac and Codex on a Windows PC. Only one of them works at a time. The owner pulls before a session and pushes after it.
 - Save usage: one agent, no parallel agents, one slice at a time. Do not read the whole contract; read the rows and files the slice needs.
-- Finish, test, record and commit one slice before starting the next. Never leave a half-done slice when a usage limit is near.
-- Local commits are allowed on the working branch. Never push, tag, release, change `main` or rewrite history.
-- The working branch lives in a private repository. Do not push it to the public one: plans, evidence and reference images with unclear rights are removed first.
+- Finish, test and record one slice before starting the next. Never leave a half-done slice when a usage limit is near.
+- Agents never commit, push, tag, release or rewrite history. They leave tested changes in the working tree and suggest a commit message; the owner commits and pushes.
+- The repository is public, so nothing private may be written into it: no keys, personal data, device serials or private paths. Plans, evidence and reference images are cleaned up after final acceptance.
 
 ## State, 19 December 2026
 

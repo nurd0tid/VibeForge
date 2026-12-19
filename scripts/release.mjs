@@ -5,6 +5,13 @@ function run(command) {
   return execSync(command, { encoding: 'utf8' }).trim();
 }
 
+const releaseEnvironment = {
+  ...process.env,
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, '--max-old-space-size=8192']
+    .filter(Boolean)
+    .join(' '),
+};
+
 function publishedRelease(tag) {
   try {
     const raw = execSync(`gh release view ${tag} --json isDraft`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -29,7 +36,7 @@ if (app.version !== desktop.version) {
 
 console.log('Checking typecheck, lint, tests, and the production build before tagging.');
 execSync('pnpm typecheck', { stdio: 'inherit' });
-execSync('pnpm lint', { stdio: 'inherit' });
+execSync('pnpm lint', { stdio: 'inherit', env: releaseEnvironment });
 execSync('pnpm test', { stdio: 'inherit' });
 execSync('pnpm build', { stdio: 'inherit' });
 

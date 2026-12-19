@@ -15,6 +15,11 @@ process.env.VIBEFORGE_PROVIDER_CONFIG_FILE = path.join(root, 'providers.local.js
 const box = await import('./secret-box.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
+function assertPrivateMode(file: string) {
+  // Windows ACLs do not expose POSIX permission bits through fs.stat(). The implementation still requests 0600.
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+}
+
 test('seal and open round-trip; tampered or foreign values fail without revealing them', () => {
   assert.ok(box.secretBoxAvailable());
   assert.equal(process.env.VIBEFORGE_SECRET_KEY, undefined, 'the desktop key variable is removed from the environment');
@@ -46,7 +51,7 @@ test('connection profiles: plaintext passwords and keys are migrated, kept reada
   const disk = fs.readFileSync(file, 'utf8');
   for (const value of ['vps-pass-1', 'phrase-1', 'db-pass-1', 'OPENSSH PRIVATE KEY']) assert.ok(!disk.includes(value), 'a plaintext secret is still on disk');
   assert.equal(fs.existsSync(`${file}.plaintext-backup`), false, 'the backup is removed once the sealed file is verified');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assertPrivateMode(file);
   profiles.saveProfile({ ...legacy[1], id: undefined, name: 'db2', password: 'db-pass-2' });
   assert.ok(!fs.readFileSync(file, 'utf8').includes('db-pass-2'));
   assert.ok(profiles.listProfiles().every((profile) => !('password' in profile)), 'listings never carry secrets');

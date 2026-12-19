@@ -15,12 +15,13 @@ import { PRIMARY, SHIFT, journeys, launchWorkspace, mac } from './electron-cdp.m
 import { avatarPng } from './builder-png.mjs';
 
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
-const flutter = process.env.FLUTTER ?? 'flutter';
+const flutter = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutter) ? { shell: true } : {};
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-e2e-'));
 const project = path.join(workspace, 'e2e_shop');
 
 function run(args) {
-  const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8', env: { ...process.env, CI: 'true' } });
+  const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8', env: { ...process.env, CI: 'true' }, ...flutterOptions });
   const output = `${result.stdout}\n${result.stderr}`.trim();
   if (result.status !== 0) throw new Error(`flutter ${args.join(' ')} failed (${result.status})\n${output.slice(-6000)}`);
   return output;
@@ -28,7 +29,7 @@ function run(args) {
 // Runs Flutter without blocking the event loop, so the API fixture server can answer the widget tests.
 function runAsync(args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(flutter, args, { cwd: project, env: { ...process.env, CI: 'true' } });
+    const child = spawn(flutter, args, { cwd: project, env: { ...process.env, CI: 'true' }, ...flutterOptions });
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.stderr.on('data', (chunk) => { output += chunk; });
@@ -49,7 +50,7 @@ const apiServer = http.createServer((request, response) => {
 await new Promise((resolve) => apiServer.listen(0, '127.0.0.1', resolve));
 const apiOrigin = `http://127.0.0.1:${apiServer.address().port}`;
 
-const create = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--project-name', 'e2e_shop', project], { encoding: 'utf8' });
+const create = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--project-name', 'e2e_shop', project], { encoding: 'utf8', ...flutterOptions });
 if (create.status !== 0) throw new Error(`flutter create failed\n${create.stderr}`);
 
 const documentPath = path.join(project, '.vibeforge', 'builder', 'app.vfapp.json');
@@ -85,13 +86,19 @@ await journeys('Flutter Builder', launchWorkspace({ project, shots }), async (dr
     }
   };
   // React listens for the native value setter followed by a change event on <select>.
-  const choose = (label, value) => evaluate(`(() => {
-    const select = document.querySelector('select[aria-label=${JSON.stringify(label)}]');
-    if (!select) throw new Error('missing select ${label}');
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)});
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-  })()`);
+  const choose = async (label, value) => {
+    const native = `select[aria-label=${JSON.stringify(label)}]`;
+    if (await evaluate(`Boolean(document.querySelector(${JSON.stringify(native)}))`)) {
+      await evaluate(`(() => { const select = document.querySelector(${JSON.stringify(native)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)}); select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      return;
+    }
+    const trigger = `[data-slot="select-trigger"][aria-label=${JSON.stringify(label)}]`;
+    await waitFor(`!!document.querySelector(${JSON.stringify(trigger)})`, `${label} select`);
+    await click(await center(trigger));
+    await waitFor(`!!document.querySelector('[role="option"]')`, `${label} options`);
+    await click(await centerOfText('[role="option"]', value));
+    await waitFor(`document.querySelector(${JSON.stringify(trigger)})?.textContent.includes(${JSON.stringify(value)})`, `${label} = ${value}`);
+  };
   const blank = async () => click(await center('header h1'));
 
   await driver.open('/flutter-builder', `!!document.querySelector('[aria-label="App name"]')`, 'Flutter Builder');
@@ -355,8 +362,8 @@ await journeys('Flutter Builder', launchWorkspace({ project, shots }), async (dr
   await idle();
   const dashedBorder = await evaluate(`(() => {
     const box = document.querySelector('[data-widget-id="${cellId}"]');
-    const rect = box.querySelector(':scope > svg[data-dashed-border] rect');
-    return [getComputedStyle(box).borderTopWidth, rect?.getAttribute('stroke-dasharray'), rect?.getAttribute('stroke')];
+    const shape = box.querySelector(':scope > svg[data-dashed-border] rect, :scope > svg[data-dashed-border] path');
+    return [getComputedStyle(box).borderTopWidth, shape?.getAttribute('stroke-dasharray'), shape?.getAttribute('stroke')];
   })()`);
   assert.deepEqual([dashedBorder[0], dashedBorder[1], dashedBorder[2]?.toUpperCase()], ['0px', '6 3', '#16A34A']);
   await screenshot('builder-dashed-border');
@@ -687,7 +694,12 @@ await journeys('Flutter Builder', launchWorkspace({ project, shots }), async (dr
   await waitFor(`document.querySelector('input[aria-label="JSON path 1 name"]')?.value === 'name'`, 'suggested path added');
   await screenshot('builder-api');
   await click(await centerOfText('[role="dialog"] button', 'Save call'));
-  doc = await waitForDocument((d) => d.api?.calls.length === 1, 'call saved');
+  try {
+    doc = await waitForDocument((d) => d.api?.calls.length === 1, 'call saved');
+  } catch (error) {
+    const state = await evaluate(`(() => ({ dialog: document.querySelector('[role="dialog"]')?.textContent?.slice(-1200), alerts: [...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent), buttons: [...document.querySelectorAll('[role="dialog"] button')].map((el) => ({ text: el.textContent, disabled: el.disabled })) }))()`);
+    throw new Error(`${error.message}\nUI after Save call: ${JSON.stringify(state)}`);
+  }
   const callId = doc.api.calls[0].id;
   assert.deepEqual({ ...doc.api.calls[0], id: undefined }, {
     id: undefined, name: 'Get user', group: groupId, method: 'GET', url: '/users/[userId]', headers: [], params: [], body: '',
@@ -887,7 +899,8 @@ await journeys('Flutter Builder', launchWorkspace({ project, shots }), async (dr
   doc = await waitForDocument((d) => d.widgets[d.widgets[cardId].children[0]]?.type === 'Column', 'card text wrapped in a Column');
   const cardColumnId = doc.widgets[cardId].children[0];
   await idle();
-  await click(await center(`[data-widget-row="${cardId}"] button[data-row-label]`));
+  await waitFor(`!!document.querySelector('[data-widget-row="${cardId}"] button[data-row-label]')`, 'component root row');
+  await evaluate(`document.querySelector('[data-widget-row="${cardId}"] button[data-row-label]').click(), true`);
   await waitFor(`!!document.querySelector('[aria-label="New child widget name"]')`, 'child widgets editor');
   await fill('New child widget name', 'extra');
   await click(await center('[aria-label="Add child widget"]'));

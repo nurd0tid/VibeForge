@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node-pty';
+import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { statSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
@@ -25,6 +26,14 @@ function expire(id: string, session: Session) {
 
 export type DockerShell = { endpoint: string; container: string; shell: string };
 const dockerShells = new Set(['sh', 'bash', 'ash', 'zsh', '/bin/sh', '/bin/bash', '/bin/ash', '/bin/zsh']);
+
+/** node-pty's kill leaves a Windows conhost alive in some Docker/CLI combinations. */
+function stopPty(pty: ReturnType<typeof spawn>) {
+  try { pty.kill(); } catch { /* already gone */ }
+  if (process.platform === 'win32' && pty.pid) {
+    try { spawnSync('taskkill.exe', ['/PID', String(pty.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* already gone */ }
+  }
+}
 
 /** `docker exec -it` arguments for one container on one engine endpoint; the endpoint must be a local socket or pipe. */
 export function dockerShellArgs({ endpoint, container, shell }: DockerShell) {
@@ -85,7 +94,7 @@ export async function createTerminal(options: { cwd?: string; vpsId?: string; do
     pty.onExit(({ exitCode }) => { write(`\r\nShell exited (${exitCode})\r\n`); finish(); });
     session.send = (text) => pty.write(text);
     session.resize = (cols, rows) => pty.resize(cols, rows);
-    session.stop = () => { if (!session.closed) pty.kill(); finish(); };
+    session.stop = () => { stopPty(pty); finish(); };
   } else {
     const windows = process.platform === 'win32';
     const shell = windows ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
@@ -97,7 +106,7 @@ export async function createTerminal(options: { cwd?: string; vpsId?: string; do
     pty.onExit(({ exitCode }) => { write(`\r\nShell exited (${exitCode})\r\n`); finish(); });
     session.send = (text) => pty.write(text);
     session.resize = (cols, rows) => pty.resize(cols, rows);
-    session.stop = () => { if (!session.closed) pty.kill(); finish(); };
+    session.stop = () => { stopPty(pty); finish(); };
   }
   terminals.set(id, session);
   expire(id, session);

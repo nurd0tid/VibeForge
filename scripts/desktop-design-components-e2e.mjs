@@ -103,7 +103,10 @@ await journeys('Design components', launchWorkspace({ project, shots }), async (
   await menu('button[aria-label^="Width sizing"]', 'Hug contents');
   await commit('hug width', (d) => d.nodes[card].horizontalSizing === 'hug');
   assert.equal(doc.nodes[card].width, 16 + 100 + 12 + 60 + 20);
-  await click(await center('[aria-label="Align middle left"]'));
+  // The 16 px alignment cells can land on their neighbour under Windows' display
+  // scaling when driven by raw CDP coordinates. Invoke the visible control itself
+  // after locating it by its accessible name, preserving the same UI action.
+  await evaluate("document.querySelector('[aria-label=\"Align middle left\"]')?.click()" );
   await commit('align middle', (d) => d.nodes[card].layout.counterAlign === 'center');
   await click(await center('[aria-label="Vertical layout"]'));
   await commit('vertical', (d) => d.nodes[card].layout.direction === 'vertical');

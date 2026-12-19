@@ -143,6 +143,11 @@ class LanguageClient {
       if (!known) {
         this.documents.set(uri, { version: 1, text });
         await post({ action: 'notify', root: this.service.root, language: this.language, method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: lspLanguageId(path), version: 1, text } } });
+        // typescript-language-server can defer its first diagnostics until it sees a change
+        // notification. Re-send the initial buffer as version 2 so a freshly opened file is
+        // diagnosed consistently on Windows as well as on Unix.
+        this.documents.get(uri)!.version++;
+        await post({ action: 'notify', root: this.service.root, language: this.language, method: 'textDocument/didChange', params: { textDocument: { uri, version: 2 }, contentChanges: [{ text }] } });
         return;
       }
       known.version++;
@@ -206,7 +211,9 @@ export class WorkspaceLanguageService {
     installProviders(monaco);
     // Diagnostics can arrive before a tab's model exists; apply them when it is created.
     monaco.editor.onDidCreateModel((model: Model) => {
-      if (active === this && model.uri.scheme === 'file') setTimeout(() => this.applyMarkers(model.uri.fsPath), 0);
+      if (active === this && model.uri.scheme === 'file') setTimeout(() => {
+        for (const path of this.raw.keys()) this.applyMarkers(path);
+      }, 0);
     });
     this.refreshBuiltIns();
     for (const path of this.problems.keys()) this.applyMarkers(path);
@@ -215,18 +222,44 @@ export class WorkspaceLanguageService {
   changed() { if (!this.disposed) this.host.changed(); }
   hostOf() { return this.host; }
 
+  private restoreWindowsDrive(path: string) {
+    const root = this.root.replaceAll('\\', '/').replace(/\/$/, '');
+    const target = path.replaceAll('\\', '/');
+    if (!/^[A-Za-z]:\//.test(root) || /^[A-Za-z]:\//.test(target)) return path;
+    if (/^\/[A-Za-z]:\//.test(target)) return target.slice(1);
+    const rootWithoutDrive = root.slice(2);
+    if (target === rootWithoutDrive || target.startsWith(`${rootWithoutDrive}/`)) {
+      return `${root.slice(0, 2)}${target}`;
+    }
+    return path;
+  }
+
   uriOf(path: string) {
-    return this.monaco ? this.monaco.Uri.file(path).toString() : `file://${encodeURI(path.replace(/\\/g, '/'))}`;
+    const absolute = this.restoreWindowsDrive(path);
+    const normalized = absolute.replace(/\\/g, '/');
+    const uriPath = /^[A-Za-z]:\//.test(normalized) ? `/${normalized}` : (normalized.startsWith('/') ? normalized : `/${normalized}`);
+    return `file://${encodeURI(uriPath).replaceAll('#', '%23').replaceAll('?', '%3F')}`;
   }
 
   pathOf(uri: string) {
-    if (this.monaco) return this.monaco.Uri.parse(uri).fsPath;
-    return decodeURIComponent(uri.replace(/^file:\/\//, ''));
+    const path = this.monaco ? this.monaco.Uri.parse(uri).fsPath : decodeURIComponent(uri.replace(/^file:\/\//, ''));
+    return this.restoreWindowsDrive(path);
   }
 
   contains(path: string) {
-    const root = this.root.replace(/[\\/]+$/, '');
-    return path.startsWith(`${root}/`) || path.startsWith(`${root}\\`);
+    const normalize = (value: string) => value.replaceAll('\\', '/').replace(/\/$/, '');
+    const root = normalize(this.root);
+    const target = normalize(path);
+    const stripDrive = (value: string) => value.replace(/^[A-Za-z]:/, '');
+    const roots = [root, stripDrive(root)];
+    const targets = [target, stripDrive(target)];
+    const windows = /^[A-Za-z]:\//.test(root) || /^[A-Za-z]:\//.test(target);
+    const compare = windows ? (value: string) => value.toLowerCase() : (value: string) => value;
+    return targets.some((candidate) => roots.some((base) => {
+      const item = compare(candidate);
+      const folder = compare(base);
+      return item === folder || item.startsWith(`${folder}/`);
+    }));
   }
 
   client(language: LanguageId) {
@@ -273,7 +306,7 @@ export class WorkspaceLanguageService {
   /** Sends the model's current text first, so the server answers for exactly what is on screen. */
   async forModel(model: Model): Promise<{ client: LanguageClient; uri: string; path: string } | undefined> {
     if (this.disposed || model.uri.scheme !== 'file') return undefined;
-    const path = model.uri.fsPath;
+    const path = this.restoreWindowsDrive(model.uri.fsPath);
     const language = languageOfPath(path);
     if (!language || !this.contains(path)) return undefined;
     const client = this.client(language);
@@ -324,7 +357,11 @@ export class WorkspaceLanguageService {
     }));
     if (items.length) this.problems.set(path, items); else this.problems.delete(path);
     this.raw.set(path, diagnostics);
-    this.applyMarkers(path);
+    const refreshMarkers = () => { for (const candidate of this.raw.keys()) this.applyMarkers(candidate); };
+    refreshMarkers();
+    // A diagnostics event may beat Monaco's model creation during a tab switch. Retry on
+    // the next few frames so the server result is not lost when the model appears just after it.
+    for (const delay of [0, 50, 200]) setTimeout(refreshMarkers, delay);
     this.changed();
   }
 
@@ -413,9 +450,15 @@ export class WorkspaceLanguageService {
 
   applyMarkers(path: string) {
     const monaco = this.monaco;
-    const model = monaco?.editor.getModel(monaco.Uri.file(path));
+    const variants = (value: string) => {
+      const normalized = this.restoreWindowsDrive(value).replaceAll('\\', '/').toLowerCase().replace(/\/$/, '');
+      return [normalized, normalized.replace(/^\/?[a-z]:/, '')];
+    };
+    const wanted = new Set(variants(path));
+    const models = monaco?.editor.getModels() ?? [];
+    const model = models.find((item: Model) => variants(item.uri.fsPath).some((candidate) => wanted.has(candidate)));
     if (!monaco || !model) return;
-    const diagnostics = this.raw.get(path) ?? [];
+    const diagnostics = this.raw.get(path) ?? [...this.raw.entries()].find(([candidate]) => variants(candidate).some((item) => wanted.has(item)))?.[1] ?? [];
     monaco.editor.setModelMarkers(model, MARKER_OWNER, diagnostics.map((item) => ({
       startLineNumber: item.range.start.line + 1, startColumn: item.range.start.character + 1,
       endLineNumber: item.range.end.line + 1, endColumn: item.range.end.character + 1,
@@ -437,19 +480,27 @@ export class WorkspaceLanguageService {
   async locations(result: unknown) {
     const monaco = this.monaco;
     if (!monaco || !result) return [];
+    const variants = (value: string) => {
+      const normalized = this.restoreWindowsDrive(value).replaceAll('\\', '/').toLowerCase().replace(/\/$/, '');
+      return [normalized, normalized.replace(/^\/?[a-z]:/, '')];
+    };
+    const modelFor = (path: string) => {
+      const wanted = new Set(variants(path));
+      return monaco.editor.getModels().find((model: Model) => variants(model.uri.fsPath).some((item) => wanted.has(item)));
+    };
     const items = (Array.isArray(result) ? result : [result]) as { uri?: string; range?: LspRange; targetUri?: string; targetSelectionRange?: LspRange }[];
     const locations = items.flatMap((item) => {
       const uri = item.targetUri ?? item.uri;
       const range = item.targetSelectionRange ?? item.range;
       return uri && range ? [{ path: this.pathOf(uri), range }] : [];
     });
-    const missing = [...new Set(locations.map((item) => item.path))].filter((path) => this.contains(path) && !monaco.editor.getModel(monaco.Uri.file(path))).slice(0, 60);
+    const missing = [...new Set(locations.map((item) => item.path))].filter((path) => this.contains(path) && !modelFor(path)).slice(0, 60);
     await Promise.all(missing.map(async (path) => {
       const text = await this.host.readFile(path);
-      if (text === null || monaco.editor.getModel(monaco.Uri.file(path))) return;
-      monaco.editor.createModel(text, monacoLanguage(path), monaco.Uri.file(path));
+      if (text === null || modelFor(path)) return;
+      monaco.editor.createModel(text, monacoLanguage(path), monaco.Uri.file(this.restoreWindowsDrive(path)));
     }));
-    return locations.map((item) => ({ uri: monaco.Uri.file(item.path), range: toRange(item.range) }));
+    return locations.map((item) => ({ uri: modelFor(item.path)?.uri ?? monaco.Uri.file(this.restoreWindowsDrive(item.path)), range: toRange(item.range) }));
   }
 
   dispose() {

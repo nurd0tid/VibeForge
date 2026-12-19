@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dataDir = path.resolve(process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'vibeforge-e2e-data-')));
@@ -35,6 +36,15 @@ const env = {
   VIBEFORGE_MCP_CONFIG_FILE: path.join(dataDir, 'mcp.json'),
 };
 console.log(`Isolated e2e data: ${dataDir}`);
-const server = spawn('pnpm', ['exec', 'next', 'dev', '-H', '127.0.0.1', '-p', '3456'], { cwd: root, env, stdio: 'inherit' });
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));
+const windows = process.platform === 'win32';
+// Windows exposes pnpm through a command shim. Run the installed Next CLI with Node to avoid a shell.
+const command = windows ? process.execPath : 'pnpm';
+const args = windows ? [createRequire(import.meta.url).resolve('next/dist/bin/next')] : ['exec', 'next'];
+const server = spawn(command, [...args, 'dev', '-H', '127.0.0.1', '-p', '3456'], { cwd: root, env, stdio: 'inherit' });
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
+  if (windows && server.pid && server.exitCode === null) {
+    // Next forks a worker that owns the listening socket.
+    spawn(path.join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/PID', String(server.pid), '/T', '/F'], { windowsHide: true });
+  } else server.kill(signal);
+});
 server.on('exit', (code) => process.exit(code ?? 0));

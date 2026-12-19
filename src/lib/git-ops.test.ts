@@ -17,6 +17,11 @@ async function repo() {
   git('config', 'user.name', 'Fixture');
   git('config', 'user.email', 'fixture@example.invalid');
   git('config', 'commit.gpgsign', 'false');
+  // Keep fixture bytes stable on Windows even when the developer's global Git
+  // config enables autocrlf; the assertions exercise VibeForge's Git behavior,
+  // not line-ending conversion policy.
+  git('config', 'core.autocrlf', 'false');
+  git('config', 'core.eol', 'lf');
   const write = (file: string, text: string) => fs.mkdir(path.dirname(path.join(dir, file)), { recursive: true }).then(() => fs.writeFile(path.join(dir, file), text));
   return { dir, git, write, done: () => fs.rm(dir, { recursive: true, force: true }) };
 }

@@ -36,6 +36,9 @@ fs.copyFileSync(path.join(__dirname, 'server-resource-sampler.cjs'), path.join(d
 // inside the pnpm store, and that store is removed below.
 plantPackage('material-icon-theme');
 plantPackage('prettier');
+// Next's standalone trace can omit this package under pnpm even though next/config
+// requires it at runtime. Keep the packaged server self-contained on Windows too.
+plantPackage('@next/env', root, true);
 plantPackage('mysql2', root, true);
 // The workspace starts the TypeScript language server from here on demand (src/lib/language-server.ts). It is one
 // bundled file with no dependencies; its source map is for its own debugging only.
@@ -69,6 +72,14 @@ function locatePackage(name, from) {
       dir = parent;
     }
   } catch {
+    // pnpm keeps Next's private @next/env dependency under the Next package's
+    // virtual store directory, so it is not resolvable from the workspace root.
+    if (name === '@next/env') {
+      const store = path.join(root, 'node_modules', '.pnpm');
+      const nextEntry = fs.readdirSync(store).find((entry) => entry.startsWith('next@'));
+      const nested = nextEntry && path.join(store, nextEntry, 'node_modules', '@next', 'env');
+      if (nested && fs.existsSync(path.join(nested, 'package.json'))) return nested;
+    }
     // A CLI-only package (no "main" or "exports", such as typescript-language-server) still resolves by its manifest.
     try {
       return path.dirname(createRequire(base).resolve(`${name}/package.json`));

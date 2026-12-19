@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -426,7 +426,17 @@ export class NodeDebugAdapter implements DebugAdapter {
     const child = this.child;
     if (child && child.exitCode === null && child.signalCode === null) {
       const kill = (signal: NodeJS.Signals) => {
-        try { if (child.pid && process.platform !== 'win32') process.kill(-child.pid, signal); else child.kill(signal); } catch { try { child.kill(signal); } catch { /* gone */ } }
+        try {
+          if (child.pid && process.platform === 'win32') {
+            try { execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* already gone */ }
+            try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Stop-Process -Id ${Number(child.pid)} -Force -ErrorAction SilentlyContinue`], { windowsHide: true, stdio: 'ignore' }); } catch { /* already gone */ }
+            // taskkill can return before Node releases its file handles. Ask
+            // the ChildProcess as well so its exit event and handle cleanup are
+            // observed by the adapter before the session is considered ended.
+            try { child.kill('SIGKILL'); } catch { /* already gone */ }
+          } else if (child.pid) process.kill(-child.pid, signal);
+          else child.kill(signal);
+        } catch { try { child.kill(signal); } catch { /* gone */ } }
       };
       kill('SIGTERM');
       const timer = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) kill('SIGKILL'); }, 1500);

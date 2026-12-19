@@ -16,9 +16,13 @@ const serverScript = `
   });
 `;
 
-async function projectFolder(t) {
+async function projectFolder(t, bridge) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'vf-web-preview-test-'));
-  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  t.after(async () => {
+    // A running fixture holds its working directory open on Windows.
+    await bridge.handle({ action: 'stop' });
+    await fs.rm(folder, { recursive: true, force: true });
+  });
   await fs.mkdir(path.join(folder, 'web'));
   await fs.mkdir(path.join(folder, '.dart_tool'));
   await fs.writeFile(path.join(folder, 'pubspec.yaml'), 'name: test\n');
@@ -37,7 +41,6 @@ async function settled(bridge) {
 }
 
 test('preview has an owned local origin and stops the preview listener', async (t) => {
-  const projectPath = await projectFolder(t);
   let actual;
   const bridge = makeFlutterWebPreview({
     resolveSdk: async () => sdk,
@@ -46,7 +49,7 @@ test('preview has an owned local origin and stops the preview listener', async (
       return spawn(executable, ['-e', serverScript], options);
     },
   });
-  t.after(() => bridge.dispose());
+  const projectPath = await projectFolder(t, bridge);
   assert.equal((await bridge.handle({ action: 'start', projectPath })).data.state, 'starting');
   assert.match((await bridge.handle({ action: 'start', projectPath })).error, /Stop the current/);
   const state = await settled(bridge);
@@ -66,9 +69,9 @@ test('preview has an owned local origin and stops the preview listener', async (
 });
 
 test('missing project prerequisites are visible before invoking Flutter', async (t) => {
-  const projectPath = await projectFolder(t);
-  await fs.rm(path.join(projectPath, 'web', 'index.html'));
   const bridge = makeFlutterWebPreview({ resolveSdk: () => assert.fail('SDK must not start') });
+  const projectPath = await projectFolder(t, bridge);
+  await fs.rm(path.join(projectPath, 'web', 'index.html'));
   await bridge.handle({ action: 'start', projectPath });
   const state = await settled(bridge);
   assert.equal(state.state, 'failed');
@@ -76,7 +79,6 @@ test('missing project prerequisites are visible before invoking Flutter', async 
 });
 
 test('stopping during SDK resolution prevents a late runtime launch', async (t) => {
-  const projectPath = await projectFolder(t);
   let resolved;
   let resolverStarted;
   const waiting = new Promise((resolve) => { resolverStarted = resolve; });
@@ -84,6 +86,7 @@ test('stopping during SDK resolution prevents a late runtime launch', async (t) 
     resolveSdk: () => new Promise((resolve) => { resolved = resolve; resolverStarted(); }),
     launch: () => assert.fail('Cancelled SDK selection must not launch'),
   });
+  const projectPath = await projectFolder(t, bridge);
   await bridge.handle({ action: 'start', projectPath });
   await waiting;
   assert.equal((await bridge.handle({ action: 'stop' })).data.state, 'stopped');
@@ -93,7 +96,6 @@ test('stopping during SDK resolution prevents a late runtime launch', async (t) 
 });
 
 test('a nonlocal runtime announcement is rejected without sending a probe', async (t) => {
-  const projectPath = await projectFolder(t);
   const bridge = makeFlutterWebPreview({
     resolveSdk: async () => sdk,
     launch: (executable, _args, options) => spawn(executable, [
@@ -101,7 +103,7 @@ test('a nonlocal runtime announcement is rejected without sending a probe', asyn
     ], options),
     probe: () => assert.fail('Nonlocal runtime announcement must not be requested'),
   });
-  t.after(() => bridge.dispose());
+  const projectPath = await projectFolder(t, bridge);
   await bridge.handle({ action: 'start', projectPath });
   const state = await settled(bridge);
   assert.equal(state.state, 'failed');
@@ -109,7 +111,9 @@ test('a nonlocal runtime announcement is rejected without sending a probe', asyn
 });
 
 test('a preview can start from another Dart file of the project, never from outside it, and names plugins without web support', async (t) => {
-  const projectPath = await projectFolder(t);
+  let args;
+  const bridge = makeFlutterWebPreview({ resolveSdk: async () => sdk, launch: (executable, given, options) => { args = given; return spawn(executable, ['-e', serverScript], options); } });
+  const projectPath = await projectFolder(t, bridge);
   const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-outside-'));
   t.after(() => fs.rm(outside, { recursive: true, force: true }));
   await fs.writeFile(path.join(outside, 'main.dart'), '');
@@ -121,9 +125,6 @@ test('a preview can start from another Dart file of the project, never from outs
     plugins: { android: [{ name: 'video_player_android' }, { name: 'sqflite_android' }, { name: 'torch' }], web: [{ name: 'video_player_web' }] },
     dependencyGraph: [{ name: 'video_player', dependencies: ['video_player_android', 'video_player_web'] }, { name: 'sqflite', dependencies: ['sqflite_android'] }, { name: 'torch', dependencies: [] }],
   }));
-  let args;
-  const bridge = makeFlutterWebPreview({ resolveSdk: async () => sdk, launch: (executable, given, options) => { args = given; return spawn(executable, ['-e', serverScript], options); } });
-  t.after(() => bridge.dispose());
   for (const entry of ['../x.dart', path.join(outside, 'main.dart'), 'tool/linked.dart', 'tool/one.txt', 'tool/missing.dart', 5]) {
     await bridge.handle({ action: 'start', projectPath, entry });
     const refused = await settled(bridge);

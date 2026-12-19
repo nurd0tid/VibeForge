@@ -6,6 +6,7 @@
 // selected row in both directions, keyboard navigation, search, collapse/expand all, and a resizable,
 // persisted side panel.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +18,11 @@ const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-tree-e2e-')
 const project = path.join(workspace, 'finance_app');
 await fs.mkdir(path.join(project, '.vibeforge', 'builder'), { recursive: true });
 await fs.copyFile(path.join(source, 'pubspec.yaml'), path.join(project, 'pubspec.yaml'));
-await fs.copyFile(path.join(source, '.vibeforge', 'builder', 'app.vfapp.json'), path.join(project, '.vibeforge', 'builder', 'app.vfapp.json'));
+// The portable finance evidence intentionally contains generated Dart, not the ignored Builder
+// working document. Recreate the deep fixture from the shared model instead of assuming an
+// ignored .vibeforge file was committed with the evidence bundle.
+const fixture = spawnSync(process.execPath, ['--experimental-strip-types', path.resolve('scripts/builder-tree-fixture.ts'), project], { encoding: 'utf8' });
+if (fixture.status !== 0) throw new Error(`Could not create the deep Builder fixture\n${fixture.stdout}\n${fixture.stderr}`);
 const doc = JSON.parse(await fs.readFile(path.join(project, '.vibeforge', 'builder', 'app.vfapp.json'), 'utf8'));
 const home = doc.pages.find((page) => page.id === doc.startPageId) ?? doc.pages[0];
 let deepest = { id: home.rootId, depth: 0 };

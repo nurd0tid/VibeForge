@@ -48,7 +48,9 @@ test('an interactive TTY runs commands, follows resize, reports the exit code an
     for (let wait = 0; wait < 100 && !pattern.test(output); wait++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.match(output, pattern);
   };
-  await waitFor(/\/ # /);
+  // Windows ConPTY represents the prompt's trailing space as a cursor move;
+  // the terminal UI renders both forms identically.
+  await waitFor(/\/ #(?: |\u001b\[1C)/);
   terminalAction(id, 'write', { data: 'echo vf-tty-ok\r', cols: 80, rows: 24 });
   await waitFor(/vf-tty-ok\r\n/);
   terminalAction(id, 'write', { data: 'tty\r', cols: 80, rows: 24 });

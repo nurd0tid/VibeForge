@@ -11,7 +11,7 @@ const root = path.resolve(import.meta.dirname, '..', '..');
 
 test('About shows the LICENSE file verbatim, and LICENSE is still MIT by nurd0tid', () => {
   const license = fs.readFileSync(path.join(root, 'LICENSE'), 'utf8');
-  assert.equal(PROJECT_LICENSE_TEXT, license);
+  assert.equal(PROJECT_LICENSE_TEXT.replace(/\r\n/g, '\n'), license.replace(/\r\n/g, '\n'));
   assert.match(license, /^MIT License/);
   assert.match(license, /Copyright \(c\) 2026 nurd0tid/);
 });

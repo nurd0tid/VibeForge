@@ -168,7 +168,7 @@ await journeys('Side-effect controls', launchWorkspace({ project, shots, mainPro
   await driver.waitFor(`!!document.querySelector('.xterm')`, 'terminal');
   await driver.waitFor(`(document.querySelector('.xterm-rows')?.innerText ?? '').trim().length > 0`, 'shell prompt', 20000);
   await driver.click(await at(`document.querySelector('.xterm')`, 'terminal'));
-  await driver.type('echo vf-$((6*7)) && pwd');
+  await driver.type('echo vf-42 && pwd');
   await driver.press('Enter');
   await driver.waitFor(`(document.querySelector('.xterm-rows')?.innerText ?? '').includes('vf-42')`, 'command output', 20000);
   const output = await driver.evaluate(`document.querySelector('.xterm-rows').innerText`);
@@ -182,6 +182,8 @@ await journeys('Side-effect controls', launchWorkspace({ project, shots, mainPro
   await click('button', 'Terminal');
   await driver.waitFor(`!!document.querySelector('.xterm')?.getClientRects().length`, 'terminal shown again');
   pass('The activity bar Terminal button hides and shows the terminal panel');
+  await driver.evaluate(`document.querySelector('button[aria-label^="Close Shell"]')?.click() || false`);
+  await driver.waitFor(`!document.querySelector('button[aria-label^="Close Shell"]')`, 'terminal tab closed');
 
   await driver.open('/flutter-builder', bodyHas('Open a Flutter project'), 'Flutter Builder without a Flutter project');
   await driver.answerNextOpenDialog([flutter]);
@@ -285,7 +287,8 @@ await journeys('Side-effect controls', launchWorkspace({ project, shots, mainPro
     return { toasts: toasts.length, covered: controls.filter((el) => { const b = el.getBoundingClientRect(); return b.width > 2 && b.height > 2 && toasts.some((t) => b.left < t.right && t.left < b.right && b.top < t.bottom && t.top < b.bottom); }).map((el) => el.getAttribute('aria-label') || el.innerText || el.tagName) };
   })()`;
   await delay(400);
-  assert.deepEqual((await driver.evaluate(coveredByToast)).covered, [], 'a toast covers a control');
+  const toastLayout = await driver.evaluate(`(() => { const result = ${coveredByToast}; return { ...result, viewport: { width: innerWidth, height: innerHeight }, toastRects: [...document.querySelectorAll('[data-sonner-toast]')].map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }), controlRects: ['Runs', 'All', 'Pending'].map((name) => { const el = [...document.querySelectorAll('button,[role=tab]')].find((item) => (item.innerText || '').trim() === name); if (!el) return null; const r = el.getBoundingClientRect(); return { name, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }) } })()`);
+  assert.deepEqual(toastLayout.covered, [], `a toast covers a control: ${JSON.stringify(toastLayout)}`);
   await driver.press('Escape');
   await driver.waitFor(bodyHas('Undeletable task'), 'task kept');
   await driver.screenshot('7-delete-refused');
@@ -435,4 +438,10 @@ await journeys('Side-effect controls', launchWorkspace({ project, shots, mainPro
   pass('A toast covers no control: in a drawer, over the composer, in Design Studio and in Flutter Builder');
 
   pass('Play Task opens the Workspace, runs the agent with the task, then saves the report and leaves the task in Review');
-}, () => fs.rm(temp, { recursive: true, force: true }));
+}, async () => {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try { await fs.rm(temp, { recursive: true, force: true }); return; }
+    catch (error) { if (error?.code !== 'EBUSY' && error?.code !== 'EPERM') throw error; await delay(250); }
+  }
+  await fs.rm(temp, { recursive: true, force: true });
+});

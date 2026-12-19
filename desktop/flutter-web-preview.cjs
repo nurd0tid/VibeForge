@@ -193,8 +193,12 @@ function makeFlutterWebPreview({ resolveSdk, launch = spawn, probe = fetch, star
       // Private environment values of a Builder app; the generated Dart has the others.
       const defines = await environmentDefines(projectPath, { privateOnly: true });
       if (run !== session) return;
+      const environment = projectEnvironment({ FLUTTER_ROOT: sdk.root });
+      delete environment.FLUTTER_ALREADY_LOCKED;
+      delete environment.FLUTTER_TOOL_ARGS;
+      delete environment.DART_VM_OPTIONS;
       const child = launch(sdk.executable, [...sdk.prefix, ...runtimeArgs, ...(entry ? [`--target=${entry}`] : []), ...(defines ? [`--dart-define-from-file=${defines.file}`] : [])], {
-        cwd: projectPath, env: projectEnvironment(), detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+        cwd: projectPath, env: environment, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       });
       session.child = child;
       collect(child.stdout, (line) => handleLine(session, line, true));

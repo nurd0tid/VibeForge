@@ -13,6 +13,11 @@ const { secretBoxState } = await import('./secret-box.ts');
 const sealed = () => `vf1:${randomBytes(60).toString('base64')}`;
 const at = (name: string) => path.join(root, name);
 
+function assertPrivateMode(file: string) {
+  // Windows ACLs do not expose POSIX permission bits through fs.stat(). The implementation still requests 0600.
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+}
+
 test('lists exactly the unreadable secrets, keeps backups and everything else, and deletes nothing', () => {
   const stores = [
     { label: 'Connections', file: at('connections.json') }, { label: 'AI providers', file: at('providers.json') }, { label: 'MCP servers', file: at('mcp.json') },
@@ -38,7 +43,7 @@ test('lists exactly the unreadable secrets, keeps backups and everything else, a
   assert.equal(backups.length, 4);
   for (const [file, text] of before) {
     const backup = backups.find((name) => name.startsWith(`${path.basename(file)}.locked-`));
-    if (backup) { assert.equal(fs.readFileSync(at(backup), 'utf8'), text); assert.equal(fs.statSync(at(backup)).mode & 0o777, 0o600); }
+    if (backup) { assert.equal(fs.readFileSync(at(backup), 'utf8'), text); assertPrivateMode(at(backup)); }
     else assert.equal(fs.readFileSync(file, 'utf8'), text, 'a file without locked secrets is not touched');
   }
   assert.deepEqual(JSON.parse(fs.readFileSync(stores[0].file, 'utf8')), [{ id: '1', name: 'Shop db', host: 'h' }, { id: '2', name: 'Server' }]);

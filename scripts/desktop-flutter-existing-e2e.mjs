@@ -21,17 +21,21 @@ const q = JSON.stringify;
 // The project pins this SDK with FVM later; the Builder accepts a pinned SDK only from the FVM cache.
 if (process.env.FLUTTER_ROOT && process.env.VF_RUN_WITH) process.env.FVM_CACHE_PATH = path.dirname(await fs.realpath(process.env.FLUTTER_ROOT));
 const sdk = process.platform === 'darwin' && process.env.VF_RUN_WITH ? process.env.FLUTTER_ROOT : undefined;
-const flutter = process.env.FLUTTER ?? (sdk ? path.join(sdk, 'bin', 'flutter') : 'flutter');
+const windowsShell = process.platform === 'win32';
+const flutter = process.env.FLUTTER ?? (sdk ? path.join(sdk, 'bin', 'flutter') : (windowsShell ? 'flutter.bat' : 'flutter'));
 const workspace = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-existing-')));
 const project = path.join(workspace, 'shop_app');
 const run = (args) => {
-  const result = spawnSync(flutter, ['--suppress-analytics', ...args], { cwd: project, encoding: 'utf8' });
+  const fullArgs = ['--suppress-analytics', ...args];
+  const result = windowsShell
+    ? spawnSync('cmd.exe', ['/d', '/c', flutter, ...fullArgs.map((value) => /\s/.test(String(value)) ? `"${String(value)}"` : String(value))], { cwd: project, encoding: 'utf8', windowsHide: true })
+    : spawnSync(flutter, fullArgs, { cwd: project, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(`flutter ${args.join(' ')} failed (${result.status})\n${`${result.stdout}\n${result.stderr}`.slice(-5000)}`);
   return result.stdout;
 };
 const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: project, encoding: 'utf8' });
 
-const created = spawnSync(flutter, ['create', '--suppress-analytics', '--offline', '--org', 'dev.vibeforge.e2e', '--platforms', 'web,macos', '--project-name', 'shop_app', project], { encoding: 'utf8' });
+const created = spawnSync(flutter, ['create', '--suppress-analytics', '--offline', '--org', 'dev.vibeforge.e2e', '--platforms', 'web,macos', '--project-name', 'shop_app', project], { encoding: 'utf8', shell: windowsShell, windowsHide: windowsShell });
 if (created.status !== 0) throw new Error(`flutter create failed\n${created.stderr}`);
 // What a developer wrote: a painter and an inherited cart, which the visual editor cannot show, with its own formatting.
 const manual = {
@@ -159,11 +163,11 @@ await journeys('Existing Flutter project', launchWorkspace({ project, shots: pro
   await gui.createApp('Shop about');
   const column = Object.keys(doc.widgets).find((id) => doc.widgets[id].type === 'Column');
   const text = await gui.add(column, 'text', 'Text', 'Text');
-  await gui.fill('Text', 'About the shop', (d) => d.widgets[text].props.text === 'About the shop');
+  await gui.fill('Text', 'About_the_shop', (d) => d.widgets[text].props.text === 'About_the_shop');
   await gui.writeDart(page);
   assert.equal((await changed(before)).join(', '), '', `generating changed nothing the developer wrote (files that changed)\n${git('diff', '--', ...(await changed(before)))}`);
   assert.match(run(['analyze']), /No issues found/);
-  run(['test', '--dart-define=SHOWN=About the shop']);
+  run(['test', '--dart-define=SHOWN=About_the_shop']);
   assert.deepEqual(await hashes(), before);
   pass('a visual page is added beside the hand-written app; every existing file keeps its SHA-256, the project analyzes clean and its own test opens the page');
 

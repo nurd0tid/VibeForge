@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 import { decodeMappings, logpointCondition, SourceMap } from './debug-sourcemap.ts';
 
@@ -7,12 +8,14 @@ test('source map mappings decode and map both ways', () => {
   const lines = decodeMappings('AAAA,IAAM;EAEJ;');
   assert.deepEqual(lines[0], [[0, 0, 0, 0], [4, 0, 0, 6]]);
   assert.deepEqual(lines[1], [[2, 0, 2, 2]]);
-  const map = new SourceMap({ sources: ['a.ts'], mappings: 'AAAA,IAAM;EAEJ;' }, '/project/src');
-  assert.equal(map.sources[0], '/project/src/a.ts');
+  const sourceRoot = path.resolve('/project/src');
+  const sourceFile = path.join(sourceRoot, 'a.ts');
+  const map = new SourceMap({ sources: ['a.ts'], mappings: 'AAAA,IAAM;EAEJ;' }, sourceRoot);
+  assert.equal(map.sources[0], sourceFile);
   assert.deepEqual(map.generatedFor(0, 2), { line: 1, column: 2, originalLine: 2 });
   assert.deepEqual(map.generatedFor(0, 1), { line: 1, column: 2, originalLine: 2 }, 'a line without code snaps to the next mapped line');
   assert.equal(map.generatedFor(0, 50), null);
-  assert.deepEqual(map.originalFor(0, 5), { path: '/project/src/a.ts', line: 0, column: 6 });
+  assert.deepEqual(map.originalFor(0, 5), { path: sourceFile, line: 0, column: 6 });
   assert.equal(map.originalFor(2, 0), null);
   assert.throws(() => decodeMappings('A!'), /invalid/);
 });

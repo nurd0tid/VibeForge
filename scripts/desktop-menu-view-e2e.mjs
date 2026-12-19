@@ -20,6 +20,15 @@ const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vibef
 await fs.writeFile(path.join(project, 'notes.txt'), 'saved text\n');
 const projectId = (await call('POST', '/api/projects', { name: 'vibeforge-test-menu-view', local_path: project, status: 'active' })).Id;
 const taskId = (await call('POST', '/api/tasks', { title: 'Menu view task', project_id: projectId, status: 'in_progress', priority: 'medium', type: 'feature' })).Id;
+const removeTree = async (root) => {
+  for (let attempt = 0; ; attempt++) {
+    try { await fs.rm(root, { recursive: true, force: true }); return; }
+    catch (error) {
+      if (process.platform !== 'win32' || attempt >= 120 || error?.code !== 'EBUSY') throw error;
+      await delay(100);
+    }
+  }
+};
 const read = async (name) => {
   for (let tries = 0; tries < 100; tries++) { const text = (await fs.readFile(path.join(project, name), 'utf8').catch(() => '')).trim(); if (text) return text; await delay(200); }
   throw new Error(`${name} was never written`);
@@ -34,32 +43,35 @@ await journeys('Menu views', launchWorkspace({ project, shots }), async (driver,
   const link = (label) => `[...document.querySelectorAll('aside nav a')].find((a) => a.textContent.trim() === ${JSON.stringify(label)})`;
   const view = (label) => `[...document.querySelectorAll('[aria-label="Menu view"] button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
   const choose = async (label) => { await click(view(label), `${label} view`); await driver.waitFor(`${view(label)}.getAttribute('aria-pressed') === 'true'`, `${label} chosen`); };
-  const editorText = `monaco.editor.getEditors().find((e) => e.getModel()?.uri.path.endsWith('/notes.txt') && e.getDomNode()?.getClientRects().length)?.getModel().getValue()`;
+  const editorText = `monaco.editor.getEditors().find((e) => e.getModel()?.uri.path.replaceAll('\\\\', '/').endsWith('/notes.txt') && e.getDomNode()?.getClientRects().length)?.getModel().getValue()`;
   const terminal = async (command) => { await click(`document.querySelector('#agent-terminal-pane-v2 .xterm-screen') ?? document.querySelector('.xterm-screen')`, 'terminal'); await driver.type(command); await driver.press('Enter'); };
+  const writeMarker = (name) => process.platform === 'win32'
+    ? `$MARK='kept'; [System.IO.File]::WriteAllText('${name}', \"$PID $MARK\", [System.Text.UTF8Encoding]::new($false))`
+    : `echo \"$$ $MARK\" > ${name}`;
   const openMenu = async () => { if (!(await driver.evaluate(`!!document.querySelector('aside nav')`))) await click(`document.querySelector('button[title="App navigation"]')`, 'App navigation'); await driver.waitFor(`!!document.querySelector('aside nav')`, 'menu'); };
 
-  // The project chosen on the Projects page, as a returning user has it.
-  await driver.open('/docs', `document.readyState === 'complete'`, 'app');
-  await driver.evaluate(`(() => {
-    const value = JSON.stringify({ state: { activeProjectId: ${JSON.stringify(String(projectId))}, openedFolder: ${JSON.stringify({ path: project, name: path.basename(project), projectId: String(projectId) })}, recentFolders: [] }, version: 0 });
-    sessionStorage.setItem('vibeforge-ui-storage', value); localStorage.setItem('vibeforge-ui-storage', value);
-  })()`);
+  // launchWorkspace seeds the folder before the app hydrates. Visiting Projects
+  // lets the normal project-presence effect attach that folder to the fixture's
+  // persisted project id; writing storage after hydration races the Zustand
+  // store on Windows and leaves Workspace on its empty-project screen.
+  await driver.open(`/projects?project=${encodeURIComponent(String(projectId))}`, `document.body.innerText.includes(${JSON.stringify(path.basename(project))})`, 'the selected project');
+  await driver.waitFor(`JSON.parse(sessionStorage.getItem('vibeforge-ui-storage') || '{}').state?.activeProjectId === ${JSON.stringify(String(projectId))}`, 'project selection persisted', 60000);
   await driver.open('/workspace', `document.body.innerText.includes('notes.txt')`, 'workspace');
-  await click(`[...document.querySelectorAll('[data-tree-path]')].find((el) => el.dataset.treePath.endsWith('/notes.txt'))`, 'notes.txt');
+  await click(`[...document.querySelectorAll('[data-tree-path]')].find((el) => el.dataset.treePath.replaceAll('\\\\', '/').endsWith('/notes.txt'))`, 'notes.txt');
   await driver.waitFor(`(${editorText}) === 'saved text\\n'`, 'notes.txt in the editor', 60000);
   await click(`document.querySelector('.monaco-editor .view-lines')`, 'editor');
   await driver.type('by hand ');
   await driver.waitFor(`(${editorText} ?? '').includes('by hand ')`, 'typed text');
   const edited = await driver.evaluate(editorText);
   await click(`document.querySelector('button[title="Terminal"]')`, 'Terminal');
-  await driver.waitFor(`/[$%#]/.test(document.querySelector('.xterm-rows')?.innerText ?? '')`, 'shell prompt', 40000);
-  await terminal('MARK=kept; echo "$$ $MARK" > before.out');
+  await driver.waitFor(`(document.querySelector('.xterm-rows')?.innerText ?? '').trim().length > 0`, 'shell prompt', 40000);
+  await terminal(writeMarker('before.out'));
   const shell = await read('before.out');
   assert.match(shell, /^\d+ kept$/);
   const intact = async (name) => {
     assert.equal(await driver.evaluate(editorText), edited, 'the unsaved text is untouched');
     assert.equal(await fs.readFile(path.join(project, 'notes.txt'), 'utf8'), 'saved text\n', 'nothing was written to the file');
-    await terminal(`echo "$$ $MARK" > ${name}`);
+    await terminal(writeMarker(name));
     assert.equal(await read(name), shell, 'the same shell answers');
     const task = await call('GET', `/api/tasks/${taskId}`);
     assert.equal(task.status, 'in_progress');
@@ -96,7 +108,7 @@ await journeys('Menu views', launchWorkspace({ project, shots }), async (driver,
   await click(`[...document.querySelectorAll('aside nav button')].find((b) => b.textContent.trim() === 'More')`, 'More');
   await click(link('Workspace'), 'Workspace');
   await driver.waitFor(`location.pathname === '/workspace' && (${editorText}) === ${JSON.stringify(edited)}`, 'the unsaved file after other pages', 60000);
-  await driver.waitFor(`/[$%#]/.test(document.querySelector('.xterm-rows')?.innerText ?? '')`, 'terminal is back', 40000);
+  await driver.waitFor(`(document.querySelector('.xterm-rows')?.innerText ?? '').trim().length > 0`, 'terminal is back', 40000);
   await intact('back.out');
   assert.equal(await records(), stored, 'no project or task record was added, removed or changed');
   pass('after changing the view on the Tasks page and returning, the same unsaved file and the same shell are there, and no record was duplicated');
@@ -121,5 +133,5 @@ await journeys('Menu views', launchWorkspace({ project, shots }), async (driver,
 }, async () => {
   await call('DELETE', `/api/tasks/${taskId}`).catch(() => {});
   await call('DELETE', `/api/projects/${projectId}`).catch(() => {});
-  await fs.rm(project, { recursive: true, force: true });
+  await removeTree(project);
 });

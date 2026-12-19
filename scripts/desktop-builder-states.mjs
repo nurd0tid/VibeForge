@@ -14,10 +14,11 @@ import { journeys, launchWorkspace } from './electron-cdp.mjs';
 
 const shots = path.resolve(process.argv[2] ?? 'editor-states');
 await fs.mkdir(shots, { recursive: true });
-const flutter = process.env.FLUTTER ?? 'flutter';
+const flutter = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutter) ? { shell: true } : {};
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-states-'));
 const project = path.join(workspace, 'finance_states');
-const created = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.states', '--platforms', 'web', '--project-name', 'finance_states', project], { encoding: 'utf8' });
+const created = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.states', '--platforms', 'web', '--project-name', 'finance_states', project], { encoding: 'utf8', ...flutterOptions });
 if (created.status !== 0) throw new Error(`flutter create failed\n${created.stderr}`);
 const documentPath = path.join(project, '.vibeforge', 'builder', 'app.vfapp.json');
 const saved = async () => JSON.parse(await fs.readFile(documentPath, 'utf8'));

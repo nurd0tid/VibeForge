@@ -1,9 +1,9 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import { applyOperations, createDocument } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/model.ts';
-import { generate } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/dart.ts';
+import { applyOperations, createDocument } from '../../../../../src/lib/flutter-builder/model.ts';
+import { generate } from '../../../../../src/lib/flutter-builder/dart.ts';
 const require = createRequire(import.meta.url);
-const { makeFlutterBuilder } = require('/Users/cloudnow/WORK/VibeForge/desktop/flutter-builder.cjs');
+const { makeFlutterBuilder } = require('../../../../../desktop/flutter-builder.cjs');
 const root = process.argv[2];
 let n = 0; const id = () => `w${++n}`;
 let d = createDocument('Hybrid', id); n = 100;

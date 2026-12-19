@@ -136,7 +136,10 @@ export function Presentation({ pages, pageId: initialPage, startId: initialStart
   const [scrollTarget, setScrollTarget] = useState<{ id: string; nonce: number }>();
   const [note, setNote] = useState('');
   const stage = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 1, height: 1 });
+  // Keep the first paint usable while ResizeObserver establishes the stage size. A
+  // synthetic 1x1 size would scale a real screen to 1% for one render and makes
+  // prototype interactions race the layout measurement.
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const set = useMemo(() => normalize(variables), [variables]);
   const live = useMemo(() => swapInstances(applyVariables(nodes, set, pageModes ?? {}, state.variables), state.swaps), [nodes, set, pageModes, state.variables, state.swaps]);
   const liveRef = useRef(live);
@@ -157,7 +160,9 @@ export function Presentation({ pages, pageId: initialPage, startId: initialStart
   const byId = useMemo(() => new Map(live.map((node) => [node.id, node])), [live]);
   const screenId = current(state);
   const screen = byId.get(screenId);
-  const scale = screen ? Math.min(1, (size.width - 48) / screen.width, (size.height - 48) / screen.height) : 1;
+  const scale = screen && size.width > 0 && size.height > 0
+    ? Math.min(1, Math.max(0.01, (size.width - 48) / screen.width), Math.max(0.01, (size.height - 48) / screen.height))
+    : 1;
   // Hover and press interactions revert when the gesture ends.
   const reverts = useRef<Map<string, PresentationState>>(new Map());
   const stateRef = useRef(state);
@@ -173,6 +178,8 @@ export function Presentation({ pages, pageId: initialPage, startId: initialStart
   useEffect(() => {
     const element = stage.current;
     if (!element) return;
+    const initial = element.getBoundingClientRect();
+    if (initial.width > 0 && initial.height > 0) setSize({ width: initial.width, height: initial.height });
     const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
     observer.observe(element);
     return () => observer.disconnect();

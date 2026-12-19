@@ -21,7 +21,11 @@ const work = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-docker-ssh-test-
 process.env.VIBEFORGE_CONNECTIONS_FILE = path.join(work, 'connections.json');
 const profiles = await import('./remote/profiles.ts');
 const remote = await import('./remote/docker-ssh.ts');
-const ready = Boolean(sshdBinary && findDockerCli());
+// The native Windows fake engine is a named pipe, while an SSH VPS exposes a
+// POSIX Unix socket. The real Windows Docker-over-SSH path is covered by the
+// WSL-backed desktop E2E fixture; do not pretend the incompatible local pipe is
+// a remote Linux socket in this unit fixture.
+const ready = Boolean(sshdBinary && findDockerCli() && process.platform !== 'win32');
 const skip = ready ? false : 'needs OpenSSH sshd and the Docker CLI';
 
 type Ssh = Awaited<ReturnType<typeof startSshFixture>>;

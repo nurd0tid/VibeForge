@@ -1,6 +1,7 @@
 // DK-CTX-0005: where the Next server's SSH tunnel (src/lib/remote/docker-ssh.ts) exposes a VPS's Docker engine.
 // The Docker Workbench resolves the context `vps:<profile id>` to this socket and checks it before using it.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const vpsContext = /^vps:([0-9a-f-]{36})$/i;
@@ -30,7 +31,14 @@ function vpsEndpoint(context, platform = process.platform) {
 
 /** Open tunnels, as Docker Workbench targets. */
 function listVpsTargets(platform = process.platform) {
-  if (platform === 'win32') return [];
+  if (platform === 'win32') {
+    let names = [];
+    try { names = fs.readdirSync(os.tmpdir()); } catch { return []; }
+    return names.filter((name) => /^vibeforge-docker-ssh-[0-9a-f-]{36}\.json$/i.test(name)).flatMap((name) => {
+      const context = `vps:${name.slice('vibeforge-docker-ssh-'.length, -'.json'.length)}`;
+      try { return [{ context, ...vpsEndpoint(context, platform) }]; } catch { return []; }
+    });
+  }
   const folder = path.dirname(dockerSshSocket('00000000-0000-0000-0000-000000000000', platform));
   let names = [];
   try { names = fs.readdirSync(folder); } catch { return []; }

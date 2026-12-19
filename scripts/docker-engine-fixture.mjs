@@ -23,7 +23,11 @@ function dir(mode = 0o755) { return { type: 'directory', mode }; }
 
 export async function startDockerEngineFixture({ registry = 'registry.fixture.test:5000', credentials = { username: 'fixture-user', password: 'fixture-pass' }, database = null, web = null } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'vf-docker-engine-'));
-  const socket = path.join(root, 'engine.sock');
+  // Node cannot bind a Unix-domain socket on Windows. Docker Desktop's native
+  // transport is a named pipe, which provides the same isolated fixture boundary.
+  const pipeName = `vibeforge-docker-${hex(8)}`;
+  const socket = process.platform === 'win32' ? `\\\\.\\pipe\\${pipeName}` : path.join(root, 'engine.sock');
+  const endpoint = process.platform === 'win32' ? `npipe:////./pipe/${pipeName}` : `unix://${socket}`;
   const config = path.join(root, 'cli');
   mkdirSync(config, { mode: 0o700 });
   const state = {
@@ -475,9 +479,9 @@ export async function startDockerEngineFixture({ registry = 'registry.fixture.te
   server.on('connection', (connection) => { sockets.add(connection); connection.once('close', () => sockets.delete(connection)); });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(socket, resolve); });
   const contextName = `vf-engine-fixture-${hex(3)}`;
-  execFileSync('docker', ['--config', config, 'context', 'create', contextName, '--docker', `host=unix://${socket}`], { stdio: 'ignore' });
+  execFileSync('docker', ['--config', config, 'context', 'create', contextName, '--docker', `host=${endpoint}`], { stdio: 'ignore' });
   return {
-    root, socket, endpoint: `unix://${socket}`, config, context: contextName, state, shellId,
+    root, socket, endpoint, config, context: contextName, state, shellId,
     addImage: image,
     async stop() {
       // Upgraded exec/attach sockets are not covered by closeAllConnections; destroy every socket this server accepted.

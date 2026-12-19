@@ -10,10 +10,11 @@ import { journeys, launchWorkspace } from './electron-cdp.mjs';
 import { builderGui } from './builder-gui.mjs';
 
 const shots = process.argv[2];
+const windowsShell = process.platform === 'win32';
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-types-'));
 const project = path.join(workspace, 'orders');
 const run = (args, cwd = project) => {
-  const result = spawnSync(process.env.FLUTTER ?? 'flutter', args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' } });
+  const result = spawnSync(process.env.FLUTTER ?? (windowsShell ? 'flutter.bat' : 'flutter'), args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, shell: windowsShell, windowsHide: windowsShell });
   assert.equal(result.status, 0, `flutter ${args.join(' ')}\n${result.stdout}\n${result.stderr}`.slice(-5000));
 };
 run(['create', '--offline', '--suppress-analytics', '--platforms', 'web', '--project-name', 'orders', project], workspace);
@@ -21,7 +22,7 @@ run(['pub', 'add', 'http', '--offline']);
 
 try {
   await journeys('Flutter Builder list fields and typed values', launchWorkspace({ project, shots: shots && path.resolve(shots) }), async (driver, pass) => {
-    const { waitFor, center, click } = driver;
+    const { evaluate, waitFor, center, click } = driver;
     let doc;
     const { until, choose, enter, inDialog, closed, tap, fill, select, add, palette, openApis, dialogFits, pictures, createApp, writeDart } = builderGui(driver, project, (next) => { doc = next; });
     const dialogOpen = (css) => waitFor(`!!document.querySelector('[role="dialog"] ${css}') && document.querySelector('[role="dialog"]').getAnimations().length === 0`, css);
@@ -46,6 +47,7 @@ try {
     await until((d) => d.dataTypes?.[0]?.fields[1].type === 'list:String', 'the list field');
     const order = `data:${doc.dataTypes[0].id}`;
     await enter('[aria-label="New app variable name"]', 'order');
+    await waitFor(`!![...document.querySelectorAll('select[aria-label="New app variable type"] option')].find((option) => option.value === ${JSON.stringify(order)} && !option.disabled)`, 'the saved custom type in app state');
     await choose('New app variable type', order);
     await click(await center('[aria-label="Add app variable"]'));
     await until((d) => d.appState?.length === 1, 'the record variable');
@@ -58,6 +60,7 @@ try {
     await click(await center('[aria-label="Remove App variable order tags item 3"]'));
     await until((d) => initial(d).tags.join() === 'home,light', 'the third item gone');
     await enter('[aria-label="New parameter variable name"]', 'chosen');
+    await waitFor(`!![...document.querySelectorAll('select[aria-label="New parameter variable type"] option')].find((option) => option.value === ${JSON.stringify(order)} && !option.disabled)`, 'the saved custom type in page parameters');
     await choose('New parameter variable type', order);
     await click(await center('[aria-label="Add parameter variable"]'));
     await until((d) => d.pages[0].params?.[0].type === order, 'a page parameter of the data type');

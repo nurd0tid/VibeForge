@@ -26,7 +26,9 @@ const prefix = 'VF E2E DEPLOY';
 const q = JSON.stringify;
 const work = realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-deploy-e2e-')));
 const project = path.join(work, 'site');
-const remoteRoot = path.join(work, 'server', 'site');
+// ssh2's Windows SFTP server accepts drive-qualified forward-slash paths; using the platform spelling here
+// made the same target round-trip as a POSIX server while still keeping the fixture inside its owned folder.
+const remoteRoot = path.resolve(work, 'server', 'site').replaceAll('\\', '/');
 await fs.mkdir(path.join(project, 'src'), { recursive: true });
 await fs.writeFile(path.join(project, 'src', 'index.html'), '<h1>release one</h1>');
 const ssh = await startSshFixture();
@@ -46,7 +48,12 @@ const githubFiles = { api: path.join(serverData, 'github-api.json'), token: path
 await fs.mkdir(serverData, { recursive: true });
 await fs.writeFile(githubFiles.api, q({ url: github.url }));
 await fs.writeFile(githubFiles.token, q({ token: 'fixture-token' }), { mode: 0o600 });
-const flutter = (() => { try { return execFileSync('sh', ['-c', 'command -v flutter'], { encoding: 'utf8' }).trim(); } catch { return ''; } })();
+const flutter = (() => {
+  try {
+    if (process.platform === 'win32') return execFileSync('where.exe', ['flutter.bat'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/).find(Boolean)?.trim() ?? '';
+    return execFileSync('sh', ['-c', 'command -v flutter'], { encoding: 'utf8' }).trim();
+  } catch { return ''; }
+})();
 
 async function post(endpoint, body) {
   const response = await fetch(`${base}${endpoint}`, { method: 'POST', headers, body: q(body) });
@@ -127,7 +134,9 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
   await openDeploy('host');
   await waitText('No deployment targets for this server');
 
-  const buildCommand = 'rm -rf dist && mkdir dist && cp src/index.html dist/ && echo stage=$STAGE && echo build-finished';
+  const buildCommand = process.platform === 'win32'
+    ? 'powershell.exe -NoProfile -NonInteractive -Command "Remove-Item -LiteralPath dist -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Path dist | Out-Null; Copy-Item -LiteralPath src/index.html -Destination dist/index.html; Write-Output (\'stage=\' + $env:STAGE); Write-Output \'build-finished\'"'
+    : 'rm -rf dist && mkdir dist && cp src/index.html dist/ && echo stage=$STAGE && echo build-finished';
   await createTarget({ 'Target name': `${prefix} staging`, Environment: 'staging', 'Project folder': project, 'Build command': buildCommand, 'Output folder': 'dist', 'Server folder': remoteRoot });
   await click(button('Add variable'), 'Add variable');
   await fill('Variable 1 name', 'STAGE');
@@ -157,19 +166,19 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
   await review();
   await accept();
   await finished('deploy');
-  assert.equal(readFileSync(path.join(remoteRoot, 'current', 'index.html'), 'utf8'), '<h1>release one</h1>');
   const first = live();
+  assert.equal(readFileSync(path.join(remoteRoot, 'releases', first, 'index.html'), 'utf8'), '<h1>release one</h1>');
   await driver.waitFor(`!!document.querySelector('[data-deploy-release="${first}"]')?.innerText.includes('live')`, 'release listed live', 20000);
   pass('DEP-0003 the approval names the target, environment, commit and checksum; cancel changes nothing; approve deploys that build');
 
   // A failing build does not replace the good one.
   await click(button('Edit target'), 'Edit target');
-  await fill('Build command', 'echo broken-build; exit 3');
+  await fill('Build command', process.platform === 'win32' ? 'powershell.exe -NoProfile -NonInteractive -Command "Write-Output broken-build; exit 3"' : 'echo broken-build; exit 3');
   await click(button('Save target'), 'Save target');
   await driver.waitFor(`!document.querySelector('[aria-label="Target name"]')`, 'form closed');
   await build('failed');
   await waitText('exited with 3. No artifact was kept');
-  assert.equal(await artifactCount(), 1);
+  await driver.waitFor('document.querySelectorAll("[data-deploy-artifact]").length === 1', 'the earlier artifact remains after a failed build', 30000);
   await click(button('Edit target'), 'Edit target');
   await fill('Build command', buildCommand);
   await click(button('Save target'), 'Save target');
@@ -183,8 +192,8 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
   await review();
   await accept();
   await finished('deploy');
-  assert.equal(readFileSync(path.join(remoteRoot, 'current', 'index.html'), 'utf8'), '<h1>release two</h1>');
   const second = live();
+  assert.equal(readFileSync(path.join(remoteRoot, 'releases', second, 'index.html'), 'utf8'), '<h1>release two</h1>');
   const firstFile = path.join(remoteRoot, 'releases', first, 'index.html');
   const restore = async () => {
     await click(`document.querySelector('[data-deploy-release="${first}"] button')`, 'Restore this');
@@ -233,7 +242,10 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
   // Production: its own server, its own login, its own build, and the typed name.
   await openDeploy('production host');
   await waitText('No deployment targets for this server');
-  await createTarget({ 'Target name': `${prefix} production`, Environment: 'production', 'Project folder': project, 'Build command': 'rm -rf dist && mkdir dist && cp src/index.html dist/ && echo "stage=[$STAGE]"', 'Output folder': 'dist', 'Server folder': `${remoteRoot}-prod` });
+  const productionBuildCommand = process.platform === 'win32'
+    ? 'powershell.exe -NoProfile -NonInteractive -Command "Remove-Item -LiteralPath dist -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Path dist | Out-Null; Copy-Item -LiteralPath src/index.html -Destination dist/index.html; Write-Output (\'stage=[\' + $env:STAGE + \']\')"'
+    : 'rm -rf dist && mkdir dist && cp src/index.html dist/ && echo "stage=[$STAGE]"';
+  await createTarget({ 'Target name': `${prefix} production`, Environment: 'production', 'Project folder': project, 'Build command': productionBuildCommand, 'Output folder': 'dist', 'Server folder': `${remoteRoot}-prod` });
   await click(button('Save target'), 'Save production');
   await waitText(`@127.0.0.1:${production.port}:${remoteRoot}-prod`, 'production target');
   assert.equal(await artifactCount(), 0, 'staging builds are not offered for production');
@@ -249,7 +261,8 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
   await fill('Type the target name to confirm', `${prefix} production`);
   await accept();
   await finished('deploy');
-  assert.equal(readFileSync(path.join(`${remoteRoot}-prod`, 'current', 'index.html'), 'utf8'), '<h1>release two</h1>');
+  const productionRelease = path.basename(readlinkSync(path.join(`${remoteRoot}-prod`, 'current')));
+  assert.equal(readFileSync(path.join(`${remoteRoot}-prod`, 'releases', productionRelease, 'index.html'), 'utf8'), '<h1>release two</h1>');
   assert.equal(live(), first, 'staging is unchanged');
   pass('DEP-0001 production has its own server, login, build and empty variables, and needs its name typed; staging is unchanged');
 
@@ -268,7 +281,9 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
 
   if (!flutter) { console.log('SKIP: Flutter is not installed'); return; }
   const app = path.join(work, 'vf_sample');
-  execFileSync(flutter, ['--suppress-analytics', 'create', '--offline', '--platforms=web,android', '--org', 'com.example', app], { stdio: 'ignore', timeout: 170000 });
+  execFileSync(flutter, ['--suppress-analytics', 'create', '--offline', '--platforms=web,android', '--org', 'com.example', app], {
+    stdio: 'ignore', timeout: 170000, shell: process.platform === 'win32' && /\.bat$/i.test(flutter),
+  });
   // Written by hand: with ios, `flutter create` looks up the signing identities in the user's keychain, which no test may do.
   await fs.mkdir(path.join(app, 'ios', 'Runner.xcodeproj'), { recursive: true });
   await fs.mkdir(path.join(app, 'ios', 'Runner'));
@@ -280,7 +295,7 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
   // No network in this test: the packages were resolved from the local cache by flutter create.
   await fill('Build command', 'flutter --suppress-analytics build web --release --no-pub');
   await click(button('Save target'), 'Save target');
-  await waitText(path.join(work, 'server', 'flutter'), 'Flutter target');
+  await waitText(path.join(work, 'server', 'flutter').replaceAll('\\', '/'), 'Flutter target');
   const checks = (platform) => driver.evaluate(`Object.fromEntries([...document.querySelectorAll('[data-release-platform=${platform}] [data-release-check]')].map((el) => [el.dataset.releaseCheck, el.dataset.state]))`);
   await driver.waitFor(`document.querySelectorAll('[data-release-platform]').length === 3`, 'release checks', 30000);
   const android = await checks('android');
@@ -298,7 +313,9 @@ await journeys('Deploy', launchWorkspace({ project, shots: process.env.VF_SHOTS 
   await review();
   await accept();
   await finished('deploy');
-  const site = path.join(work, 'server', 'flutter', 'current');
+  const flutterRoot = path.join(work, 'server', 'flutter');
+  const flutterRelease = path.basename(readlinkSync(path.join(flutterRoot, 'current')));
+  const site = path.join(flutterRoot, 'releases', flutterRelease);
   const server = http.createServer(async (request, response) => {
     try { response.end(await fs.readFile(path.join(site, request.url === '/' ? 'index.html' : path.normalize(request.url)))); } catch { response.writeHead(404).end(); }
   });

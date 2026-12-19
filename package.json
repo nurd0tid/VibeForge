@@ -20,7 +20,7 @@
     "start": "next start -H 127.0.0.1 -p 3456",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/*.test.ts desktop/*.test.cjs",
+    "test": "node --experimental-strip-types --test --test-concurrency=1 src/lib/*.test.ts desktop/*.test.cjs",
     "desktop": "electron .",
     "visual:build": "node scripts/build-visual-core.cjs",
     "desktop:build": "pnpm build && node desktop/stage-server.cjs && electron-builder --mac dir",

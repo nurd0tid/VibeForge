@@ -7,18 +7,18 @@
     "copyright": "Copyright (c) 2026 nurd0tid"
   },
   "counts": {
-    "npm": 581,
+    "npm": 578,
     "byClassification": {
-      "permissive": 578,
+      "permissive": 575,
       "weak-copyleft": 3
     },
     "byScope": {
-      "web-server": 578,
+      "web-server": 577,
       "desktop-main": 16,
       "electron-runtime": 1
     },
     "crates": 18,
-    "noLicenseFile": 9
+    "noLicenseFile": 8
   },
   "flagged": [
     {
@@ -29,11 +29,11 @@
       "note": "Package code MIT; the Inter font files are SIL OFL 1.1 (see the package LICENSE)."
     },
     {
-      "name": "@img/sharp-libvips-darwin-x64",
-      "version": "1.2.4",
-      "license": "LGPL-3.0-or-later",
+      "name": "@img/sharp-win32-x64",
+      "version": "0.34.5",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later",
       "classification": "weak-copyleft",
-      "note": "LGPL-3.0-or-later native library (libvips), dynamically loaded by sharp. Shipping it requires offering the LGPL source and allowing relinking; see the integrator note in the audit report."
+      "note": null
     },
     {
       "name": "geist",
@@ -811,10 +811,10 @@
       "hasLicenseText": true
     },
     {
-      "name": "@img/sharp-darwin-x64",
+      "name": "@img/sharp-win32-x64",
       "version": "0.34.5",
-      "license": "Apache-2.0",
-      "classification": "permissive",
+      "license": "Apache-2.0 AND LGPL-3.0-or-later",
+      "classification": "weak-copyleft",
       "licenseSource": "package.json",
       "licenseFiles": [
         "LICENSE"
@@ -826,21 +826,6 @@
       "direct": false,
       "note": null,
       "hasLicenseText": true
-    },
-    {
-      "name": "@img/sharp-libvips-darwin-x64",
-      "version": "1.2.4",
-      "license": "LGPL-3.0-or-later",
-      "classification": "weak-copyleft",
-      "licenseSource": "package.json",
-      "licenseFiles": [],
-      "repository": "https://github.com/lovell/sharp-libvips",
-      "scopes": [
-        "web-server"
-      ],
-      "direct": false,
-      "note": "LGPL-3.0-or-later native library (libvips), dynamically loaded by sharp. Shipping it requires offering the LGPL source and allowing relinking; see the integrator note in the audit report.",
-      "hasLicenseText": false
     },
     {
       "name": "@jridgewell/gen-mapping",
@@ -994,7 +979,7 @@
       "hasLicenseText": false
     },
     {
-      "name": "@next/swc-darwin-x64",
+      "name": "@next/swc-win32-x64-msvc",
       "version": "16.2.9",
       "license": "MIT",
       "classification": "permissive",
@@ -4507,24 +4492,8 @@
       ],
       "repository": "https://github.com/isaacs/node-graceful-fs",
       "scopes": [
+        "desktop-main",
         "web-server"
-      ],
-      "direct": false,
-      "note": null,
-      "hasLicenseText": true
-    },
-    {
-      "name": "graceful-fs",
-      "version": "4.2.12",
-      "license": "BlueOak-1.0.0",
-      "classification": "permissive",
-      "licenseSource": "package.json",
-      "licenseFiles": [
-        "LICENSE.md"
-      ],
-      "repository": "https://github.com/isaacs/node-graceful-fs",
-      "scopes": [
-        "desktop-main"
       ],
       "direct": false,
       "note": null,
@@ -5374,24 +5343,8 @@
       ],
       "repository": "https://github.com/nodeca/js-yaml",
       "scopes": [
+        "desktop-main",
         "web-server"
-      ],
-      "direct": false,
-      "note": null,
-      "hasLicenseText": true
-    },
-    {
-      "name": "js-yaml",
-      "version": "4.3.3",
-      "license": "MIT",
-      "classification": "permissive",
-      "licenseSource": "package.json",
-      "licenseFiles": [
-        "LICENSE"
-      ],
-      "repository": "https://github.com/nodeca/js-yaml",
-      "scopes": [
-        "desktop-main"
       ],
       "direct": false,
       "note": null,

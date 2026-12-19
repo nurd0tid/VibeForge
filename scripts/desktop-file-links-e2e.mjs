@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { journeys, launchWorkspace } from './electron-cdp.mjs';
 
 const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-links-')));
@@ -153,4 +154,14 @@ await journeys('File links', launchWorkspace({ project: dir, shots: process.argv
   await driver.waitFor(`location.pathname === '/flutter-builder'`, 'Flutter Builder', 90000);
   assert.deepEqual(await driver.evaluate(`window.__went.map((url) => new URL(url, location.origin)).map((url) => url.pathname + url.search)`), ['/flutter-builder?widget=card']);
   pass('Show in Builder is offered only in Dart of the Builder and opens it with the widget around the cursor');
-}, () => Promise.all([dir, outside].map((folder) => fs.rm(folder, { recursive: true, force: true }))));
+}, async () => {
+  for (const folder of [dir, outside]) {
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      try { await fs.rm(folder, { recursive: true, force: true }); break; }
+      catch (error) {
+        if (error?.code !== 'EBUSY' && error?.code !== 'EPERM') throw error;
+        await delay(250);
+      }
+    }
+  }
+});

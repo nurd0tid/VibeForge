@@ -11,16 +11,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { journeys, launchWorkspace } from './electron-cdp.mjs';
 
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
-const flutter = process.env.FLUTTER ?? 'flutter';
+const flutter = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutter) ? { shell: true } : {};
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-widgets-'));
 const project = path.join(workspace, 'widgets_app');
 function run(args) {
-  const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8' });
+  const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8', ...flutterOptions });
   const output = `${result.stdout}\n${result.stderr}`;
   if (result.status !== 0) throw new Error(`flutter ${args.join(' ')} failed (${result.status})\n${output.slice(-6000)}`);
   return output;
 }
-const create = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--project-name', 'widgets_app', project], { encoding: 'utf8' });
+const create = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--project-name', 'widgets_app', project], { encoding: 'utf8', ...flutterOptions });
 if (create.status !== 0) throw new Error(`flutter create failed\n${create.stderr}`);
 
 // The accepted finance design, placed where Design Studio keeps project designs.
@@ -215,7 +216,12 @@ await journeys('Flutter Builder widgets', launchWorkspace({ project, shots }), a
   // The diff is shown before writing; Cancel writes nothing, and a generation can be undone.
   const dart = async () => {
     const list = (await fs.readdir(path.join(project, 'lib/vibeforge'), { recursive: true })).filter((name) => name.endsWith('.dart')).sort();
-    return Object.fromEntries(await Promise.all(list.map(async (name) => [name, await fs.readFile(path.join(project, 'lib/vibeforge', name), 'utf8')])));
+    return Object.fromEntries(await Promise.all(list.map(async (name) => {
+      // fs.readdir returns the platform separator on Windows; the Builder report uses Dart's
+      // forward-slash paths. Normalize the test snapshot keys so both describe the same files.
+      const relative = name.split(path.sep).join('/');
+      return [relative, await fs.readFile(path.join(project, 'lib/vibeforge', name), 'utf8')];
+    })));
   };
   const before = await dart();
   const review = async () => {

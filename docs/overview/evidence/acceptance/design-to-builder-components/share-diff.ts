@@ -1,12 +1,13 @@
 // Diagnostic script kept as evidence: prints prop differences between converted instances.
 import { createRequire } from 'node:module';
-import { applyOperations, createDocument } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/model.ts';
-import type { DesignNode } from '/Users/cloudnow/WORK/VibeForge/src/features/design/client.ts';
-import { convertFrame, routeFor, type ConvertedInstance } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/from-design.ts';
+import { applyOperations, createDocument } from '../../../../../src/lib/flutter-builder/model.ts';
+import type { DesignNode } from '../../../../../src/features/design/client.ts';
+import { convertFrame, routeFor, type ConvertedInstance } from '../../../../../src/lib/flutter-builder/from-design.ts';
 const require = createRequire(import.meta.url);
-const { makeDesignWorkbench } = require('/Users/cloudnow/WORK/VibeForge/desktop/design-workbench.cjs');
+const { makeDesignWorkbench } = require('../../../../../desktop/design-workbench.cjs');
 const [file, out] = process.argv.slice(2);
-const design = makeDesignWorkbench(() => '/Users/cloudnow/WORK/VibeForge/crates/visual-core/target/release/vibeforge-visual-core', undefined, { getUserData: () => out, chooseOpenFile: async () => file });
+const binary = process.platform === 'win32' ? 'vibeforge-visual-core.exe' : 'vibeforge-visual-core';
+const design = makeDesignWorkbench(() => require.resolve(`../../../../../crates/visual-core/target/release/${binary}`), undefined, { getUserData: () => out, chooseOpenFile: async () => file });
 const nodes: DesignNode[] = (await design.handle({ action: 'open-file' })).data.scene.nodes;
 const frames = nodes.filter((n) => !n.parentId && ['Home', 'Live Chart', 'Deposit'].includes(n.name));
 let n = 0; const newId = () => `c${++n}`;

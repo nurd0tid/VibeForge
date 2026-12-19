@@ -132,6 +132,16 @@ function absolutePath(value, message) {
   return path.normalize(value);
 }
 
+function hostPath(value, message) {
+  if (typeof value !== 'string' || value.includes('\0') || value.includes(',') || value.length > 4096) throw new Error(message);
+  if (process.platform === 'win32' && value.startsWith('/')) return value;
+  return absolutePath(value, message);
+}
+
+function containerPath(value, message) {
+  return absolutePath(value, message).replaceAll('\\', '/');
+}
+
 /** Build `docker container create` arguments and the process environment carrying env values (kept out of argv). */
 function createArgs(spec) {
   const image = requireMatch(spec?.image?.trim(), imageRef, 'Enter a valid image reference, for example nginx:alpine.');
@@ -154,9 +164,9 @@ function createArgs(spec) {
     args.push('--env', key);
   }
   for (const entry of (spec.volumes ?? []).slice(0, 64)) {
-    const target = absolutePath(entry.target, 'Mount targets are absolute container paths.');
-    const bind = typeof entry.source === 'string' && path.isAbsolute(entry.source);
-    const source = bind ? absolutePath(entry.source, 'Bind sources are absolute host paths without commas.')
+    const target = containerPath(entry.target, 'Mount targets are absolute container paths.');
+    const bind = typeof entry.source === 'string' && (path.isAbsolute(entry.source) || (process.platform === 'win32' && entry.source.startsWith('/')));
+    const source = bind ? hostPath(entry.source, 'Bind sources are absolute host paths without commas.')
       : requireMatch(entry.source?.trim(), resourceName, 'Volume names use letters, digits, dot, dash and underscore.');
     args.push('--mount', `type=${bind ? 'bind' : 'volume'},source=${source},target=${target}${entry.readOnly ? ',readonly' : ''}`);
   }

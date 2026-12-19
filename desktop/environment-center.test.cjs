@@ -24,17 +24,22 @@ function setup(responses = {}, { delay = 0 } = {}) {
         options.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(Object.assign(new Error('Cancelled.'), { code: 'cancelled' })); });
       });
     }
-    const match = Object.keys(responses).filter((prefix) => key.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
+    const normalized = key.replace(/^dart\.exe [^ ]+ /, 'flutter ').replace(/^(git|flutter)\.(exe|cmd)/, '$1');
+    const match = Object.keys(responses).filter((prefix) => key.startsWith(prefix) || normalized.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
     const response = match ? responses[match] : { code: 127, stderr: `unexpected ${key}` };
     if (response.stdout) options.onData?.(response.stdout, 'stdout');
     return { code: 0, stdout: '', stderr: '', ...response };
   };
   const center = makeEnvironmentCenter({
-    getUserData: () => userData, openExternal: async (href) => { opened.push(href); }, platform: 'darwin', run,
+    getUserData: () => userData, openExternal: async (href) => { opened.push(href); }, platform: process.platform, run,
     env: { VF_SETUP_PATH_OVERRIDE: bin, VF_SETUP_HOME_OVERRIDE: home, PATH: '/usr/bin', ANDROID_HOME: '/should/be/ignored' },
   });
   const sdk = (location) => {
-    for (const [file, mode] of [['bin/flutter', 0o755], ['packages/flutter_tools/pubspec.yaml', 0o644], ['bin/cache/dart-sdk/bin/dart', 0o755]]) {
+    const flutterCommand = process.platform === 'win32' ? 'bin/flutter.bat' : 'bin/flutter';
+    const dartCommand = process.platform === 'win32' ? 'bin/cache/dart-sdk/bin/dart.exe' : 'bin/cache/dart-sdk/bin/dart';
+    const files = [[flutterCommand, 0o755], ['packages/flutter_tools/pubspec.yaml', 0o644], [dartCommand, 0o755]];
+    if (process.platform === 'win32') files.push(['bin/cache/flutter_tools.snapshot', 0o644]);
+    for (const [file, mode] of files) {
       fs.mkdirSync(path.dirname(path.join(location, file)), { recursive: true });
       fs.writeFileSync(path.join(location, file), '');
       fs.chmodSync(path.join(location, file), mode);
@@ -75,13 +80,13 @@ test('probes are cached until an explicit re-check, which picks up a newly insta
     const first = (await s.center.handle({ action: 'probe', capability: 'flutter' })).data;
     assert.equal(first.state, 'not-installed');
     const location = s.sdk(path.join(s.root, 'flutter'));
-    fs.symlinkSync(path.join(location, 'bin', 'flutter'), path.join(s.bin, 'flutter'));
+    fs.symlinkSync(path.join(location, 'bin', process.platform === 'win32' ? 'flutter.bat' : 'flutter'), path.join(s.bin, process.platform === 'win32' ? 'flutter.bat' : 'flutter'));
     assert.equal((await s.center.handle({ action: 'probe', capability: 'flutter' })).data.state, 'not-installed', 'cached result until refresh');
     const refreshed = (await s.center.handle({ action: 'probe', capability: 'flutter', refresh: true })).data;
     assert.equal(refreshed.state, 'ready');
     assert.equal(refreshed.path, location);
     // Commands run with the isolated PATH and HOME only.
-    const call = s.calls.find((entry) => entry.key.startsWith('flutter'));
+    const call = s.calls.find((entry) => entry.key.startsWith('flutter') || entry.key.startsWith('dart.exe'));
     assert.equal(call.env.PATH, s.bin);
     assert.equal(call.env.HOME, s.home);
     assert.equal(call.env.ANDROID_HOME, undefined);
@@ -92,8 +97,9 @@ test('probes are cached until an explicit re-check, which picks up a newly insta
 test('a running probe can be cancelled', async () => {
   const s = setup({ 'git --version': { stdout: 'git version 2.53.0' } }, { delay: 2000 });
   try {
-    fs.writeFileSync(path.join(s.bin, 'git'), '');
-    fs.chmodSync(path.join(s.bin, 'git'), 0o755);
+    const git = path.join(s.bin, process.platform === 'win32' ? 'git.exe' : 'git');
+    fs.writeFileSync(git, '');
+    fs.chmodSync(git, 0o755);
     const requestId = id();
     const pending = s.center.handle({ action: 'probe', capability: 'git', id: requestId });
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -144,7 +150,7 @@ test('flutter doctor runs as a streamed job with a parsed result', async () => {
     assert.match(failed.error, /Set up the Flutter SDK first/);
 
     const location = s.sdk(path.join(s.root, 'flutter'));
-    fs.symlinkSync(path.join(location, 'bin', 'flutter'), path.join(s.bin, 'flutter'));
+    fs.symlinkSync(path.join(location, 'bin', process.platform === 'win32' ? 'flutter.bat' : 'flutter'), path.join(s.bin, process.platform === 'win32' ? 'flutter.bat' : 'flutter'));
     await s.center.handle({ action: 'probe', capability: 'flutter', refresh: true });
     const job = await waitForJob(s.center, (await s.center.handle({ action: 'job-start', job: 'flutter-doctor' })).data.id);
     assert.equal(job.state, 'done');

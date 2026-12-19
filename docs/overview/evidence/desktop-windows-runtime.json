@@ -1,0 +1,50 @@
+{
+  "platform": "Windows 11 x64 (build 26300)",
+  "artifact": "VibeForge 0.1.18 win-unpacked packaged build",
+  "date": "2026-12-19",
+  "runs": 1,
+  "coldWarmDefinition": "fresh isolated Electron profile; first workspace HTTP request is the usable-UI startup proxy; settled samples begin after 45 seconds",
+  "machine": {
+    "arch": "x64",
+    "logicalCpus": 16,
+    "ramBytes": 34279518208
+  },
+  "summary": {
+    "firstHttpMs": { "p50": 5727, "p95": 5727 },
+    "rendererRequestMs": { "p50": 6032, "p95": 6032 },
+    "idleFootprintMB": { "p50": 908.09765625, "p95": 908.09765625, "definition": "settled owned process-tree RSS proxy on Windows; Windows has no Activity Monitor footprint command" },
+    "startupProcessTreeRssKiB": { "p50": 967632, "p95": 967704 },
+    "processTreeRssKiB": { "p50": 929892, "p95": 929892 },
+    "totalMachineCpuPercent": { "p50": 0.0090025207, "p95": 0.0090025207 }
+  },
+  "rawSamples": {
+    "firstHttpMs": 5727,
+    "rendererRequestMs": 6032,
+    "afterIdleBytes": 15323942,
+    "processCount": 5,
+    "startup": [
+      { "elapsedMs": 9647, "rssKiB": 967584, "cpuSeconds": 3.593 },
+      { "elapsedMs": 11904, "rssKiB": 967652, "cpuSeconds": 3.656 },
+      { "elapsedMs": 13755, "rssKiB": 967704, "cpuSeconds": 3.656 },
+      { "elapsedMs": 15597, "rssKiB": 967632, "cpuSeconds": 3.672 },
+      { "elapsedMs": 17434, "rssKiB": 967632, "cpuSeconds": 3.672 },
+      { "elapsedMs": 19263, "rssKiB": 967632, "cpuSeconds": 3.672 },
+      { "elapsedMs": 21119, "rssKiB": 967632, "cpuSeconds": 3.672 }
+    ],
+    "idle": [
+      { "elapsedMs": 45866, "rssKiB": 929892, "cpuSeconds": 3.906 },
+      { "elapsedMs": 47704, "rssKiB": 929892, "cpuSeconds": 3.906 },
+      { "elapsedMs": 49539, "rssKiB": 929892, "cpuSeconds": 3.906 },
+      { "elapsedMs": 51381, "rssKiB": 929892, "cpuSeconds": 3.906 },
+      { "elapsedMs": 53291, "rssKiB": 929892, "cpuSeconds": 3.906 },
+      { "elapsedMs": 55132, "rssKiB": 929892, "cpuSeconds": 3.922 },
+      { "elapsedMs": 56974, "rssKiB": 929892, "cpuSeconds": 3.922 }
+    ]
+  },
+  "notes": [
+    "The benchmark used a fresh profile and no configured NocoDB or provider credentials.",
+    "Windows process attribution uses the owned WMI parent-child tree; cleanup uses taskkill /T /F for the benchmark-owned root.",
+    "The existing performance budget has no Windows baseline, so this evidence is recorded without changing a baseline or inventing a pass.",
+    "The packaged server staging path was repaired to include @next/env, which was missing from the previous Windows artifact."
+  ]
+}

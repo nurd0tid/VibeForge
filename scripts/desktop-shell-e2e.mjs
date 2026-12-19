@@ -15,7 +15,10 @@ import { PRIMARY, SHIFT, journeys, launchWorkspace } from './electron-cdp.mjs';
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-shell-e2e-'));
 const project = path.join(workspace, 'shell_app');
-const create = spawnSync(process.env.FLUTTER ?? 'flutter', ['create', '--suppress-analytics', '--platforms', 'web', '--project-name', 'shell_app', project], { encoding: 'utf8' });
+const flutterCommand = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const create = spawnSync(flutterCommand, ['create', '--suppress-analytics', '--platforms', 'web', '--project-name', 'shell_app', project], {
+  encoding: 'utf8', shell: process.platform === 'win32' && /\.bat$/i.test(flutterCommand),
+});
 if (create.status !== 0) throw new Error(`flutter create failed\n${create.stderr}`);
 
 const expectedNavigation = [
@@ -101,7 +104,19 @@ await journeys('Shell', launchWorkspace({ project, shots }), async (driver, pass
   await evaluate(clickTab('Web preview'));
   await waitFor(visible('#flutter-surface-web button'), 'web surface');
   await evaluate(clickButton('Run web preview'));
-  await waitFor(`!!document.querySelector('#flutter-surface-web webview')?.getAttribute('src')`, 'running preview', 240000);
+  await waitFor(`!!document.querySelector('#flutter-surface-web webview')?.getAttribute('src') || !!document.querySelector('#flutter-surface-web [role="alert"]')`, 'running preview or preview error', 240000);
+  const previewFailure = await evaluate(`(() => {
+    const panel = document.querySelector('#flutter-surface-web');
+    const webview = panel?.querySelector('webview')?.getAttribute('src');
+    const alert = panel?.querySelector('[role="alert"]')?.textContent?.trim();
+    const status = panel?.querySelector('[role="status"]')?.textContent?.trim();
+    return webview ? null : { alert, status };
+  })()`);
+  if (previewFailure) {
+    await evaluate(clickButton('Output')).catch(() => {});
+    const logs = await evaluate(`document.querySelector('#flutter-surface-web pre')?.textContent ?? ''`).catch(() => '');
+    throw new Error(`Flutter Web preview failed: ${JSON.stringify({ ...previewFailure, logs })}`);
+  }
   const source = await evaluate(`document.querySelector('#flutter-surface-web webview').getAttribute('src')`);
   const running = await evaluate(frame);
   assert.deepEqual({ top: running.top, bottom: running.bottom, scrolled: running.scrolled }, { top: home.top, bottom: builder.bottom, scrolled: false });

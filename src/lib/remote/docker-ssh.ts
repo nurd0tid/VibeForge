@@ -3,8 +3,10 @@
 // VibeForge instead connects with the VPS profile (pinned host key, its own key or password) and forwards a private
 // local socket to the remote engine socket (OpenSSH stream-local forwarding). The Docker Workbench then talks to
 // unix://<that socket> (npipe on Windows), and the socket lives only while the tunnel is open.
-import { lstatSync, mkdirSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import type { Client } from 'ssh2';
 import { connectSsh } from './ssh.ts';
@@ -37,6 +39,13 @@ function privateFolder(socket: string) {
     throw new Error(`${folder} is not a private folder of this user; remove it and try again.`);
   }
   rmSync(socket, { force: true });
+}
+
+// Windows named pipes cannot be enumerated like Unix sockets. The desktop
+// process uses this per-user marker to discover tunnels opened by the Next
+// process; the pipe itself is still checked before it is ever used.
+function windowsMarker(vpsId: string) {
+  return path.join(os.tmpdir(), `vibeforge-docker-ssh-${vpsId.toLowerCase()}.json`);
 }
 
 function forward(connection: Client, remoteSocket: string) {
@@ -96,8 +105,10 @@ export async function openDockerTunnel(profile: VpsProfile, input: { remoteSocke
       for (const local of sockets) local.destroy();
       listening.close();
       if (process.platform !== 'win32') rmSync(socket, { force: true });
+      else rmSync(windowsMarker(profile.id), { force: true });
       connection.end();
     };
+    if (process.platform === 'win32') writeFileSync(windowsMarker(profile.id), JSON.stringify({ vpsId: profile.id, socket, remoteSocket, started: tunnel.started }), { encoding: 'utf8' });
     connection.once('close', tunnel.close);
     tunnels.set(profile.id, tunnel);
     return describe(tunnel);

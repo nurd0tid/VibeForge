@@ -5,6 +5,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
 const { makeFlutterBuild } = require('./flutter-build.cjs');
 const { changeSettings, networkFiles, readSettings, withNetwork } = require('./flutter-settings.cjs');
 const { mergedText, mergeText } = require('./merge-text.cjs');
@@ -119,7 +120,17 @@ async function writeAtomic(file, content, mode = 0o644) {
     } finally {
       await handle.close();
     }
-    await fs.rename(temp, file);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await fs.rename(temp, file);
+        break;
+      } catch (error) {
+        // Windows antivirus/indexer/file watchers can briefly hold the destination after its read handle closes.
+        // Keep the write atomic and retry only the transient replacement errors; never remove the live file first.
+        if (process.platform !== 'win32' || !['EACCES', 'EBUSY', 'EEXIST', 'EPERM'].includes(error?.code) || attempt >= 12) throw error;
+        await wait(25 * (attempt + 1));
+      }
+    }
   } finally {
     await fs.rm(temp, { force: true }).catch(() => {});
   }

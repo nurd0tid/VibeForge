@@ -53,8 +53,9 @@ function inspectSdk(candidate, source) {
   // An initialized Windows SDK can be invoked via Dart without passing paths to cmd.exe.
   const dart = file(path.join(root, 'bin', 'cache', 'dart-sdk', 'bin', 'dart.exe'), true);
   const snapshot = file(path.join(root, 'bin', 'cache', 'flutter_tools.snapshot'));
+  const packages = path.join(root, 'packages', 'flutter_tools', '.dart_tool', 'package_config.json');
   return dart && snapshot && within(root, dart) && within(root, snapshot)
-    ? { root, source, executable: dart, prefix: [snapshot] }
+    ? { root, source, executable: dart, prefix: [`--packages=${packages}`, snapshot] }
     : null;
 }
 

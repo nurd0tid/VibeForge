@@ -11,14 +11,15 @@ import { TaskRunStore, type NewRun, type TickReport } from './task-run-store.ts'
 import { allowedWorkspaceTools, backoffMs, criteriaList, dependencyIds, isRepeating, parseReview, runOrder, runSpecSchema, type RunItem } from './task-runner.ts';
 
 const dirs: string[] = [];
+const stores: LocalStore[] = [];
 const temp = () => { const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vf-runner-'))); dirs.push(dir); return dir; };
-after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }); });
+after(() => { for (const store of stores) store.close(); for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }); });
 
 function setup(limits = {}, options: { autoResume?: boolean } = {}) {
   const dir = temp();
   const clock = { now: 1_000_000 };
   const alive = new Set(['w1', 'w2']);
-  const open = () => new TaskRunStore(new LocalStore(dir), { now: () => clock.now, ownerAlive: (owner) => alive.has(owner) });
+  const open = () => { const local = new LocalStore(dir); stores.push(local); return new TaskRunStore(local, { now: () => clock.now, ownerAlive: (owner) => alive.has(owner) }); };
   const item = (taskId: number, dependsOn: number[] = [], workbench: RunItem['workbench'] = 'workspace') => ({ taskId, title: `Task ${taskId}`, workbench, dependsOn, checks: [], review: 'user' as const });
   const run = (items: NewRun['items']): NewRun => ({
     projectName: 'P', projectPath: dir, providerName: 'Fixture', storage: 'local', items,
@@ -243,7 +244,14 @@ test('checks read the disk, stay inside the project, and a stopped command leave
   assert.match(results[2].detail, /outside the project/);
   const stop = new AbortController();
   const marker = path.join(root, 'late.txt');
-  const pending = runChecks(root, [{ kind: 'command', command: `(sleep 1; echo late > "${marker}") & wait` }], '', stop.signal);
+  const pendingCommand = process.platform === 'win32'
+    ? (() => {
+      const script = path.join(root, 'wait.js');
+      fs.writeFileSync(script, `setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'late'), 1000);`);
+      return `${process.execPath} ${script}`;
+    })()
+    : `(sleep 1; echo late > "${marker}") & wait`;
+  const pending = runChecks(root, [{ kind: 'command', command: pendingCommand }], '', stop.signal);
   setTimeout(() => stop.abort(new Error('stopped')), 200);
   await assert.rejects(pending, /stopped/);
   await new Promise((resolve) => setTimeout(resolve, 1200));

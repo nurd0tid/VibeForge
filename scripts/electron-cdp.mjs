@@ -197,7 +197,9 @@ export async function launchWorkspace({ project, shots, profile: keptProfile, ma
   const executable = packagedApp && path.join(packagedApp, 'Contents', 'MacOS', path.basename(packagedApp, '.app'));
   const app = packagedApp
     ? spawn(executable, [...inspect, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, ...unthrottled], { cwd: os.tmpdir(), stdio: 'ignore' })
-    : spawn(electronBin, ['.', ...inspect, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, ...unthrottled], { cwd: root, stdio: 'ignore' });
+    : spawn(electronBin, ['.', ...inspect, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, ...unthrottled], {
+      cwd: root, stdio: 'ignore', shell: process.platform === 'win32' && electronBin.endsWith('.cmd'),
+    });
   // A test script that crashes must not leave its window open: kill it and release the lock when the script exits.
   const killOnExit = () => { try { app.kill(); } catch {} release(); };
   process.once('exit', killOnExit);
@@ -368,7 +370,7 @@ export async function launchWorkspace({ project, shots, profile: keptProfile, ma
       return point;
     },
     async mouse(type, point, { button = 'left', modifiers = 0, clickCount = 1 } = {}) {
-      await page.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button, buttons: type === 'mouseReleased' ? 0 : button === 'left' ? 1 : 2, modifiers, clickCount });
+      await page.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button, buttons: type === 'mouseReleased' ? 0 : button === 'none' ? 0 : button === 'left' ? 1 : 2, modifiers, clickCount });
     },
     async click(point, options = {}) {
       await driver.mouse('mouseMoved', point, { ...options, button: 'none' });
@@ -423,7 +425,13 @@ export async function launchWorkspace({ project, shots, profile: keptProfile, ma
       await stopRecording();
       page.close();
       mainSession?.close();
-      app.kill();
+      if (process.platform === 'win32' && app.pid) {
+        await new Promise((resolve) => {
+          const killer = spawn('taskkill.exe', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+          killer.once('exit', resolve);
+          killer.once('error', resolve);
+        });
+      } else app.kill();
       // A busy machine (or an app that is still quitting) can take longer than a moment: wait for the exit, then force it.
       const exited = app.exitCode !== null || app.signalCode !== null || await Promise.race([
         new Promise((resolve) => app.once('exit', () => resolve(true))), delay(10000).then(() => false),

@@ -38,9 +38,16 @@ export function useCodeIntelligence({ projectPath, activeFilePath, cursor, open,
    * Code action edits: an open tab changes in its editor model (one undo step) and its buffer; a file that is not open
    * is read, changed and written, as a rename does.
    */
+  const samePath = (left: string, right: string) => {
+    const normalize = (value: string) => value.replaceAll('\\', '/').replace(/\/$/, '').toLowerCase();
+    const a = normalize(left); const b = normalize(right);
+    const stripDrive = (value: string) => value.replace(/^\/?[a-z]:/, '');
+    return a === b || stripDrive(a) === stripDrive(b);
+  };
+  const openFileFor = (path: string) => useWorkspaceStore.getState().openFiles.find((file) => samePath(file.path, path));
+
   const applyFileEdits = async (path: string, edits: LspTextEdit[]) => {
-    const store = useWorkspaceStore.getState();
-    const openFile = store.openFiles.find((file) => file.path === path);
+    const openFile = openFileFor(path);
     const monaco = monacoRef.current;
     if (openFile) {
       const model = monaco?.editor.getModel(monaco.Uri.file(path));
@@ -55,7 +62,7 @@ export function useCodeIntelligence({ projectPath, activeFilePath, cursor, open,
       } else {
         next = applyTextEdits(openFile.content, edits);
       }
-      if (next !== openFile.content) useWorkspaceStore.getState().updateFileContent(path, next);
+      if (next !== openFile.content) useWorkspaceStore.getState().updateFileContent(openFile.path, next);
       return true;
     }
     const text = await host.current.readFile(path);
@@ -152,7 +159,7 @@ export function useCodeIntelligence({ projectPath, activeFilePath, cursor, open,
       for (const change of changes) {
         const path = service.pathOf(change.uri);
         if (!service.contains(path)) { notice(`Rename refused: it would change ${path}, which is outside this project.`, 'error'); return; }
-        const openFile = useWorkspaceStore.getState().openFiles.find((file) => file.path === path);
+        const openFile = openFileFor(path);
         const text = openFile ? openFile.content : await readFile(path);
         if (text === null) { notice(`Rename stopped: ${path} could not be read.`, 'error'); return; }
         files.push({ path, text, edits: change.edits, lines: previewLines(text, change.edits) });
@@ -175,18 +182,18 @@ export function useCodeIntelligence({ projectPath, activeFilePath, cursor, open,
     try {
       // Check every file first: a file edited since the preview would get edits at the wrong places.
       const current = await Promise.all(rename.files.map(async (file) => {
-        const openFile = useWorkspaceStore.getState().openFiles.find((item) => item.path === file.path);
+        const openFile = openFileFor(file.path);
         return openFile ? openFile.content : await readFile(file.path);
       }));
       const stale = rename.files.find((file, index) => current[index] !== file.text);
       if (stale) { notice(`${stale.path.split(/[/\\]/).pop()} changed after the preview. Run Rename again.`, 'error'); return; }
       for (const file of rename.files) {
         const next = applyTextEdits(file.text, file.edits);
-        const openFile = useWorkspaceStore.getState().openFiles.find((item) => item.path === file.path);
-        if (openFile?.isDirty) { store.updateFileContent(file.path, next); continue; }
+        const openFile = openFileFor(file.path);
+        if (openFile?.isDirty) { store.updateFileContent(openFile.path, next); continue; }
         if (!(await writeFile(file.path, next))) { notice(`Could not write ${file.path}. Files already renamed keep their changes.`, 'error'); return; }
         written++;
-        if (openFile) { store.updateFileContent(file.path, next); store.markFileSaved(file.path); }
+        if (openFile) { store.updateFileContent(openFile.path, next); store.markFileSaved(openFile.path); }
       }
       const edits = rename.files.reduce((sum, file) => sum + file.edits.length, 0);
       notice(`Renamed ${rename.from} to ${rename.to}: ${edits} change${edits === 1 ? '' : 's'} in ${rename.files.length} file${rename.files.length === 1 ? '' : 's'}${written < rename.files.length ? ' (unsaved tabs keep the change until you save)' : ''}.`, 'success');

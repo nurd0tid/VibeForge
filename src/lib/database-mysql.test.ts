@@ -21,7 +21,7 @@ const db = await import('./remote/database.ts');
 type Fixture = Awaited<ReturnType<typeof startMysqlFixture>>;
 let fixture: Fixture;
 let restoreEnv = () => {};
-const socketPath = path.join(await fs.mkdtemp(path.join('/tmp', 'vf-mysock-')), 'mysqld.sock');
+const socketPath = process.platform === 'win32' ? undefined : path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'vf-mysock-')), 'mysqld.sock');
 const signal = () => AbortSignal.timeout(20000);
 const log = () => fixture.state.log as { thread: number; sql: string; params: unknown[] }[];
 
@@ -38,7 +38,7 @@ after(async () => {
   await fixture?.stop();
   restoreEnv();
   await fs.rm(work, { recursive: true, force: true });
-  await fs.rm(path.dirname(socketPath), { recursive: true, force: true });
+  if (socketPath) await fs.rm(path.dirname(socketPath), { recursive: true, force: true });
 });
 
 function save(fields: Record<string, unknown>) {
@@ -173,7 +173,7 @@ test('MySQL: CSV import uses prepared statements in one transaction and rolls ba
   assert.equal((await db.runDatabaseQuery(profile, 'SELECT count(*) AS n FROM items', signal())).rows[0].n, before);
 });
 
-test('MySQL: a Unix socket profile connects', async () => {
+test('MySQL: a Unix socket profile connects', { skip: process.platform === 'win32' ? 'Unix domain sockets are not supported by the Windows fixture host.' : false }, async () => {
   const profile = save({ socketPath, host: 'localhost' });
   assert.deepEqual((await db.runDatabaseQuery(profile, 'SELECT 1 AS connection_ok', signal())).rows, [{ connection_ok: 1 }]);
 });

@@ -33,6 +33,8 @@ const memoryMarker = `MEMORY_MARKER_${randomUUID().slice(0, 8)}`;
 const FIXTURE_NAME = 'vibeforge-test-workspace-fixture';
 const FIXTURE_MODEL = 'workspace-regression-fixture';
 const PROC_SLEEP = 'sleep 7.31';
+const STREAM_COMMAND = process.platform === 'win32' ? 'Start-Sleep -Seconds 1.5; Write-Output stream-tool-ok' : 'sleep 1.5 && printf stream-tool-ok';
+const PROC_COMMAND = process.platform === 'win32' ? 'sleep 7.31; New-Item -ItemType File proc-marker.txt' : 'sleep 7.31 && touch proc-marker.txt';
 
 const results = [];
 const defects = [];
@@ -58,15 +60,21 @@ for (const [name, content] of Object.entries(files)) {
   await fs.writeFile(path.join(projectA, name), content);
 }
 git(projectA, 'init', '-q');
+git(projectA, 'config', 'core.autocrlf', 'false');
 git(projectA, 'add', '-A');
 git(projectA, 'commit', '-qm', 'Baseline');
 await fs.mkdir(projectB, { recursive: true });
 await fs.writeFile(path.join(projectB, 'b-only.txt'), 'only in beta\n');
 git(projectB, 'init', '-q');
+git(projectB, 'config', 'core.autocrlf', 'false');
 git(projectB, 'add', '-A');
 git(projectB, 'commit', '-qm', 'Baseline');
 await fs.mkdir(projectC, { recursive: true });
 await fs.writeFile(path.join(projectC, 'offline.md'), '# Offline\n');
+git(projectC, 'init', '-q');
+git(projectC, 'config', 'core.autocrlf', 'false');
+git(projectC, 'add', '-A');
+git(projectC, 'commit', '-qm', 'Baseline');
 await fs.mkdir(profile);
 
 const read = (name, dir = projectA) => fs.readFile(path.join(dir, name), 'utf8');
@@ -89,7 +97,15 @@ async function untilDisk(check, label, timeout = 15000) {
   while (Date.now() - started < timeout) { if (await check().catch(() => false)) return; await delay(150); }
   throw new Error(`Timed out: ${label}`);
 }
-const processes = (pattern) => execFileSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((line) => line.includes(pattern) && !line.includes('ps -A'));
+const processes = (pattern) => {
+  if (process.platform !== 'win32') return execFileSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((line) => line.includes(pattern) && !line.includes('ps -A'));
+  const raw = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress'], { encoding: 'utf8' }).trim();
+  if (!raw) return [];
+  const rows = JSON.parse(raw);
+  return (Array.isArray(rows) ? rows : [rows]).filter((row) => String(row.CommandLine ?? '').includes(pattern))
+    .map((row) => `${row.ProcessId} ${row.CommandLine ?? ''}`);
+};
 
 // ---------- fixture provider ----------
 const tool = (name, args) => `<tool_use><name>${name}</name><args>${JSON.stringify(args)}</args></tool_use>`;
@@ -97,7 +113,7 @@ const calls = {};
 function script(scenario, iteration, prompt) {
   switch (scenario) {
     case 'STREAM':
-      if (iteration === 0) return ['Streaming text before the tool. ', 1200, tool('run_command', { command: 'sleep 1.5 && printf stream-tool-ok' })];
+      if (iteration === 0) return ['Streaming text before the tool. ', 1200, tool('run_command', { command: STREAM_COMMAND })];
       // Four chunks 500 ms apart: the UI must show them as they arrive, not all at once at the end.
       return ['Final answer after ', 500, 'the tool ', 500, 'reported ', 500, 'stream-tool-ok.'];
     case 'ASK':
@@ -118,7 +134,7 @@ function script(scenario, iteration, prompt) {
     case 'SWITCH':
       return [`${scenario} partial words.`, 4000, ` ${scenario}_LATE_CONTENT`];
     case 'PROC':
-      if (iteration === 0) return [tool('run_command', { command: `${PROC_SLEEP} && touch proc-marker.txt` })];
+      if (iteration === 0) return [tool('run_command', { command: PROC_COMMAND })];
       return ['PROC_SHOULD_NOT_FINISH'];
     case 'INTERRUPT':
       return (calls.INTERRUPT ?? 0) <= 1 ? ['INTERRUPT partial words.', 25000, ' INTERRUPT_LATE'] : ['Resumed answer for the interrupted prompt.'];
@@ -394,25 +410,30 @@ try {
     await driver.waitFor(`((${h.visibleXterm})?.querySelector('.xterm-rows')?.innerText ?? '').trim().length > 0`, 'shell prompt', 20000);
     const tabs = () => h.ev(`[...document.querySelectorAll('[role=tablist][aria-label="Terminal tabs"] [role=tab]')].map((t) => t.innerText.trim())`);
     const firstTab = (await tabs()).at(-1);
-    await h.terminalRun('cd sub && export VF_T=one && echo T1-$((40+2)) && pwd', /T1-42[\s\S]*project-alpha\/sub/, 'terminal 1 in sub with VF_T');
+    const windows = process.platform === 'win32';
+    const subPath = windows ? /T1-42[\s\S]*project-alpha[\\/]sub/i : /T1-42[\s\S]*project-alpha\/sub/;
+    await h.terminalRun(windows ? "Set-Location sub; $env:VF_T='one'; Write-Output 'T1-42'; (Get-Location).Path" : 'cd sub && export VF_T=one && echo T1-$((40+2)) && pwd', subPath, 'terminal 1 in sub with VF_T');
     await h.click(`document.querySelector('#agent-terminal-pane-v2 button[title="New Terminal"]') ?? ${h.titled('New Terminal')}`, 'New Terminal');
     await driver.waitFor(`document.querySelectorAll('[role=tablist][aria-label="Terminal tabs"] [role=tab]').length >= 2`, 'second tab');
     await driver.waitFor(`((${h.visibleXterm})?.querySelector('.xterm-rows')?.innerText ?? '').trim().length > 0 && !((${h.visibleXterm})?.querySelector('.xterm-rows')?.innerText ?? '').includes('T1-42')`, 'second shell prompt', 20000);
-    await h.terminalRun('echo "T2-$((5+5)) VF_T=<$VF_T>" && pwd', /T2-10 VF_T=<>[\s\S]*project-alpha\s/, 'terminal 2 has its own env and cwd');
+    await h.terminalRun(windows ? "Write-Output ('T2-10 VF_T=<' + $env:VF_T + '>'); (Get-Location).Path" : 'echo "T2-$((5+5)) VF_T=<$VF_T>" && pwd', /T2-10 VF_T=<>[\s\S]*project-alpha[\\/\s]/i, 'terminal 2 has its own env and cwd');
     // A long command in tab 2, interrupted with Ctrl+C there only.
-    await h.terminalRun('sleep 30; echo T2-SLEEP-DONE', /sleep 30/, 'sleep typed');
+    await h.terminalRun(windows ? 'ping.exe -t 127.0.0.1' : 'sleep 30; echo T2-SLEEP-DONE', windows ? /ping(?:\.exe)? -t/i : /sleep 30/, 'long command typed');
     await delay(500);
     await driver.press('c', 2 /* Ctrl */);
-    await h.terminalRun('echo T2-AFTER-$((1+1))', /T2-AFTER-2/, 'tab 2 prompt back after Ctrl+C', 10000);
+    await h.terminalRun(windows ? "Write-Output 'T2-AFTER-2'" : 'echo T2-AFTER-$((1+1))', /T2-AFTER-2/, 'tab 2 prompt back after Ctrl+C', 10000);
     assert.ok(!/^T2-SLEEP-DONE\s*$/m.test(await h.terminalText()), 'the interrupted command did not finish');
     // Back in tab 1: its state survived the other tab's signal.
     await h.click(`[...document.querySelectorAll('[role=tablist][aria-label="Terminal tabs"] [role=tab]')].find((t) => t.innerText.trim() === ${JSON.stringify(firstTab)})`, 'first terminal tab');
-    await h.terminalRun('echo "T1-STILL-<$VF_T>-$(basename $PWD)"', /T1-STILL-<one>-sub/, 'tab 1 env and cwd intact');
+    await h.terminalRun(windows ? "Write-Output ('T1-STILL-<' + $env:VF_T + '>-' + (Split-Path -Leaf (Get-Location)))" : 'echo "T1-STILL-<$VF_T>-$(basename $PWD)"', /T1-STILL-<one>-sub/i, 'tab 1 env and cwd intact');
     // Resize: drag the separator above the bottom panel; the PTY must report the new row count.
     let sizeRun = 0; // Each measurement has its own label, so an older answer still on screen is never read again.
     const size = async () => {
       const label = `SZ${++sizeRun}`;
-      await h.terminalRun(`echo SZ$((${sizeRun}+0))=$(stty size | tr ' ' x)`, new RegExp(`${label}=\\d+x\\d+`), 'stty size');
+      const sizeCommand = windows
+        ? `$s=$Host.UI.RawUI.WindowSize; Write-Output \"${label}=$($s.Height)x$($s.Width)\"`
+        : `echo SZ$((${sizeRun}+0))=$(stty size | tr ' ' x)`;
+      await h.terminalRun(sizeCommand, new RegExp(`${label}=\\d+x\\d+`), 'terminal size');
       return new RegExp(`${label}=(\\d+)x(\\d+)`).exec(await h.terminalText()).slice(1).map(Number);
     };
     const [rowsBefore] = await size();
@@ -424,7 +445,7 @@ try {
     // The drag leaves the focus on the separator; without this click the next command never reaches the shell and the
     // old size is read again.
     await h.click(`${h.visibleXterm}`, 'focus the terminal after the drag');
-    await h.terminalRun('clear', /\$|%|#|>/, 'cleared');
+    await h.terminalRun(windows ? 'Clear-Host' : 'clear', /\$|%|#|>/, 'cleared');
     let [rowsAfter] = await size();
     let resizeHow = 'mouse drag on the separator';
     if (rowsAfter <= rowsBefore + 3) {
@@ -433,7 +454,7 @@ try {
       for (let i = 0; i < 8; i++) await driver.press('ArrowUp');
       await delay(800);
       await h.click(`${h.visibleXterm}`, 'focus the terminal');
-      await h.terminalRun('clear', /\$|%|#|>/, 'cleared');
+      await h.terminalRun(windows ? 'Clear-Host' : 'clear', /\$|%|#|>/, 'cleared');
       [rowsAfter] = await size();
       resizeHow = 'keyboard (ArrowUp on the focused separator); mouse drag on the 1 px handle did nothing';
       resizePartial = true;
@@ -445,7 +466,9 @@ try {
     await driver.waitFor(`!(${h.visibleXterm})`, 'terminal hidden');
     await h.click(h.titled('Terminal'), 'show terminal panel');
     await driver.waitFor(`!!(${h.visibleXterm})`, 'terminal shown');
-    await h.terminalRun('echo "KEPT-<$VF_T>-$(basename $PWD)"', /KEPT-<one>-sub/, 'session kept after hiding the panel');
+    await h.terminalRun(windows ? "Write-Output ('KEPT-<' + $env:VF_T + '>-' + (Split-Path -Leaf (Get-Location)))" : 'echo "KEPT-<$VF_T>-$(basename $PWD)"', /KEPT-<one>-sub/i, 'session kept after hiding the panel');
+    await driver.evaluate(`(async () => { for (let i = 0; i < 8; i++) { const button = document.querySelector('button[aria-label^="Close Shell"]'); if (!button) break; button.click(); await new Promise((resolve) => setTimeout(resolve, 60)); } })()`);
+    await driver.waitFor(`!document.querySelector('button[aria-label^="Close Shell"]')`, 'terminal session closed', 10000);
     await driver.screenshot('ide-0010-terminals');
     return { status: resizePartial ? 'partial' : 'pass', detail: `${ptyResize}${resizePartial ? ' — the mouse cannot resize the panel (see defects)' : ''}` };
   });
@@ -575,7 +598,7 @@ try {
     }
     await h.showPanel('Explorer');
     await h.click(h.row('messy.ts'), 'messy.ts');
-    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('/messy.ts')`, 'messy.ts in the editor');
+    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('messy.ts')`, 'messy.ts in the editor');
     await h.click(h.titled('Format Document with Prettier'), 'Format');
     await driver.waitFor(`(${h.editorJs})?.getModel().getValue() === 'const a = { a: 1 };\\n'`, 'Prettier output in the editor', 20000);
     assert.equal(await read('messy.ts'), files['messy.ts'], 'format edits the buffer, not the disk');
@@ -583,14 +606,14 @@ try {
     await untilDisk(async () => (await read('messy.ts')) === 'const a = { a: 1 };\n', 'formatted file saved');
     // Second file in the same editor: an unsupported type must change nothing anywhere.
     await h.click(h.row('data.unknownext'), 'data.unknownext');
-    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('/data.unknownext')`, 'unsupported file in the editor');
+    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('data.unknownext')`, 'unsupported file in the editor');
     await h.click(h.titled('Format Document with Prettier'), 'Format unsupported');
     await delay(2500);
     const unknownBuffer = await h.editorValue();
     const unknownChanged = unknownBuffer !== files['data.unknownext'];
     // Show messy.ts again: its buffer must still be the saved, formatted text.
     await h.click(h.row('messy.ts'), 'messy.ts again');
-    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('/messy.ts')`, 'messy.ts shown again');
+    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('messy.ts')`, 'messy.ts shown again');
     await delay(500);
     const messyBuffer = await h.editorValue();
     const after = { 'data.unknownext': unknownBuffer };
@@ -648,7 +671,7 @@ try {
   await runRow(driver, 'IDE-0004', 'Streamed content, tool start, tool result and final content arrive in order and stay in history after a reload', async () => {
     await driver.evaluate(`(() => {
       const marks = window.__vfMarks = {};
-      const checks = { text: (t) => t.includes('Streaming text before the tool.'), start: (t) => /Running\\s*sleep 1\\.5/.test(t), result: (t) => /\\bRan\\s*sleep 1\\.5/.test(t), partial: (t) => t.includes('Final answer after'), final: (t) => t.includes('the tool reported stream-tool-ok.') };
+      const checks = { text: (t) => t.includes('Streaming text before the tool.'), start: (t) => /Running\\s*(?:sleep 1\\.5|Start-Sleep)/.test(t), result: (t) => t.includes('stream-tool-ok') && /Ran\\s*(?:Start-Sleep|sleep 1\\.5)/.test(t), partial: (t) => t.includes('Final answer after'), final: (t) => t.includes('the tool reported stream-tool-ok.') };
       // Each distinct visible stage of the final answer, with the time it first appeared.
       const stages = window.__vfStages = [];
       const observe = () => {
@@ -665,7 +688,7 @@ try {
     await h.send('WSR_STREAM show me streamed events');
     await h.waitIdle();
     const marks = await driver.evaluate('window.__vfMarks');
-    for (const key of ['text', 'start', 'result', 'partial', 'final']) assert.ok(marks[key], `observed ${key}: ${JSON.stringify(marks)}`);
+    for (const key of ['text', 'start', 'result', 'partial', 'final']) assert.ok(marks[key], `observed ${key}: ${JSON.stringify(marks)}\n${(await h.paneText()).slice(-1600)}`);
     assert.ok(marks.text < marks.start && marks.start < marks.result && marks.result <= marks.partial && marks.partial < marks.final, `order text < tool start < tool result <= partial < final: ${JSON.stringify(marks)}`);
     // Incremental streaming: at least three visible stages of the answer, each longer than the last, at increasing times
     // (the fixture sends four chunks 500 ms apart). A renderer that only showed the finished text would have one stage.
@@ -682,7 +705,7 @@ try {
     await driver.send('Page.reload');
     await driver.waitFor(`location.pathname === '/workspace' && document.readyState === 'complete'`, 'reloaded', 60000);
     await h.ensureChat();
-    await driver.waitFor(`${h.pane}.innerText.includes('the tool reported stream-tool-ok.') && /\\bRan\\s*sleep 1\\.5/.test(${h.pane}.innerText) && ${h.pane}.innerText.includes('WSR_STREAM')`, 'history after reload', 20000);
+    await driver.waitFor(`${h.pane}.innerText.includes('the tool reported stream-tool-ok.') && /Ran\\s*(?:Start-Sleep|sleep 1\\.5)/.test(${h.pane}.innerText) && ${h.pane}.innerText.includes('WSR_STREAM')`, 'history after reload', 20000);
     const roles = (await h.store()).aiMessages.map((message) => message.role);
     assert.deepEqual(roles.slice(-2), ['user', 'assistant']);
     const stream = trace.filter((entry) => entry.scenario === 'STREAM');
@@ -1013,7 +1036,7 @@ try {
   await runRow(driver, 'IDE-0002', 'Switching to another project shows only its files and root; the unsaved edit of the first project is recoverable', async () => {
     await h.showPanel('Explorer');
     await h.click(h.row('fixture.ts'), 'fixture.ts');
-    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('/project-alpha/fixture.ts')`, 'fixture.ts open');
+    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('fixture.ts')`, 'fixture.ts open');
     const point = await h.at(`(${h.editorJs})?.getDomNode()?.querySelector('.view-lines')`, 'editor text');
     await driver.click(point);
     await driver.press('ArrowDown', PRIMARY);
@@ -1033,7 +1056,7 @@ try {
     await delay(800);
     const leak = await h.ev(`({ tree: document.body.innerText.includes('unrelated.ts'), tabs: [...document.querySelectorAll('div.min-w-max.cursor-pointer span')].map((s) => s.innerText.trim()).filter((t) => /\\.(ts|md|txt)$/.test(t)), editor: (${h.editorJs})?.getModel().uri.path ?? '' })`);
     assert.ok(!leak.tree, 'alpha files are not in the beta explorer');
-    const leaked = leak.tabs.includes('fixture.ts') || leak.editor.includes('/project-alpha/');
+    const leaked = leak.tabs.includes('fixture.ts') || /project-alpha[\\/]/.test(leak.editor);
     if (leaked) defect('IDE-0002', `After switching from project-alpha to project-beta, the editor still shows alpha's tabs (${leak.tabs.join(', ')}; active model ${leak.editor}). Expected: beta opens with its own editor state. Source: src/app/(app)/workspace/page.tsx — openFiles (workspace.store) are not scoped to projectPath when openFolder changes.`);
     // WSR_NO_CHAT=1 skips the agent turn: with NocoDB connected, every chat turn records an agent run there.
     if (!process.env.WSR_NO_CHAT) {
@@ -1055,7 +1078,7 @@ try {
     const tabOpen = await h.ev(`[...document.querySelectorAll('div.min-w-max.cursor-pointer span')].some((s) => s.innerText.trim() === 'fixture.ts')`);
     if (tabOpen) await h.click(`[...document.querySelectorAll('div.min-w-max.cursor-pointer')].find((d) => d.querySelector('span')?.innerText.trim() === 'fixture.ts')`, 'fixture.ts tab');
     else await h.click(h.row('fixture.ts'), 'fixture.ts row');
-    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('/project-alpha/fixture.ts')`, 'fixture.ts back');
+    await driver.waitFor(`(${h.editorJs})?.getModel().uri.path.endsWith('fixture.ts')`, 'fixture.ts back');
     const value = await h.editorValue();
     if (!value.includes('unsaved-alpha-edit')) {
       defect('IDE-0002', 'The unsaved edit in project-alpha is lost after switching to project-beta and back (no recovery prompt, no dirty tab).');

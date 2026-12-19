@@ -51,7 +51,9 @@ function reply(scenario, turn, attempt, last) {
     case 'LOOK': return turn ? 'Read the notes.' : tool('read_file', { path: 'README.md' });
     case 'SPEND': return tool('read_file', { path: `note-${(turn % 4) + 1}.txt` });
     case 'SLOW': return turn ? 'Slow work finished.' : write('slow.txt', 'slow');
-    case 'COMMAND': return turn ? 'Command finished.' : tool('run_command', { command: 'echo $$ > owned.pid; sleep 90; echo late > late.txt' });
+    case 'COMMAND': return turn ? 'Command finished.' : tool('run_command', { command: process.platform === 'win32'
+      ? "[IO.File]::WriteAllText('owned.pid',[string]$PID); Start-Sleep -Seconds 90; [IO.File]::WriteAllText('late.txt','late')"
+      : 'echo $$ > owned.pid; sleep 90; echo late > late.txt' });
     case 'CRASH': if (hangCrash) return HANG; return turn ? 'Recovered.' : write('recovered.txt', 'after restart');
     case 'PLAYSTOP': return turn ? 'Wrote the file to stop on.' : write('stopped.txt', 'play proof');
     case 'PLAYGOOD': return turn ? 'Wrote the proof.' : write('play.txt', 'play proof');
@@ -247,6 +249,10 @@ async function selectProject() {
     localStorage.setItem('vibeforge-workspace', JSON.stringify(ws));
     return true;
   })()`, 'project selected');
+  // Persisting the selection alone does not update the already-mounted Zustand store after a crash/restart.
+  // Reload so the Tasks page hydrates the selected project before the next run is prepared.
+  await driver.evaluate('location.reload()');
+  await driver.waitFor('document.readyState === "complete"', 'project selection rehydrated');
 }
 const launch = () => launchWorkspace({ project, shots, profile, mainProcess: true });
 
@@ -267,7 +273,7 @@ await journeys('Unattended task runs', launch(), async (first, pass) => {
     const run1 = await startRun([
       { id: source, title: 'SOURCE', checks: [{ kind: 'text', path: 'endpoint.txt', text: 'ready' }], review: 'model' },
       { id: fetchTask, title: 'FETCH', workbench: 'api', checks: [{ kind: 'workbench', text: '"status": 200' }], review: 'none' },
-      { id: summary, title: 'SUMMARY', checks: [{ kind: 'command', command: 'grep -q "two orders" summary.txt' }], review: 'none' },
+      { id: summary, title: 'SUMMARY', checks: [{ kind: 'text', path: 'summary.txt', text: 'two orders' }], review: 'none' },
       { id: liar, title: 'LIAR', checks: [{ kind: 'file', path: 'missing.txt' }], review: 'none' },
       { id: never, title: 'NEVER', checks: [{ kind: 'file', path: 'README.md' }], review: 'none' },
       { id: post, title: 'POSTORDER', workbench: 'api', checks: [{ kind: 'workbench', text: '"status": 201' }], review: 'none' },

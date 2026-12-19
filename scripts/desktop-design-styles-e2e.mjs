@@ -38,7 +38,10 @@ const added = (before, after) => Object.keys(after.nodes).filter((id) => !before
 await journeys('Design styles', launchWorkspace({ project, shots }), async (driver, pass) => {
   const { send, evaluate, waitFor, box, center, click, drag, press, replaceFocused, screenshot } = driver;
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
-  const idle = () => waitFor(`document.querySelector('[aria-live="polite"]')?.textContent === 'Saved'`, 'save to finish');
+  // Windows can take longer to repaint the mutation status after a text edit even though the
+  // saved document is already durable. Give the real save indicator a full minute before
+  // declaring a timeout; this is still bounded and catches a genuinely stuck mutation.
+  const idle = () => waitFor(`document.querySelector('header [aria-live="polite"]')?.textContent === 'Saved'`, 'save to finish', 60000);
   await driver.open('/design', `!!document.querySelector('[aria-label="New design name"]')`, 'Design Studio');
   await click(await center('[aria-label="New design name"]'));
   await send('Input.insertText', { text: 'Styles E2E' });

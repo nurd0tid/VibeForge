@@ -23,7 +23,8 @@ const headers = { 'X-VibeForge-Client': 'workbench', 'Content-Type': 'applicatio
 const prefix = 'VF E2E DB';
 const q = JSON.stringify;
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-db-e2e-'));
-const socketDir = await fs.mkdtemp('/tmp/vf-dbsock-');
+// Node's net server cannot bind PostgreSQL's Unix-domain socket on Windows.
+const socketDir = process.platform === 'win32' ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'vf-dbsock-'));
 const project = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-db-e2e-project-'));
 const keptProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-db-e2e-profile-'));
 const exportDir = path.join(work, 'exports');
@@ -31,7 +32,7 @@ await fs.mkdir(exportDir);
 const csvFile = path.join(work, 'import.csv');
 await fs.writeFile(csvFile, 'id,name,note\r\n97001,from-gui-a,"multi\nline"\r\n97002,from-gui-b,"says ""hi"""\r\n');
 
-const pg = await startPostgresFixture({ socketDir });
+const pg = await startPostgresFixture(socketDir ? { socketDir } : {});
 const my = await startMysqlFixture();
 const ssh = sshdBinary ? await startSshFixture() : null;
 
@@ -54,7 +55,7 @@ async function cleanup() {
   await pg.stop();
   await my.stop();
   await ssh?.stop();
-  for (const dir of [work, socketDir, project, keptProfile]) await fs.rm(dir, { recursive: true, force: true });
+  for (const dir of [work, socketDir, project, keptProfile].filter(Boolean)) await fs.rm(dir, { recursive: true, force: true });
   removeCredentialShim();
   console.log('Fixture databases and sshd stopped.');
 }
@@ -63,7 +64,7 @@ async function cleanup() {
 const saveResponse = await dbProfile('read-only');
 const created = saveResponse.profile ?? saveResponse;
 await dbProfile('writable', { readOnly: false });
-await dbProfile('socket', { socketPath: socketDir, host: 'localhost' });
+if (socketDir) await dbProfile('socket', { socketPath: socketDir, host: 'localhost' });
 // DB-0002: a MySQL profile served by the protocol-level MySQL fixture through the app's mysql2 driver.
 await dbProfile('mysql', { engine: 'mysql', port: my.port, username: my.user, password: my.password, database: my.database });
 if (ssh) {
@@ -272,12 +273,16 @@ await journeys('Database', launchWorkspace({ project, profile: keptProfile, main
   assert.deepEqual(pg.state.items.filter((row) => row.id >= 97001 && row.id <= 97002).map((row) => row.note), ['multi\nline', 'says "hi"']);
   pass('import a CSV into a table in one confirmed transaction');
 
-  await openProfile('socket');
-  await clickButton('query');
-  await sql('SELECT 1 AS connection_ok');
-  await clickButton('Run query');
-  await driver.waitFor(`document.body.innerText.includes('connection_ok')`, 'socket query');
-  pass('DB-0003 run a query over a Unix domain socket profile');
+  if (socketDir) {
+    await openProfile('socket');
+    await clickButton('query');
+    await sql('SELECT 1 AS connection_ok');
+    await clickButton('Run query');
+    await driver.waitFor(`document.body.innerText.includes('connection_ok')`, 'socket query');
+    pass('DB-0003 run a query over a Unix domain socket profile');
+  } else {
+    console.log('SKIP DB-0003 Unix-domain socket profile: Windows Node cannot bind PostgreSQL Unix sockets');
+  }
 
   // DB-0002: MySQL through the shipped mysql2 driver (and its sql-escaper dependency) against the MySQL protocol fixture.
   await openProfile('mysql', 'fixture');

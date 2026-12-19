@@ -710,9 +710,9 @@ export default function ProvidersPage() {
                   setIsDialogOpen(true);
                 }}
               >
-                <CardHeader className="pb-2 pt-4 px-4">
-                  <CardTitle className="text-sm font-semibold">{t.name}</CardTitle>
-                  <CardDescription className="text-xs truncate">{t.description}</CardDescription>
+                <CardHeader className="min-w-0 pb-2 pt-4 px-4">
+                  <CardTitle className="min-w-0 text-sm font-semibold break-words">{t.name}</CardTitle>
+                  <CardDescription className="min-w-0 text-xs whitespace-normal break-words line-clamp-2">{t.description}</CardDescription>
                 </CardHeader>
               </Card>
             ))}

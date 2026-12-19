@@ -20,8 +20,12 @@ const root = path.resolve(import.meta.dirname, '..');
 // Screenshots and the results file go to a scratch folder only (VF_SHOTS or a new temporary folder), never into docs.
 const shots = process.env.VF_SHOTS ? path.resolve(process.env.VF_SHOTS) : await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-setup-shots-'));
 if (shots.startsWith(path.join(root, 'docs'))) throw new Error('VF_SHOTS must be a scratch folder outside docs/.');
-const flutterOnPath = ['/usr/local/bin/flutter', '/opt/homebrew/bin/flutter'].find((entry) => existsSync(entry)) ?? 'flutter';
-const flutterRoot = path.dirname(path.dirname(realpathSync(flutterOnPath)));
+const flutterOnPath = process.platform === 'win32'
+  ? (process.env.FLUTTER ?? 'flutter.bat')
+  : (['/usr/local/bin/flutter', '/opt/homebrew/bin/flutter'].find((entry) => existsSync(entry)) ?? 'flutter');
+const flutterRoot = process.platform === 'win32'
+  ? (process.env.FLUTTER_ROOT ?? 'C:\\flutter')
+  : path.dirname(path.dirname(realpathSync(flutterOnPath)));
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-setup-e2e-'));
 const project = path.join(workspace, 'setup_first_app');
 const fixture = path.join(workspace, 'isolated');
@@ -32,7 +36,7 @@ const home = os.homedir();
 const redact = (value) => JSON.parse(JSON.stringify(value).replaceAll(home, '~'));
 
 console.log(`Creating a disposable Flutter project with ${flutterOnPath}…`);
-const created = spawnSync(flutterOnPath, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--project-name', 'setup_first_app', project], { encoding: 'utf8' });
+const created = spawnSync(flutterOnPath, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--project-name', 'setup_first_app', project], { encoding: 'utf8', shell: process.platform === 'win32' });
 assert.equal(created.status, 0, created.stderr);
 
 // Isolated fixture: basic utilities and git (Flutter's own launcher needs them), but no Flutter, Android, Xcode or Docker.
@@ -44,7 +48,7 @@ for (const tool of ['uname', 'dirname', 'basename', 'readlink', 'env', 'sed', 'g
 }
 const git = ['/usr/local/bin/git', '/opt/homebrew/bin/git'].find((entry) => existsSync(entry));
 if (git) await fs.symlink(git, path.join(fixtureTools, 'git'));
-const isolatedPath = [fixtureBin, fixtureTools, '/bin'].join(':');
+const isolatedPath = [fixtureBin, fixtureTools, process.platform === 'win32' ? `${process.env.SystemRoot}\\System32` : '/bin'].join(path.delimiter);
 
 await fs.mkdir(shots, { recursive: true });
 const record = { date: new Date().toISOString(), platform: `${process.platform} ${process.arch}`, flutterRoot: flutterRoot.replaceAll(home, '~'), runs: {} };
@@ -98,7 +102,9 @@ await journeys('Setup (real tools)', launchWorkspace({ project, shots }), async 
   await settled(all, 'all tools', 180000);
   const real = await results(all);
   for (const result of real) assert.ok(result.state && result.checkedAt, result.capability);
-  assert.equal(real[0].version, JSON.parse(spawnSync(flutterOnPath, ['--version', '--machine'], { encoding: 'utf8' }).stdout).frameworkVersion);
+  const versionProbe = spawnSync(flutterOnPath, ['--version', '--machine'], { encoding: 'utf8', shell: process.platform === 'win32' });
+  assert.equal(versionProbe.status, 0, versionProbe.stderr || 'Flutter version probe failed');
+  assert.equal(real[0].version, JSON.parse(versionProbe.stdout).frameworkVersion);
   record.runs.real = redact(real.map(({ capability, state, version, path: location, summary, items, durationMs }) => ({ capability, state, version, path: location, summary, durationMs, items: items.map(({ id, state: itemState, required, version: itemVersion, detail }) => ({ id, state: itemState, required, version: itemVersion ?? null, detail })) })));
   await driver.screenshot('real-03-all-tools');
   pass(`All tools checked: ${real.map((result) => `${result.capability}=${result.state}`).join(', ')}`);
@@ -182,7 +188,7 @@ await journeys('Setup (isolated missing tools)', launchWorkspace({ project, shot
   await settled(all, 'isolated all tools', 120000);
   const isolated = await results(all);
   record.runs.isolated = redact(isolated.map(({ capability, state: value, summary }) => ({ capability, state: value, summary })));
-  for (const capability of ['android', 'ios', 'docker', 'node', 'chrome']) assert.equal(isolated.find((entry) => entry.capability === capability).state, 'not-installed', capability);
+  for (const capability of (process.platform === 'win32' ? ['android', 'docker', 'node', 'chrome'] : ['android', 'ios', 'docker', 'node', 'chrome'])) assert.ok(['not-installed', 'not-detected'].includes(isolated.find((entry) => entry.capability === capability).state), capability);
   await click('[data-setup-fix="docker"]');
   await driver.waitFor(`!!document.querySelector('[data-setup-remediation="docker"]')`, 'Docker remediation');
   assert.match(await text('[data-setup-remediation="docker"]'), /never bundles a VM or daemon/);

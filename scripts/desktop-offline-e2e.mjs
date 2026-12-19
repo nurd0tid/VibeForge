@@ -27,8 +27,10 @@ const toolPath = process.env.PATH; // The isolation below drops folders with cre
 process.on('exit', isolateThisProcess());
 const project = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-offline-'));
 await fs.writeFile(path.join(project, 'README.md'), '# Offline fixture\n\nLocal notes.\n');
+const flutterCommand = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutterCommand) ? { shell: true } : {};
 const flutter = (args, cwd) => {
-  const result = spawnSync(process.env.FLUTTER ?? 'flutter', ['--suppress-analytics', ...args], { cwd, encoding: 'utf8', env: { ...process.env, PATH: toolPath } });
+  const result = spawnSync(flutterCommand, ['--suppress-analytics', ...args], { cwd, encoding: 'utf8', env: { ...process.env, PATH: toolPath }, ...flutterOptions });
   if (result.status !== 0) throw new Error(`flutter ${args[0]} failed\n${`${result.stdout}\n${result.stderr}`.slice(-4000)}`);
   return result.stdout;
 };
@@ -82,10 +84,10 @@ await journeys('Offline (network blocked, no account)', launchWorkspace({ projec
   pass('Tasks (local storage) and the bundled docs open offline');
 
   // Real work, read back after a reload. Nothing here signs in anywhere.
-  const editor = `monaco.editor.getEditors().find((e) => e.getModel()?.uri.path.endsWith('/pubspec.yaml') && e.getDomNode()?.getClientRects().length)`;
+  const editor = `monaco.editor.getEditors().find((e) => e.getModel()?.uri.path.endsWith('pubspec.yaml') && e.getDomNode()?.getClientRects().length)`;
   const openPubspec = async () => {
     await healthy('/workspace', `document.body.innerText.includes('README.md')`, 'Code Workspace');
-    await driver.click(await driver.evaluate(`(() => { const r = [...document.querySelectorAll('[data-tree-path]')].find((el) => el.dataset.treePath.endsWith('/pubspec.yaml')).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
+    await driver.click(await driver.evaluate(`(() => { const el = [...document.querySelectorAll('[data-tree-path]')].find((item) => item.dataset.treePath.endsWith('pubspec.yaml')); if (!el) throw new Error('pubspec.yaml is not present in the file tree'); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
     await driver.waitFor(`!!(${editor})`, 'pubspec.yaml in the editor', 60000);
   };
   await openPubspec();

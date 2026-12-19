@@ -55,19 +55,21 @@ function commandFor(manager: Manager, change: Change): [string, string[]] {
   if (manager === 'pnpm') {
     // --lockfile-only resolves without installing, so no package scripts run.
     const common = ['--lockfile-only'];
-    if (change.op === 'add') return ['pnpm', ['add', spec, ...(change.dev ? ['--save-dev'] : []), ...common]];
-    if (change.op === 'remove') return ['pnpm', ['remove', name, ...common]];
-    return ['pnpm', ['update', ...(name ? [name] : []), ...common]];
+    const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+    if (change.op === 'add') return [pnpm, ['add', spec, ...(change.dev ? ['--save-dev'] : []), ...common]];
+    if (change.op === 'remove') return [pnpm, ['remove', name, ...common]];
+    return [pnpm, ['update', ...(name ? [name] : []), ...common]];
   }
   const common = ['--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'];
-  if (change.op === 'add') return ['npm', ['install', spec, ...(change.dev ? ['--save-dev'] : []), ...common]];
-  if (change.op === 'remove') return ['npm', ['uninstall', name, ...common]];
-  return ['npm', ['update', ...(name ? [name] : []), ...common]];
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  if (change.op === 'add') return [npm, ['install', spec, ...(change.dev ? ['--save-dev'] : []), ...common]];
+  if (change.op === 'remove') return [npm, ['uninstall', name, ...common]];
+  return [npm, ['update', ...(name ? [name] : []), ...common]];
 }
 
 function run(command: string, args: string[], cwd: string, signal?: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
-    execFile(command, args, { cwd, signal, timeout: 300000, maxBuffer: 8 << 20, env: childEnvironment({ CI: '1', npm_config_update_notifier: 'false' }) }, (error, stdout, stderr) => {
+    execFile(command, args, { cwd, signal, timeout: 300000, maxBuffer: 8 << 20, shell: process.platform === 'win32', env: childEnvironment({ CI: '1', npm_config_update_notifier: 'false' }) }, (error, stdout, stderr) => {
       const output = `${stdout}${stderr}`.trim();
       if (error) reject(new Error((output.split('\n').filter((line) => /err|error|not found|could not|because/i.test(line)).slice(-4).join(' ') || error.message).slice(0, 600)));
       else resolve(output);

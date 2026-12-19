@@ -25,21 +25,22 @@ assert.ok(source && evidenceArg, 'Usage: desktop-builder-finance-e2e.mjs <design
 const evidence = path.resolve(evidenceArg);
 const shots = path.join(evidence, 'screenshots');
 await fs.mkdir(shots, { recursive: true });
-const flutter = process.env.FLUTTER ?? 'flutter';
+const flutter = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutter) ? { shell: true } : {};
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-finance-app-'));
 const project = path.join(workspace, 'finance_app');
 const log = [];
 
 function run(args, label = `flutter ${args.join(' ')}`) {
   const started = Date.now();
-  const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8', env: { ...process.env, CI: 'true' }, maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8', env: { ...process.env, CI: 'true' }, maxBuffer: 64 * 1024 * 1024, ...flutterOptions });
   const output = `${result.stdout}\n${result.stderr}`.trim();
   log.push(`$ ${label}\nexit ${result.status} in ${((Date.now() - started) / 1000).toFixed(1)} s\n${output.slice(-4000)}\n`);
   if (result.status !== 0) throw new Error(`${label} failed (${result.status})\n${output.slice(-6000)}`);
   return output;
 }
 
-const created = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.acceptance', '--platforms', 'web,macos', '--project-name', 'finance_app', project], { encoding: 'utf8' });
+const created = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.acceptance', '--platforms', 'web,macos', '--project-name', 'finance_app', project], { encoding: 'utf8', ...flutterOptions });
 if (created.status !== 0) throw new Error(`flutter create failed\n${created.stderr}`);
 const design = JSON.parse(await fs.readFile(source, 'utf8'));
 const designFolder = path.join(project, '.vibeforge', 'design');
@@ -279,14 +280,15 @@ await journeys('Finance Builder', launchWorkspace({ project, shots }), async (dr
     await replaceFocused(value);
     await press('Enter');
   };
-  // The native color picker cannot be driven, so its input takes the value and loses focus, as a picked color does.
-  const pickColor = (selector, hex) => evaluate(`(() => {
-    const input = document.querySelector(${JSON.stringify(selector)});
-    input.focus();
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(hex)});
-    input.blur();
+  // Use the adjacent hex field instead of opening the native color picker; this is deterministic on Windows and
+  // exercises React's real keyboard/change path a user uses.
+  const pickColor = async (label, hex) => {
+    const selector = `input[aria-label=${JSON.stringify(`${label} hex`)}]`;
+    await click(await center(selector));
+    await replaceFocused(hex);
+    await press('Enter');
     return true;
-  })()`);
+  };
   const addPageVariable = async (route, name, initial) => {
     await openPage(route);
     await showPanel('state');
@@ -322,8 +324,8 @@ await journeys('Finance Builder', launchWorkspace({ project, shots }), async (dr
     await idle();
   };
   const setCaseColor = (id, prop, hex) => async (label) => {
-    await pickColor(`input[aria-label="${label}"]`, hex);
-    doc = await waitForDocument((d) => d.widgets[id].conditional[prop][0].value === hex, `${label} ${hex}`);
+    assert.equal(await pickColor(label, hex), true, `${label} hex field exists`);
+    doc = await waitForDocument((d) => String(d.widgets[id].conditional[prop][0].value ?? '').toUpperCase() === hex.toUpperCase(), `${label} ${hex}`);
   };
   const clearCase = (id, prop) => async (label) => {
     await click(await center(`button[aria-label="Clear ${label}"]`));

@@ -33,6 +33,7 @@ await fs.writeFile(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91
 
 // ---------- fixture provider ----------
 const port = await new Promise((resolve) => { const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address(); probe.close(() => resolve(free)); }); });
+const providerName = `vibeforge-test-multimodal-fixture-${port}`;
 const fixture = spawn(process.execPath, [path.join(root, 'scripts', 'desktop-agent-fixture.mjs'), String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
 const requests = [];
 let buffered = '';
@@ -49,7 +50,7 @@ for (let attempt = 0; attempt < 50; attempt++) {
 
 const created = await fetch(`${server}/api/providers`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ name: 'vibeforge-test-multimodal-fixture', type: 'openai-compatible', base_url: `http://127.0.0.1:${port}/v1`, default_model: 'desktop-agent-fixture', apiKeyMode: 'none', is_active: true }),
+  body: JSON.stringify({ name: providerName, type: 'openai-compatible', base_url: `http://127.0.0.1:${port}/v1`, default_model: 'desktop-agent-fixture', apiKeyMode: 'none', is_active: true }),
 });
 assert.equal(created.status, 201, `the fixture provider is registered (${created.status})`);
 const providerId = String((await created.json()).Id);
@@ -211,12 +212,18 @@ await journeys('Agent capabilities and attachments', launchWorkspace({ project, 
   pass('Stop cancels the running turn and aborts the provider request');
 
   // ---------- Providers page: full table and real verification against the fixture ----------
-  await driver.open('/providers', `[...document.querySelectorAll('td')].some((cell) => cell.textContent.includes('vibeforge-test-multimodal-fixture'))`, 'Providers page');
-  const row = `[...document.querySelectorAll('tr')].find((tr) => tr.textContent.includes('vibeforge-test-multimodal-fixture'))`;
-  await evaluate(`${row}.querySelector('button[aria-expanded]').scrollIntoView({ block: 'center' })`);
-  await evaluate(`(${row}.querySelector('button[aria-expanded]').setAttribute('data-e2e-details', ''), true)`);
+  await driver.open('/providers', `[...document.querySelectorAll('td')].some((cell) => cell.textContent.includes(${JSON.stringify(providerName)}))`, 'Providers page');
+  const row = `[...document.querySelectorAll('tr')].find((tr) => tr.textContent.includes(${JSON.stringify(providerName)}))`;
+  // The capability badge is also an aria-expanded button (its Popover), so selecting the
+  // first aria-expanded button opens the wrong control and makes this journey appear to hang.
+  // Target the row's explicit Details action by its visible label instead.
+  const detailsButton = `${row}.querySelector('button[aria-expanded]:not([data-capability-badges])')`;
+  await evaluate(`${detailsButton}.scrollIntoView({ block: 'center' })`);
+  await evaluate(`(${detailsButton}.setAttribute('data-e2e-details', ''), true)`);
   await click(await center('[data-e2e-details]'));
-  await waitFor(`!!document.querySelector('[data-provider-capabilities="${providerId}"] [data-capability="vision"]')`, 'provider capability table');
+  await waitFor(`${detailsButton}.getAttribute('aria-expanded') === 'true'`, 'provider details expanded');
+  await waitFor(`!!document.querySelector('[data-provider-capabilities="${providerId}"] [data-capability="vision"]') || !!document.querySelector('[role="alert"]')`, 'provider capability table or error');
+  assert.ok(await evaluate(`!!document.querySelector('[data-provider-capabilities="${providerId}"] [data-capability="vision"]')`), await evaluate(`document.querySelector('[role="alert"]')?.textContent ?? 'capability details did not render'`));
   const details = await evaluate(`document.querySelector('[data-provider-capabilities="${providerId}"]').textContent`);
   assert.match(details, /65,536 tokens/);
   await click(await centerOfText(`[data-provider-capabilities="${providerId}"] button`, 'Verify capabilities'));

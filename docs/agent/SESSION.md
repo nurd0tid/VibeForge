@@ -4,7 +4,42 @@ History only. The current state and next work are in [NEXT_ACTION.md](NEXT_ACTIO
 
 This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
 
+### 19 December 2026 — Codex Windows agent, Android, screen-reader and benchmark pass
+
+- The unattended task-runner E2E now passes **18/18** in packaged Electron on Windows. The runner rehydrates the selected project after persisted-state restart, and the owned-command fixture now uses a Windows-portable PowerShell command. Coverage includes retry/disconnect, dependencies, approval/Ask/Play, linked Design-to-Flutter tasks, provider selection, unfinished design, budgets, pause/resume, owned-command Stop, crash/restart, continuation and history.
+- Rebuilt the Windows packaged server after finding the prior unpacked artifact lacked `resources/server`; staging now explicitly includes Next's private `@next/env` package so the packaged server starts under pnpm's virtual store layout. The benchmark then completed on the rebuilt artifact.
+- Windows runtime benchmark: one fresh-profile run recorded workspace HTTP 5,727 ms, renderer request 6,032 ms, five owned processes, settled RSS proxy 908.1 MB, startup RSS 967,632 KiB and approximately 0.009% machine CPU. Footprint and raw samples are in `docs/overview/evidence/desktop-windows-runtime.json` and `desktop-windows-footprint.json`; the 300 MB memory target remains open and no Windows perf baseline was invented.
+- Windows follow-up GUI reruns: menu views 5/5, Data Storage 10/10, lifecycle 1/1 across 20 cycles, and Deployment 10/10 including real Flutter Web build. Windows fixes cover project hydration and tree separators, PowerShell UTF-8 terminal markers, DOM-click races, migration fixture isolation, SFTP stream uploads, symlink replacement fallback and Flutter `.bat` discovery.
+- Windows Builder/design follow-up rerun is now green: backend 6/6 after installing `sqlite3` online and using its Windows native asset for the real SQLite channel, widget tree 5/5 from an automatically generated 122-row/19-level fixture, typed values 3/3, widgets 12/12 and Design styles 8/8. Fixed the Windows dialog sub-pixel check, header save-status selector, Windows path normalization, panel flex shrink and the stale/missing tree fixture.
+- Physical Android inventory is explicit: Flutter doctor clean, Android SDK/licenses present and adb installed, but `adb devices` was empty and Flutter listed no Android target. No physical-device pass is claimed.
+- Screen-reader follow-up is explicit: automated keyboard/focus audit is 16/16 routes with zero issues; Narrator exposed no targetable window and Inspect.exe UI Automation was blocked by integrity level. The real screen-reader gate remains blocked by the host harness.
+- Ledger advanced to `2026-12-19.129` for evidence only; counts remain 573 implemented, 26 in progress, 27 discovered, 18 unknown and 7 deferred, with 0 formal verified. No commit, push, tag or release was made.
+
+### 19 December 2026 — Codex Windows exhaustive GUI sweep
+
+- Ran the remaining Windows-compatible suites: overlap audit 108/108 configurations with 0 findings; Work consistency 8/8; Side-effects 20/20; package manager 6/6; database GUI passed all TCP/MySQL/SSH journeys with only Unix-domain socket skipped for the Windows Node fixture; deployment unit coverage passed 6/6 through WSL; and the full serial unit gate passed 725 total, 709 pass, 0 fail, 16 skips.
+- Made Windows execution portable in `src/lib/package-changes.ts` (`npm.cmd`/`pnpm.cmd` plus shell mode), made the database E2E explicitly skip unsupported Unix sockets on Windows, and changed the task-runner acceptance check from POSIX `grep` to a cross-platform text check.
+- The desktop deployment E2E build now runs on Windows, but its local OpenSSH fixture still cannot validate the deployed symlink contents correctly; the Windows WSL-backed deployment unit suite is the authoritative pass. Menu/storage/task-runner late GUI states and several stale Builder/design fixtures remain open and were not claimed as passes.
+- Ledger remains `2026-12-19.128` at 573 implemented because evidence is not an automatic counter: no newly completed row crossed its full acceptance/platform gate, and no formal row was marked verified. No commit, push or release was made.
+
+### 19 December 2026 — Codex Windows completion pass
+
+- Resolved the remaining Windows unit failures across SSH metrics/processes, Git CRLF fixtures, remote drive paths, SFTP cancellation cleanup, Docker terminal cleanup and deterministic fixture isolation.
+- `pnpm test` passed serially: 725 total, 709 passed, 0 failed, 16 explicit environment skips.
+- Full Android device E2E passed 5/5, including real Run/Debug, hot reload and stop. Docker Desktop/WSL real-engine readiness, Workbench, Compose/database/browser and SSH tunnel validation passed. API Workbench restart, Builder, SSH, Design, Figma import and setup E2Es remain green.
+- Final gates passed: typecheck, high-memory lint (0 errors, 7 pre-existing warnings), production build (75/75 static pages), and visual core release build. No commit, push or release was made.
+- Follow-up acceptance pass: Windows accessibility audit passed 16 routes with 0 name/focus/dialog issues; ACC-0001 Design Studio finance rerun passed 7/7; ACC-0002 Builder rerun passed 7/7, analyze clean, 47/47 widget tests and release web build. Universal agent adapter passed 12/12 on Windows. Ledger moved to `2026-12-19.128`; formal verified count remains 0 because cross-platform/packaged and owner acceptance gates are still open.
+- Corrected two stale ACC-0002 acceptance selectors (`ChartItem` navigation versus `ChartLine` on Live Chart). The multimodal provider-details journey was corrected to target the Details control rather than the capability popover and the Windows rerun now passes 8/8.
+
 ---
+
+### 19 December 2026 — Codex Windows GUI continuation
+
+- Fixed the API Workbench E2E menu-state race and folder-tab wait; the complete Windows run passed 26 main journeys and 2 restart journeys.
+- Fixed the Builder GUI select helper for Base UI selects, Windows Flutter `.bat` spawning in delivery/types/services, language-client model typings, and Presentation's initial ResizeObserver sizing. The main Builder E2E passed 38 journeys; the prototype sizing fix is typechecked and built.
+- Installed Windows OpenSSH and adapted its fixture for Git Bash, named-pipe agent, Windows SFTP and process-list semantics; final SSH E2E passed 16/16. Installed Android command-line tools, accepted licenses, created a temporary API 35 AVD, and passed the Devices & SDK start journey 2/2. Installed Visual Studio Build Tools with C++/v142/CMake/Windows SDK; `flutter doctor -v` now reports no issues.
+- Docker Desktop and WSL are installed. `wsl --install --no-distribution` completed successfully but reports that a reboot is required before the Docker Linux engine can be started and validated. Full Android Run and Debug still has one device-discovery timeout. Typecheck, visual core build, production build and high-memory ESLint pass (0 errors, 7 warnings). Full units remain 669/725 pass, 6 fail, 50 skip; all failures remain in Windows `debug-session` behavior.
+- No commit, push, release or ledger verification was made.
 
 ## Current Goal
 
@@ -13,6 +48,13 @@ Build the professional local-first workspace under the [Revision 4 Master Develo
 ## Current Phase
 
 **P0 — Desktop baseline, optimization and distribution verification**
+
+### 19 December 2026 — Codex Windows baseline continuation
+
+- Read the complete Revision 4 contract and reconciled the current ledger before editing.
+- Fixed Windows-only Docker mount serialization, database fixture temp/socket handling, license newline comparison and stale generated license outputs, and Git fixture CRLF isolation.
+- Verified typecheck and targeted Windows checks: Docker 26/26, Flutter Git 4/4, About/license 3/3, MySQL 10 passed with 2 explicit Windows skips, PostgreSQL workbench 11 passed with 3 explicit Windows skips.
+- Remaining confirmed Windows work is concentrated in `src/lib/debug-session.test.ts`; no ledger row was marked verified from fixture-only checks.
 
 The workspace fills the window. Opening the app with no folder shows a project home: Open project, Clone repo, and recent folders. A newer GitHub release shows an in-app Restart / Later notice. List pages stay empty when NocoDB is not configured. The beginner guide is `docs/agent/VIBE_CODING.md`. Desktop installers are built with `pnpm desktop:build` and published from a `v*` tag.
 

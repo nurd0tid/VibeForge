@@ -75,7 +75,7 @@ async function collect(generator: AsyncGenerator<FileResult, unknown>) {
 test('search: walks the project, honours excludes, .gitignore, include globs, buffers and limits', async () => {
   const root = await project();
   try {
-    const rel = (files: FileResult[]) => files.map((f) => path.relative(root, f.file)).sort();
+    const rel = (files: FileResult[]) => files.map((f) => path.relative(root, f.file).split(path.sep).join('/')).sort();
     const all = await collect(searchWorkspace(root, { ...flags, query: 'needle' }));
     assert.deepEqual(rel(all.files), ['lib/c.dart', 'src/a.ts', 'src/b.tsx']);
     assert.equal(all.summary.matches, 4);

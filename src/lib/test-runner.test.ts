@@ -45,7 +45,7 @@ test('node:test project: discovery finds both tests with lines; run all, run one
     const found = await discoverTests(root, '/client/project');
     assert.equal(found.tests, 2);
     const file = found.files[0] as TestFile;
-    assert.equal(file.file, '/client/project/math.test.mjs');
+    assert.equal(file.file, path.join('/client/project', 'math.test.mjs'));
     assert.equal(file.framework, 'node');
     assert.deepEqual(file.items.map((item) => [item.id, item.line]), [['math.test.mjs::adds numbers', 4], ['math.test.mjs::math', 8]]);
     assert.deepEqual(file.items[1].children.map((item) => [item.id, item.line]), [['math.test.mjs::math > fails on purpose', 9]]);
@@ -77,7 +77,7 @@ test('node:test project: discovery finds both tests with lines; run all, run one
 });
 
 test('project tests do not see VibeForge settings or its stored token', async () => {
-  const root = await project({ 'env.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('clean', () => { assert.deepEqual([process.env.NOCODB_API_TOKEN, process.env.VIBEFORGE_DATA_DIR], [undefined, undefined]); assert.ok(process.env.PATH); });\n" });
+  const root = await project({ 'env.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('clean', () => { assert.deepEqual([process.env.NOCODB_API_TOKEN, process.env.VIBEFORGE_DATA_DIR], [undefined, undefined]); assert.ok(process.env.PATH ?? process.env.Path); });\n" });
   const before = { token: process.env.NOCODB_API_TOKEN, dir: process.env.VIBEFORGE_DATA_DIR };
   Object.assign(process.env, { NOCODB_API_TOKEN: 'fixture', VIBEFORGE_DATA_DIR: '/fixture' });
   try { assert.equal((await run(root, {})).summary.passed, 1); } finally {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PassThrough, Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Client, SFTPWrapper, Stats } from 'ssh2';
-import { connectSsh, openSftp, whileOpen } from './ssh.ts';
+import { closeSftp, connectSsh, openSftp, whileOpen } from './ssh.ts';
 import type { VpsProfile } from './profiles';
 import { normalizeRemotePath, remoteJoin, remoteParent } from './remote-parse.ts';
 
@@ -35,10 +35,19 @@ function explain(error: unknown, target: string) {
 
 async function withSftp<T>(profile: VpsProfile, signal: AbortSignal, work: (sftp: SFTPWrapper, connection: Client) => Promise<T>) {
   const connection = await connectSsh(profile, signal);
+  let sftp: SFTPWrapper | undefined;
   const close = () => connection.end();
   signal.addEventListener('abort', close, { once: true });
-  try { return await whileOpen(connection, async () => work(await openSftp(connection), connection)); }
-  finally { signal.removeEventListener('abort', close); connection.end(); }
+  try {
+    return await whileOpen(connection, async () => {
+      sftp = await openSftp(connection);
+      return work(sftp, connection);
+    });
+  } finally {
+    signal.removeEventListener('abort', close);
+    closeSftp(sftp);
+    connection.end();
+  }
 }
 
 /** List one remote directory. An empty path or `~` opens the login directory. */
@@ -46,7 +55,7 @@ export function listRemoteDirectory(profile: VpsProfile, input: unknown, request
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(20000)]);
   return withSftp(profile, signal, async (sftp) => {
     const requested = typeof input === 'string' && input.trim() && input.trim() !== '~' ? normalizeRemotePath(input.trim()) : '.';
-    const directory = await call<string>((done) => sftp.realpath(requested, done)).catch((error) => { throw explain(error, requested); });
+    const directory = normalizeRemotePath(await call<string>((done) => sftp.realpath(requested, done)).catch((error) => { throw explain(error, requested); }));
     const list = await call<{ filename: string; attrs: Stats }[]>((done) => sftp.readdir(directory, done)).catch((error) => { throw explain(error, directory); });
     const entries: RemoteEntry[] = list.filter((item) => item.filename !== '.' && item.filename !== '..').slice(0, maxEntries).map((item) => ({
       name: item.filename, path: remoteJoin(directory, item.filename), type: kind(item.attrs), size: item.attrs.size,
@@ -75,7 +84,7 @@ export async function openRemoteDownload(profile: VpsProfile, input: unknown, si
     if (!stats.isFile()) throw new Error(`${target} is not a regular file.`);
     const output = new PassThrough();
     const source = sftp.createReadStream(target);
-    const end = () => connection.end();
+    const end = () => { closeSftp(sftp); connection.end(); };
     signal.addEventListener('abort', () => { source.destroy(); output.destroy(); end(); }, { once: true });
     pipeline(source, output).catch(() => output.destroy()).finally(end);
     return { size: stats.size, name: target.split('/').pop() || 'download', stream: Readable.toWeb(output) as ReadableStream<Uint8Array> };

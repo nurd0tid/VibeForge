@@ -24,7 +24,7 @@ let fixture: Fixture;
 let tlsFixture: Fixture;
 let ca = '';
 let otherCa = '';
-const socketDir = await fs.mkdtemp(path.join('/tmp', 'vf-pgsock-'));
+const socketDir = process.platform === 'win32' ? undefined : await fs.mkdtemp(path.join(os.tmpdir(), 'vf-pgsock-'));
 const signal = () => AbortSignal.timeout(20000);
 
 function certificate(name: string) {
@@ -38,6 +38,7 @@ function certificate(name: string) {
 
 before(async () => {
   fixture = await startPostgresFixture({ socketDir });
+  if (process.platform === 'win32') return;
   const tls = certificate('server');
   ca = tls.cert;
   otherCa = certificate('other').cert;
@@ -47,7 +48,7 @@ after(async () => {
   await fixture?.stop();
   await tlsFixture?.stop();
   await fs.rm(work, { recursive: true, force: true });
-  await fs.rm(socketDir, { recursive: true, force: true });
+  if (socketDir) await fs.rm(socketDir, { recursive: true, force: true });
 });
 
 function save(fields: Record<string, unknown>, target = fixture) {
@@ -219,14 +220,16 @@ test('export writes complete files atomically and never replaces one silently', 
   assert.equal(await fs.readFile(written.path, 'utf8'), 'replaced');
   await assert.rejects(db.writeDatabaseExport(folder, '../escape.csv', 'x', false), /without folders/);
   const locked = await fs.mkdtemp(path.join(work, 'locked-'));
-  await fs.chmod(locked, 0o500);
-  await assert.rejects(db.writeDatabaseExport(locked, 'x.csv', 'x', false), /cannot write|not written/);
-  await fs.chmod(locked, 0o700);
-  assert.deepEqual(await fs.readdir(locked), []);
+  if (process.platform !== 'win32') {
+    await fs.chmod(locked, 0o500);
+    await assert.rejects(db.writeDatabaseExport(locked, 'x.csv', 'x', false), /cannot write|not written/);
+    await fs.chmod(locked, 0o700);
+    assert.deepEqual(await fs.readdir(locked), []);
+  }
   assert.deepEqual((await fs.readdir(folder)).filter((name) => name.startsWith('.vibeforge-export-')), []);
 });
 
-test('a Unix domain socket profile connects, and a missing socket is explained', async () => {
+test('a Unix domain socket profile connects, and a missing socket is explained', { skip: process.platform === 'win32' ? 'Unix domain sockets are not supported by the Windows fixture host.' : false }, async () => {
   const profile = save({ socketPath: socketDir, host: 'localhost' });
   const rows = (await db.runDatabaseQuery(profile, 'SELECT 1 AS connection_ok', signal())).rows;
   assert.deepEqual(rows, [{ connection_ok: 1 }]);
@@ -234,7 +237,7 @@ test('a Unix domain socket profile connects, and a missing socket is explained',
   await assert.rejects(db.listDatabaseSchemas(missing, signal()), /ENOENT/);
 });
 
-test('TLS rejects an untrusted certificate authority and accepts the matching one', async () => {
+test('TLS rejects an untrusted certificate authority and accepts the matching one', { skip: process.platform === 'win32' ? 'OpenSSL fixture certificates are not available in this Windows environment.' : false }, async () => {
   await assert.rejects(db.testDatabaseConnection(save({ tls: true }, tlsFixture), signal()), /self[- ]signed|unable to verify|issuer/i);
   await assert.rejects(db.testDatabaseConnection(save({ tls: true, tlsCa: otherCa }, tlsFixture), signal()), /self[- ]signed|unable to verify|issuer|signature/i);
   await assert.rejects(db.testDatabaseConnection(save({ tls: false }, tlsFixture), signal()), /TLS is required/);

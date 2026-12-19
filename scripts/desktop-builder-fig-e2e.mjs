@@ -19,8 +19,10 @@ const hash = async () => createHash('sha256').update(await fs.readFile(fig)).dig
 const original = await hash();
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-fig-'));
 const project = path.join(workspace, 'checkout');
+const flutter = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutter) ? { shell: true } : {};
 const run = (args, cwd = project) => {
-  const result = spawnSync(process.env.FLUTTER ?? 'flutter', args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' } });
+  const result = spawnSync(flutter, args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, ...flutterOptions });
   assert.equal(result.status, 0, `flutter ${args.join(' ')}\n${result.stdout}\n${result.stderr}`.slice(-5000));
 };
 run(['create', '--offline', '--suppress-analytics', '--platforms', 'web', '--project-name', 'checkout', project], workspace);

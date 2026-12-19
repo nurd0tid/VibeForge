@@ -10,10 +10,16 @@ function fingerprint(key: Buffer) {
 export function discoverSshFingerprint(host: string, port: number) {
   return new Promise<string>((resolve, reject) => {
     const connection = new Client();
-    connection.once('error', reject);
+    // Host-key discovery intentionally rejects the handshake after the verifier
+    // has observed the key. ssh2 may emit a follow-up transport error while it
+    // tears that rejected connection down, so keep an error listener attached
+    // for the remainder of the client's lifetime.
+    let settled = false;
+    connection.on('error', (error) => { if (!settled) { settled = true; reject(error); } });
     connection.connect({
       host, port, username: 'vibeforge-host-key-probe', readyTimeout: 8000,
       hostVerifier: (key: Buffer) => {
+        settled = true;
         resolve(fingerprint(key));
         return false;
       },
@@ -119,8 +125,33 @@ export async function whileOpen<T>(connection: Client, work: () => Promise<T>): 
 
 export function openSftp(connection: Client) {
   return new Promise<SFTPWrapper>((resolve, reject) => {
-    connection.sftp((error, sftp) => error ? reject(new Error(`The server does not offer SFTP: ${error.message}`)) : resolve(sftp));
+    connection.sftp((error, sftp) => {
+      if (error) { reject(new Error(`The server does not offer SFTP: ${error.message}`)); return; }
+      // ssh2 can emit a late channel error after a cancellation has already
+      // destroyed the connection. Keep it on the request path instead of
+      // letting Node treat it as an uncaught EventEmitter error.
+      sftp.on('error', (channelError: Error) => {
+        // A pending operation receives the same error through its callback;
+        // this listener prevents ssh2's EventEmitter fallback from turning a
+        // cancelled transfer into an uncaught process error.
+        void channelError;
+      });
+      resolve(sftp);
+    });
   });
+}
+
+/** Close an SFTP channel without replaying callbacks for requests abandoned by a closed SSH transport. */
+export function closeSftp(sftp: SFTPWrapper | undefined) {
+  if (!sftp) return;
+  // ssh2 keeps request callbacks in a private table and invokes them from the
+  // channel-close handler. After the caller has already settled/cancelled its
+  // operation, those late callbacks can surface as an uncaught "No response
+  // from server" error. The channel is no longer usable, so dropping that
+  // table is the safe terminal cleanup.
+  const internal = sftp as SFTPWrapper & { _requests?: Record<string, unknown> };
+  internal._requests = {};
+  try { sftp.end(); } catch { /* the transport may already be gone */ }
 }
 
 export function openSshShell(connection: Client, cols: number, rows: number) {

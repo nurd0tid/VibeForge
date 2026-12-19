@@ -12,9 +12,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={(resolvedTheme === "light" ? "light" : "dark") as ToasterProps["theme"]}
       className="toaster group"
-      // In the empty title bar strip (macOS) or at the top edge: never over a composer, a Save button or the status bar.
-      position="top-center"
-      offset={{ top: 4 }}
+      // Keep feedback above the desktop status bar so it never obscures the shell/header controls on Windows,
+      // where there is no native title-bar spacer.
+      position="bottom-center"
+      offset={{ bottom: 40 }}
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />

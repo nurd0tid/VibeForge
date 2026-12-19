@@ -155,13 +155,25 @@ function workReport(content: string) {
 // The file API acts only inside the open project folder and only for the app's own window (see workspace-file-access.ts).
 const fileHeaders = { 'Content-Type': 'application/json', 'X-VibeForge-Client': 'workbench' };
 const fileUrl = (root: string, target: string) => `/api/workspace/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(target)}`;
+const sameEditorPath = (left: string, right: string) => {
+  const normalize = (value: string) => value.replaceAll('\\', '/').replace(/\/$/, '');
+  const a = normalize(left);
+  const b = normalize(right);
+  const equal = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+  const stripDrive = (value: string) => value.replace(/^[A-Za-z]:/, '');
+  return equal(a, b) || equal(stripDrive(a), stripDrive(b));
+};
 
 /** "Show in Builder", offered in Dart the Flutter Builder wrote: selects the widget around the cursor there. */
+const builderFileRefreshers = new Set<() => void>();
+
 function installShowInBuilder(editor: EditorInstance, monaco: MonacoInstance, projectPath: () => string, show: (widgetId: string) => void) {
   const offered = editor.createContextKey<boolean>('vibeforgeBuilderFile', false);
   const update = () => offered.set(isBuilderFile(projectPath(), editor.getModel()?.uri.fsPath ?? ''));
   update();
   editor.onDidChangeModel(update);
+  builderFileRefreshers.add(update);
+  editor.onDidDispose(() => builderFileRefreshers.delete(update));
   editor.addAction({
     id: 'vibeforge.showInBuilder', label: 'Show in Builder', precondition: 'vibeforgeBuilderFile', contextMenuGroupId: 'navigation', contextMenuOrder: 1.9,
     run: (ed) => {
@@ -228,6 +240,7 @@ export default function WorkspacePage() {
   const router = useRouter();
   const projectPathRef = useRef(projectPath);
   useEffect(() => { projectPathRef.current = projectPath; }, [projectPath]);
+  useEffect(() => { for (const refresh of builderFileRefreshers) refresh(); }, [projectPath]);
   const showInBuilder = (widgetId: string) => router.push(`/flutter-builder?widget=${encodeURIComponent(widgetId)}`);
   // Editor tabs belong to a project: switching projects saves this one's tabs and shows the next one's.
   const shownProject = useRef(projectPath);
@@ -793,7 +806,7 @@ export default function WorkspacePage() {
     try {
       if (formatOnSave) {
         const editor = secondary ? splitEditorRef.current : editorInstRef.current;
-        if (editor?.getModel()?.uri.fsPath === file.path) await editor.getAction('vibeforge.format')?.run().catch(() => undefined);
+        if (editor?.getModel()?.uri.fsPath && sameEditorPath(editor.getModel()!.uri.fsPath, file.path)) await editor.getAction('vibeforge.format')?.run().catch(() => undefined);
       }
       const latest = useWorkspaceStore.getState().openFiles.find((item) => item.path === file.path);
       if (!latest?.isDirty) return;

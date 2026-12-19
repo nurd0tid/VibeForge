@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import {
-  confineUris, createMessageReader, encodeMessage, ensureSession, findDart, languageForFile, mapUris, moveUri,
+  confineUris, createMessageReader, encodeMessage, ensureSession, findDart, languageForFile, mapUris, moveUri, uriToPath,
   limits, planLaunch, runningSessions, sessionNotify, sessionRequest, stopProject, type ServerEvent,
 } from './language-server.ts';
 import { FileAccessError } from './workspace-file-access.ts';
@@ -34,8 +34,8 @@ test('frames and reads LSP messages split across chunks', () => {
 });
 
 test('rewrites URIs in locations and workspace edits between folder spellings', () => {
-  const from = path.join(path.sep, 'private', 'tmp', 'proj');
-  const to = path.join(path.sep, 'tmp', 'proj');
+  const from = path.join(os.tmpdir(), 'vf-lsp-from-proj');
+  const to = path.join(os.tmpdir(), 'vf-lsp-to-proj');
   const uri = pathToFileURL(path.join(from, 'src', 'a b.ts')).href;
   assert.equal(moveUri(uri, from, to), pathToFileURL(path.join(to, 'src', 'a b.ts')).href);
   assert.equal(moveUri('file:///elsewhere/x.ts', from, to), 'file:///elsewhere/x.ts');
@@ -59,7 +59,7 @@ test('refuses documents outside the project, other schemes and the project folde
     await fs.symlink(os.tmpdir(), path.join(root, 'link'));
     await assert.rejects(confineUris(root, { textDocument: { uri: pathToFileURL(path.join(root, 'link', 'x.ts')).href } }), FileAccessError, 'a link out of the project is followed');
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 });
 
@@ -81,6 +81,16 @@ async function waitFor<T>(read: () => T | undefined, label: string, timeout = 60
   }
 }
 
+async function removeTree(root: string) {
+  for (let attempt = 0; ; attempt++) {
+    try { await fs.rm(root, { recursive: true, force: true }); return; }
+    catch (error) {
+      if (process.platform !== 'win32' || attempt >= 20 || (error as NodeJS.ErrnoException).code !== 'EBUSY') throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
 test('TypeScript server: diagnostics, hover, definition across files, rename edit and shutdown', { timeout: 120000 }, async () => {
   const spelled = await fs.mkdtemp(path.join(os.tmpdir(), 'vf-lsp-ts-'));
   const root = await fs.realpath(spelled);
@@ -97,14 +107,14 @@ test('TypeScript server: diagnostics, hover, definition across files, rename edi
     const mainUri = pathToFileURL(path.join(spelled, 'main.ts')).href;
     await sessionNotify(session, 'textDocument/didOpen', { textDocument: { uri: mainUri, languageId: 'typescript', version: 1, text: main } });
     const diag = await waitFor(() => events.find((event) => event.type === 'diagnostics' && event.diagnostics.length > 0), 'diagnostics');
-    assert.equal(diag.type === 'diagnostics' && diag.uri, mainUri, 'diagnostics come back in the folder spelling the client used');
+    assert.equal(uriToPath(diag.type === 'diagnostics' ? diag.uri : '')?.toLowerCase(), uriToPath(mainUri)?.toLowerCase(), 'diagnostics come back in the folder spelling the client used');
     assert.match(JSON.stringify(diag), /not assignable to type 'number'/);
 
     const hover = await sessionRequest(session, 'textDocument/hover', { textDocument: { uri: mainUri }, position: { line: 1, character: 20 } }) as { contents: unknown };
     assert.match(JSON.stringify(hover.contents), /greet\(name: string\): string/);
 
     const definition = await sessionRequest(session, 'textDocument/definition', { textDocument: { uri: mainUri }, position: { line: 1, character: 20 } }) as { uri?: string; targetUri?: string }[];
-    assert.equal(definition[0].uri ?? definition[0].targetUri, pathToFileURL(path.join(spelled, 'util.ts')).href);
+    assert.equal(uriToPath((definition[0].uri ?? definition[0].targetUri) as string)?.toLowerCase(), path.join(spelled, 'util.ts').toLowerCase());
 
     const rename = await sessionRequest(session, 'textDocument/rename', { textDocument: { uri: mainUri }, position: { line: 1, character: 20 }, newName: 'welcome' }) as { changes?: Record<string, unknown>; documentChanges?: unknown[] };
     const touched = JSON.stringify(rename);
@@ -120,7 +130,8 @@ test('TypeScript server: diagnostics, hover, definition across files, rename edi
     assert.equal(runningSessions().length, 0);
   } finally {
     stopProject(root);
-    await fs.rm(root, { recursive: true, force: true });
+    await waitFor(() => { try { process.kill(session.process.pid!, 0); return undefined; } catch { return true; } }, 'server process exit', 10000);
+    await removeTree(root);
   }
 });
 
@@ -162,7 +173,8 @@ test('TypeScript server: quick fixes, organize imports, inlay hints and announce
     await assert.rejects(sessionRequest(session, 'workspace/executeCommand', { command: 'workbench.action.terminal.new' }), /not available/, 'only commands the server announced');
   } finally {
     stopProject(root);
-    await fs.rm(root, { recursive: true, force: true });
+    await waitFor(() => { try { process.kill(session.process.pid!, 0); return undefined; } catch { return true; } }, 'server process exit', 10000);
+    await removeTree(root);
   }
 });
 
@@ -184,7 +196,8 @@ test('Dart server: diagnostics and formatting', { timeout: 120000, skip: findDar
     assert.ok(Array.isArray(edits) && edits.length > 0, 'dart format proposes edits');
   } finally {
     stopProject(root);
-    await fs.rm(root, { recursive: true, force: true });
+    await waitFor(() => { try { process.kill(session.process.pid!, 0); return undefined; } catch { return true; } }, 'server process exit', 10000);
+    await removeTree(root);
   }
 });
 
@@ -222,7 +235,8 @@ test('Dart server: organize imports runs the announced command and returns its e
     assert.equal(await fs.readFile(file, 'utf8'), text, 'nothing was written to disk');
   } finally {
     stopProject(root);
-    await fs.rm(root, { recursive: true, force: true });
+    await waitFor(() => { try { process.kill(session.process.pid!, 0); return undefined; } catch { return true; } }, 'server process exit', 10000);
+    await removeTree(root);
   }
 });
 
@@ -270,6 +284,6 @@ process.stdin.on('data', (chunk) => {
   } finally {
     Object.assign(limits, saved);
     stopProject(root);
-    await fs.rm(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 });

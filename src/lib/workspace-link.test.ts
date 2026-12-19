@@ -23,6 +23,7 @@ test('links that leave the project or have no real position are refused', () => 
 test('only Dart under lib/vibeforge belongs to the Builder', () => {
   assert.ok(isBuilderFile('/p/app', '/p/app/lib/vibeforge/pages/home.dart'));
   assert.ok(isBuilderFile('C:\\app', 'C:\\app\\lib\\vibeforge\\app.dart'));
+  assert.ok(isBuilderFile('C:\\app', '\\app\\lib\\vibeforge\\app.dart'), 'Monaco may omit the Windows drive from a backslash path');
   for (const path of ['/p/app/lib/main.dart', '/p/app2/lib/vibeforge/a.dart', '/p/app/lib/vibeforge/a.json', '/p/app/x/lib/vibeforge/a.dart']) assert.ok(!isBuilderFile('/p/app', path), path);
   assert.ok(!isBuilderFile('', '/lib/vibeforge/a.dart'));
 });

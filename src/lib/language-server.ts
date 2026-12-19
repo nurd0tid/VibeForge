@@ -410,7 +410,21 @@ export function stopSession(session: Session, reason = 'The language server stop
       child.stdin?.write(encodeMessage({ method: 'exit' }));
       child.stdin?.end();
     } catch { /* stdin already closed */ }
-    const kill = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }, 2000);
+    if (process.platform === 'win32' && child.pid) {
+      // Kill the wrapper tree while its PID still exists; otherwise tsserver can
+      // outlive the language-server wrapper and keep the project directory open.
+      const taskkill = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      taskkill.unref();
+    }
+    const kill = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+      if (process.platform === 'win32') {
+        // TypeScript language-server owns a tsserver child. `ChildProcess.kill`
+        // only ends the wrapper on Windows, leaving the project directory locked.
+        const taskkill = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        taskkill.unref();
+      } else child.kill('SIGKILL');
+    }, 200);
     kill.unref?.();
   }
 }

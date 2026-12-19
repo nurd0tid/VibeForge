@@ -13,7 +13,8 @@ import { anonKey, firebaseKey, startStandin } from './flutter-builder-backend-st
 
 const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice(7);
 const shots = process.argv.slice(2).find((argument) => !argument.startsWith('--'));
-const flutter = process.env.FLUTTER ?? 'flutter';
+const flutter = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutter) ? { shell: true } : {};
 const q = JSON.stringify;
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-services-'));
 const server = await startStandin();
@@ -154,12 +155,12 @@ async function build(name) {
   const plan = providers[name];
   const project = path.join(workspace, `${name}_app`);
   const run = (args) => {
-    const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8' });
+    const result = spawnSync(flutter, args, { cwd: project, encoding: 'utf8', ...flutterOptions });
     const output = `${result.stdout}\n${result.stderr}`;
     if (result.status !== 0) throw new Error(`flutter ${args.join(' ')} failed (${result.status})\n${output.slice(-6000)}`);
     return output;
   };
-  const create = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--offline', '--project-name', `${name}_app`, project], { encoding: 'utf8' });
+  const create = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.e2e', '--platforms', 'web', '--offline', '--project-name', `${name}_app`, project], { encoding: 'utf8', ...flutterOptions });
   if (create.status !== 0) throw new Error(`flutter create failed\n${create.stderr}`);
   run(['pub', 'add', 'http', 'flutter_secure_storage', '--offline']);
   await standin({ reset: true });
@@ -551,7 +552,7 @@ ${plan.after((label) => ids[label]) ? `    await signIn();${plan.after((label) =
     run(['pub', 'get', '--offline']);
     assert.match(run(['analyze']), /No issues found/);
     // The stand-in runs in this process, so the test must not block it.
-    const test = spawn(flutter, ['test'], { cwd: project });
+    const test = spawn(flutter, ['test'], { cwd: project, shell: process.platform === 'win32', windowsHide: process.platform === 'win32' });
     let output = '';
     for (const stream of [test.stdout, test.stderr]) stream.on('data', (chunk) => { output += chunk; });
     const code = await new Promise((resolve) => test.on('exit', resolve));

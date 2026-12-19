@@ -6,8 +6,8 @@
 // Usage: node --experimental-strip-types bottom-bar.ts <flutter project>
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyOperations, createDocument, type BuilderOperation } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/model.ts';
-import { generate } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/dart.ts';
+import { applyOperations, createDocument, type BuilderOperation } from '../../../../../src/lib/flutter-builder/model.ts';
+import { generate } from '../../../../../src/lib/flutter-builder/dart.ts';
 const root = process.argv[2];
 let n = 0; const id = () => `w${++n}`;
 let d = createDocument('Bottom bar demo', id); n = 100;

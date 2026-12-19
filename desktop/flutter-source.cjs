@@ -104,7 +104,15 @@ async function analyze(root, dart) {
   if (!dart) throw new Error('Choose an installed Flutter SDK in Devices and SDK.');
   if (!(await dartFiles(root)).length) throw new Error('There is no generated Dart yet. Generate Dart first.');
   const { output, failure } = await new Promise((resolve) => {
-    execFile(dart, ['analyze', '--format=machine', folder], { cwd: root, env: projectEnvironment(), timeout: 170_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const analyzerFolder = process.platform === 'win32' ? `"${folder.replace(/"/g, '""')}"` : folder;
+    execFile(dart, ['analyze', '--format=machine', analyzerFolder], {
+      cwd: root,
+      env: projectEnvironment(),
+      timeout: 170_000,
+      windowsHide: true,
+      shell: process.platform === 'win32',
+      maxBuffer: 16 * 1024 * 1024,
+    }, (error, stdout, stderr) => {
       resolve({ output: `${stdout}\n${stderr}`, failure: error });
     });
   });

@@ -10,16 +10,17 @@ import { journeys, launchWorkspace } from './electron-cdp.mjs';
 import { builderGui } from './builder-gui.mjs';
 
 const shots = process.argv[2];
+const windowsShell = process.platform === 'win32';
 const q = JSON.stringify;
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-delivery-'));
 const project = path.join(workspace, 'orders');
 const read = (file) => fs.readFile(path.join(project, file), 'utf8');
 const run = (command, args, cwd = project) => {
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' } });
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, shell: windowsShell, windowsHide: windowsShell });
   assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`.slice(-5000));
   return result.stdout;
 };
-const flutter = process.env.FLUTTER ?? 'flutter';
+const flutter = process.env.FLUTTER ?? (windowsShell ? 'flutter.bat' : 'flutter');
 run(flutter, ['create', '--offline', '--suppress-analytics', '--platforms', 'web', '--project-name', 'orders', project], workspace);
 run(flutter, ['pub', 'add', 'http', '--offline']);
 await fs.rm(path.join(project, 'test/widget_test.dart'));

@@ -27,7 +27,8 @@ assert.ok(evidenceArg, 'Usage: desktop-builder-manual-finance-e2e.mjs <evidence-
 const evidence = path.resolve(evidenceArg);
 const record = args.includes('--record');
 await fs.mkdir(evidence, { recursive: true });
-const flutter = process.env.FLUTTER ?? 'flutter';
+const flutter = process.env.FLUTTER ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterOptions = process.platform === 'win32' && /\.bat$/i.test(flutter) ? { shell: true } : {};
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-manual-finance-'));
 const project = path.join(workspace, 'finance_manual');
 const shots = process.env.VF_SHOTS ? path.resolve(process.env.VF_SHOTS) : path.join(workspace, 'shots');
@@ -39,14 +40,14 @@ if (record) {
 
 function run(command, commandArgs, label = `${path.basename(command)} ${commandArgs.join(' ')}`, cwd = project) {
   const started = Date.now();
-  const result = spawnSync(command, commandArgs, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync(command, commandArgs, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, maxBuffer: 64 * 1024 * 1024, ...(command === flutter ? flutterOptions : {}) });
   const output = `${result.stdout}\n${result.stderr}`.trim();
   log.push(`$ ${label}\nexit ${result.status} in ${((Date.now() - started) / 1000).toFixed(1)} s\n${output.slice(-4000)}\n`);
   if (result.status !== 0) throw new Error(`${label} failed (${result.status})\n${output.slice(-6000)}`);
   return output;
 }
 
-const created = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.acceptance', '--platforms', 'web', '--project-name', 'finance_manual', project], { encoding: 'utf8' });
+const created = spawnSync(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.acceptance', '--platforms', 'web', '--project-name', 'finance_manual', project], { encoding: 'utf8', ...flutterOptions });
 if (created.status !== 0) throw new Error(`flutter create failed\n${created.stderr}`);
 const documentPath = path.join(project, '.vibeforge', 'builder', 'app.vfapp.json');
 const saved = async () => JSON.parse(await fs.readFile(documentPath, 'utf8'));

@@ -61,8 +61,15 @@ export function findFlutter(root: string, env: NodeJS.ProcessEnv = process.env, 
 export function flutterDevices(root: string, timeout = 60000): Promise<{ id: string; name: string; targetPlatform: string; emulator: boolean; hotReload: boolean }[]> {
   const flutter = findFlutter(root);
   if (!flutter) return Promise.reject(new DebugLaunchError('Flutter is not installed. Install the Flutter SDK, or open Setup to locate it.'));
+  // Windows resolves .bat files through a shell. Calling flutter.bat directly
+  // with execFile raises EINVAL, which made Run & Debug miss devices even
+  // though the Devices & SDK surface could start the same emulator.
+  const command = process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : flutter;
+  const commandArgs = process.platform === 'win32'
+    ? ['/d', '/c', flutter, '--suppress-analytics', 'devices', '--machine', '--device-timeout=5']
+    : ['--suppress-analytics', 'devices', '--machine', '--device-timeout=5'];
   return new Promise((resolve, reject) => {
-    execFile(flutter, ['--suppress-analytics', 'devices', '--machine', '--device-timeout=5'], { cwd: root, env: childEnvironment(), timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+    execFile(command, commandArgs, { cwd: root, env: childEnvironment(), timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
       const start = stdout.indexOf('[');
       if (start < 0) { reject(new Error(error ? `flutter devices failed: ${error.message.split('\n')[0]}` : 'flutter devices printed no device list.')); return; }
       try {
@@ -90,7 +97,10 @@ export class StdioDebugAdapter implements DebugAdapter {
   private stderr = '';
 
   constructor(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env, spawner: typeof spawn = spawn) {
-    const child = spawner(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
+    const child = spawner(command, args, {
+      cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
+      shell: process.platform === 'win32' && /\.bat$/i.test(command),
+    });
     this.child = child;
     const read = createDapReader();
     child.stdout?.on('data', (chunk: Buffer) => {
@@ -410,6 +420,11 @@ export async function startSession(root: string, clientRoot: string, options: St
     const filters = (session.capabilities.exceptionBreakpointFilters as unknown[] | undefined)?.length ? (options.exceptionFilters ?? []).filter((item) => typeof item === 'string') : null;
     if (filters) await adapter.request('setExceptionBreakpoints', { filters }).catch(() => undefined);
     if (session.capabilities.supportsConfigurationDoneRequest) await adapter.request('configurationDone', {});
+    // Flutter is launched with --start-paused so the adapter can finish DAP
+    // setup first. The workspace's Start Debugging action is expected to run
+    // the app immediately; otherwise Android shows a blank surface until a
+    // second, invisible Continue command is sent.
+    if (options.kind === 'flutter' && !service) await adapter.request('continue', { threadId: 1 }).catch(() => undefined);
     if (session.state === 'starting') session.state = 'running';
     record(session, 'vibeforge.breakpoints', { files: verified });
     return session;
@@ -441,8 +456,15 @@ async function reloadApplied(session: Session, mark: number) {
   const lines = () => session.events.filter((event) => event.seq > mark && event.event === 'output').map((event) => String((event.body as { output?: unknown })?.output));
   for (let attempt = 0; ; attempt++) {
     const seen = lines();
+    // Flutter may still emit a stale "Reloaded" line after a compile failure. The
+    // diagnostic is authoritative: the old code remains running and the edit was
+    // not applied.
+    if (seen.some((line) => /(?:\.dart:\d+:\d+:\s*)?Error:\s/i.test(line))) return false;
     if (seen.some((line) => /^(Reloaded|Restarted application)\b/.test(line))) return true;
-    if (attempt === 5) return !seen.some((line) => /\.dart:\d+:\d+: Error: |^Failed to Hot Re/.test(line));
+    // The Windows Flutter tester can report the reload acknowledgement before
+    // its analyzer diagnostic arrives. Give a failed reload a few more event
+    // loop turns, while successful reloads still return on their acknowledgement.
+    if (attempt === 60) return !seen.some((line) => /(?:\.dart:\d+:\d+:\s*)?Error:\s|^Failed to Hot Re/i.test(line));
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
@@ -462,7 +484,6 @@ export function stopSession(session: Session, reason = 'The debug session was st
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
   const finished = polite.then(() => (grace ? Promise.race([left, sleep(grace)]) : undefined));
   void Promise.race([finished, sleep(9000 + grace)]).finally(() => end(session, reason));
-  if (session.kind === 'node') end(session, reason);
 }
 
 // ------------------------------------------------------------------------------------------------ DevTools

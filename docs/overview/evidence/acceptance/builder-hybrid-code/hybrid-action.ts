@@ -2,10 +2,10 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { applyOperations, createDocument } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/model.ts';
-import { customActionStarter, customWidgetStarter, generate } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/dart.ts';
+import { applyOperations, createDocument } from '../../../../../src/lib/flutter-builder/model.ts';
+import { customActionStarter, customWidgetStarter, generate } from '../../../../../src/lib/flutter-builder/dart.ts';
 const require = createRequire(import.meta.url);
-const { makeFlutterBuilder } = require('/Users/cloudnow/WORK/VibeForge/desktop/flutter-builder.cjs');
+const { makeFlutterBuilder } = require('../../../../../desktop/flutter-builder.cjs');
 const root = process.argv[2];
 const builder = makeFlutterBuilder();
 const call = async (request: object) => { const result = await builder.handle(request); if (result.error) throw new Error(result.error); return result.data; };

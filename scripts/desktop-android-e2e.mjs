@@ -10,7 +10,7 @@
 // removed; no phone screenshots, uiautomator only while the test app is in front; never kill-server).
 // Usage: node scripts/desktop-android-e2e.mjs <avd-name> [screenshot-directory] [VibeForge.app]
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +25,12 @@ const serial = process.env.ANDROID_SERIAL;
 const phone = Boolean(serial);
 const testPackage = 'dev.vibeforge.e2e.android_probe';
 const { ANDROID_AVD_HOME, ANDROID_USER_HOME, ANDROID_ADB_SERVER_PORT, ANDROID_HOME } = process.env;
-const temporary = (folder) => folder && ['/private/tmp/', '/tmp/', `${os.tmpdir()}/`].some((base) => folder.startsWith(base));
+const temporary = (folder) => {
+  if (!folder) return false;
+  const normalized = path.resolve(folder).toLowerCase();
+  const tempRoot = path.resolve(os.tmpdir()).toLowerCase();
+  return normalized === tempRoot || normalized.startsWith(`${tempRoot}${path.sep}`) || normalized.startsWith('/private/tmp/') || normalized.startsWith('/tmp/');
+};
 if (phone ? !/^[\w.:-]{4,64}$/.test(serial) : !avd || !temporary(ANDROID_AVD_HOME) || !temporary(ANDROID_USER_HOME) || !ANDROID_HOME || !Number(ANDROID_ADB_SERVER_PORT) || ANDROID_ADB_SERVER_PORT === '5037') {
   throw new Error('This test needs its own virtual device and adb server; see the top of the file.');
 }
@@ -37,14 +42,24 @@ const q = JSON.stringify;
 const until = async (check, label, timeout = 60000) => { for (const end = Date.now() + timeout; Date.now() < end; await delay(500)) { const value = await check().catch(() => null); if (value) return value; } throw new Error(`Timed out: ${label}`); };
 // Only the SDK's own emulator program running this virtual device: its path starts the command line.
 const emulatorFolder = path.join(ANDROID_HOME ? await fs.realpath(ANDROID_HOME) : '/nonexistent', 'emulator') + path.sep;
-const emulators = () => execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n')
-  .map((line) => /^\s*(\d+) (.*)$/.exec(line)).filter((row) => row && (row[2].startsWith(emulatorFolder) || row[2].startsWith(path.join(ANDROID_HOME, 'emulator') + path.sep)) && row[2].split(' ').some((word) => word === avd || word === `@${avd}`)).map((row) => Number(row[1]));
+const processRows = () => {
+  if (process.platform === 'win32') {
+    const output = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 1e8 });
+    const parsed = JSON.parse(output || '[]');
+    return (Array.isArray(parsed) ? parsed : [parsed]).map((row) => [Number(row.ProcessId), row.CommandLine ?? '']);
+  }
+  return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n')
+    .map((line) => { const row = /^\s*(\d+) (.*)$/.exec(line); return row ? [Number(row[1]), row[2]] : null; }).filter(Boolean);
+};
+const emulators = () => processRows().filter((row) => (row[1].startsWith(emulatorFolder) || row[1].startsWith(path.join(ANDROID_HOME, 'emulator') + path.sep)) && row[1].split(' ').some((word) => word === avd || word === `@${avd}`)).map((row) => row[0]);
 
 const workspace = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-android-')));
 const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-android-profile-'));
 const project = path.join(workspace, 'android_probe');
 const main = path.join(project, 'lib', 'main.dart');
-execFileSync(process.env.FLUTTER_ROOT ? path.join(process.env.FLUTTER_ROOT, 'bin', 'flutter') : 'flutter', ['create', '--suppress-analytics', '--offline', '--platforms', 'android', '--org', 'dev.vibeforge.e2e', '--project-name', 'android_probe', project], { stdio: 'ignore' });
+const flutterBin = process.env.FLUTTER_ROOT ? path.join(process.env.FLUTTER_ROOT, 'bin', process.platform === 'win32' ? 'flutter.bat' : 'flutter') : (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+const flutterArgs = ['create', '--suppress-analytics', '--offline', '--platforms', 'android', '--org', 'dev.vibeforge.e2e', '--project-name', 'android_probe', project];
+execFileSync(process.platform === 'win32' ? 'cmd.exe' : flutterBin, process.platform === 'win32' ? ['/d', '/c', flutterBin, ...flutterArgs] : flutterArgs, { stdio: 'ignore' });
 // Gradle uses only what is already on this computer; a missing package fails the build instead of being downloaded.
 const settings = path.join(project, 'android', 'settings.gradle.kts');
 await fs.writeFile(settings, `gradle.startParameter.isOffline = true\n${await fs.readFile(settings, 'utf8')}`);
@@ -148,7 +163,9 @@ async function openDebug({ open, evaluate, waitFor, click, center }) {
 const phonePid = async () => (await adb('shell', 'pidof', testPackage).catch(() => '')).trim();
 // Every process of this run carries its own profile folder in the command line; the local server is a child of the first.
 const ownProcesses = () => {
-  const rows = execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').map((line) => /^\s*(\d+)\s+(\d+) (.*)$/.exec(line)).filter(Boolean);
+  const rows = process.platform === 'win32'
+    ? processRows().map(([pid, command]) => [String(pid), '0', command])
+    : execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').map((line) => /^\s*(\d+)\s+(\d+) (.*)$/.exec(line)).filter(Boolean);
   const found = new Set(rows.filter((row) => row[3].includes(`--user-data-dir=${profile}`)).map((row) => row[1]));
   for (let size = -1; size !== found.size;) { size = found.size; for (const row of rows) if (found.has(row[2])) found.add(row[1]); }
   return [...found].map(Number);
@@ -185,7 +202,9 @@ async function closeBody(first, pass) {
   pass(`Quitting VibeForge during a run stops the app on the phone, then VibeForge (${result.seconds} s)`);
 
   // An app the developer started in a terminal.
-  const flutter = spawn(path.join(process.env.FLUTTER_ROOT, 'bin', 'flutter'), ['--suppress-analytics', 'run', '-d', serial, '--debug'], { cwd: project, stdio: ['pipe', 'pipe', 'pipe'] });
+  const flutter = process.platform === 'win32'
+    ? spawn('cmd.exe', ['/d', '/c', flutterBin, '--suppress-analytics', 'run', '-d', serial, '--debug'], { cwd: project, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    : spawn(flutterBin, ['--suppress-analytics', 'run', '-d', serial, '--debug'], { cwd: project, stdio: ['pipe', 'pipe', 'pipe'] });
   try {
     let output = '';
     for (const stream of [flutter.stdout, flutter.stderr]) stream.on('data', (data) => { output += data; });

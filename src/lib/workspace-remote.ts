@@ -8,7 +8,7 @@
 // and renames it over the target, so a dropped connection never leaves a half-written file.
 import { createHash, randomUUID } from 'node:crypto';
 import type { Client, SFTPWrapper, Stats } from 'ssh2';
-import { connectSsh, execSsh, openSftp, whileOpen } from './remote/ssh.ts';
+import { closeSftp, connectSsh, execSsh, openSftp, whileOpen } from './remote/ssh.ts';
 import type { VpsProfile } from './remote/profiles';
 import { normalizeRemotePath, remoteJoin } from './remote/remote-parse.ts';
 import { listRemoteDirectory } from './remote/sftp.ts';
@@ -18,7 +18,8 @@ export const MAX_REMOTE_TEXT = 4 * 1024 * 1024;
 export const REMOTE_SCHEME = 'vfs-remote://';
 
 export function remoteUri(profileId: string, path: string) {
-  return `${REMOTE_SCHEME}${profileId}${normalizeRemotePath(path)}`;
+  const normalized = normalizeRemotePath(path);
+  return `${REMOTE_SCHEME}${profileId}${/^[A-Za-z]:\//.test(normalized) ? `/${normalized}` : normalized}`;
 }
 
 export function parseRemoteUri(uri: string): { profileId: string; path: string } | null {
@@ -26,14 +27,16 @@ export function parseRemoteUri(uri: string): { profileId: string; path: string }
   const rest = uri.slice(REMOTE_SCHEME.length);
   const slash = rest.indexOf('/');
   if (slash <= 0) return null;
-  return { profileId: rest.slice(0, slash), path: normalizeRemotePath(rest.slice(slash)) };
+  const encodedPath = rest.slice(slash);
+  return { profileId: rest.slice(0, slash), path: normalizeRemotePath(/^\/[A-Za-z]:\//.test(encodedPath) ? encodedPath.slice(1) : encodedPath) };
 }
 
 /** The normalized path, or an error when it leaves the remote project root. */
 export function insideRemoteRoot(root: string, path: string) {
   const base = normalizeRemotePath(root).replace(/\/+$/, '') || '/';
-  const target = normalizeRemotePath(path.startsWith('/') ? path : `${base}/${path}`);
-  if (!base.startsWith('/')) throw new Error('Choose an absolute folder on the server as the remote project.');
+  const absolute = path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path);
+  const target = normalizeRemotePath(absolute ? path : `${base}/${path}`);
+  if (!base.startsWith('/') && !/^[A-Za-z]:\//.test(base)) throw new Error('Choose an absolute folder on the server as the remote project.');
   if (target !== base && !target.startsWith(base === '/' ? '/' : `${base}/`)) throw new Error(`${target} is outside the remote project ${base}.`);
   return target;
 }
@@ -53,10 +56,22 @@ function explain(error: unknown, target: string) {
 
 async function withSftp<T>(profile: VpsProfile, signal: AbortSignal, work: (sftp: SFTPWrapper, connection: Client) => Promise<T>) {
   const connection = await connectSsh(profile, signal);
+  let sftp: SFTPWrapper | undefined;
   const close = () => connection.end();
   signal.addEventListener('abort', close, { once: true });
-  try { return await whileOpen(connection, async () => work(await openSftp(connection), connection)); }
-  finally { signal.removeEventListener('abort', close); connection.end(); }
+  try {
+    return await whileOpen(connection, async () => {
+      sftp = await openSftp(connection);
+      return work(sftp, connection);
+    });
+  } finally {
+    signal.removeEventListener('abort', close);
+    // Close the SFTP channel before the SSH transport. This drains/cancels its
+    // request table synchronously, avoiding a late ssh2 "No response from
+    // server" callback after a cancelled transfer has already returned.
+    closeSftp(sftp);
+    connection.end();
+  }
 }
 
 async function readAll(sftp: SFTPWrapper, path: string, size: number) {
@@ -76,7 +91,7 @@ async function readAll(sftp: SFTPWrapper, path: string, size: number) {
 }
 
 async function resolvedRoot(sftp: SFTPWrapper, root: string) {
-  const real = await call<string>((done) => sftp.realpath(normalizeRemotePath(root), done)).catch((error) => { throw explain(error, root); });
+  const real = normalizeRemotePath(await call<string>((done) => sftp.realpath(normalizeRemotePath(root), done)).catch((error) => { throw explain(error, root); }));
   const stats = await call<Stats>((done) => sftp.stat(real, done)).catch((error) => { throw explain(error, real); });
   if (!stats.isDirectory()) throw new Error(`${real} is not a folder.`);
   return real;
@@ -99,7 +114,7 @@ async function resolveInside(sftp: SFTPWrapper, root: string, path: string, foll
   let real = remoteJoin(parent, target.slice(slash + 1));
   if (followTarget) {
     const link = await lstat(sftp, real);
-    if (link?.isSymbolicLink()) real = await call<string>((done) => sftp.realpath(real, done)).catch((error) => { throw explain(error, target); });
+    if (link?.isSymbolicLink()) real = normalizeRemotePath(await call<string>((done) => sftp.realpath(real, done)).catch((error) => { throw explain(error, target); }));
   }
   if (!within(realRoot, real)) throw refused(`${target} leads outside the remote project ${realRoot}.`);
   return { path: real, root: realRoot };

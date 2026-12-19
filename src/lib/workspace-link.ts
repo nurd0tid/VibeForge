@@ -19,7 +19,17 @@ export function fileFromLink(params: Pick<URLSearchParams, 'get'>): FileLink | {
 
 /** Dart the Flutter Builder writes; its widgets carry keys like `ValueKey('vf:<id>')`. */
 export const isBuilderFile = (projectPath: string, path: string) =>
-  Boolean(projectPath) && path.replaceAll('\\', '/').startsWith(`${projectPath.replaceAll('\\', '/').replace(/\/$/, '')}/lib/vibeforge/`) && path.endsWith('.dart');
+  (() => {
+    if (!projectPath || !path.endsWith('.dart')) return false;
+    const normalize = (value: string) => value.replaceAll('\\', '/').replace(/\/$/, '');
+    const root = normalize(projectPath);
+    const target = normalize(path);
+    // Monaco may lowercase the drive/path portion of a Windows file URI while the selected folder keeps its casing.
+    const compare = /^[A-Za-z]:\//.test(root) || /^[A-Za-z]:\//.test(target) ? (value: string) => value.toLowerCase() : (value: string) => value;
+    const rootWithoutDrive = root.replace(/^[A-Za-z]:/, '');
+    return compare(target).startsWith(`${compare(root)}/lib/vibeforge/`)
+      || compare(target).startsWith(`${compare(rootWithoutDrive)}/lib/vibeforge/`);
+  })();
 
 /** The id of the Builder widget at an offset: the innermost one whose code surrounds it, otherwise the nearest key. */
 export function builderWidgetAt(source: string, offset: number): string | undefined {

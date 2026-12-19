@@ -1,0 +1,1 @@
+Disposable project created in a temporary directory by the acceptance script; the exact machine path is intentionally not recorded.

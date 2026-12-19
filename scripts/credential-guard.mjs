@@ -14,9 +14,18 @@ function helpersIn(folder) {
 }
 
 function which(name, folders) {
+  // Windows Docker Desktop ships both a POSIX wrapper named `docker` and the
+  // real `docker.exe`. A Node child process resolves PATHEXT entries, not the
+  // extensionless shell wrapper, so prefer the executable when building the
+  // isolated shim.
+  const names = process.platform === 'win32' && !path.extname(name)
+    ? [`${name}.exe`, `${name}.cmd`, name]
+    : [name];
   for (const folder of folders) {
-    const file = path.join(folder, name);
-    if (existsSync(file)) return file;
+    for (const candidate of names) {
+      const file = path.join(folder, candidate);
+      if (existsSync(file)) return file;
+    }
   }
   return null;
 }
@@ -29,11 +38,11 @@ function which(name, folders) {
  * the first match on the original PATH, so tool resolution is unchanged except for the credential helpers.
  */
 export function isolateCredentials(base = process.env, { dockerConfig, keep = ['docker'], keepAll = false } = {}) {
-  const folders = String(base.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const folders = String(base.PATH ?? base.Path ?? '').split(path.delimiter).filter(Boolean);
   const shim = mkdtempSync(path.join(os.tmpdir(), 'vf-cred-guard-'));
   for (const name of keep) {
     const found = which(name, folders);
-    if (found && !helperPattern.test(name)) symlinkSync(found, path.join(shim, name));
+    if (found && !helperPattern.test(path.basename(found))) symlinkSync(found, path.join(shim, path.basename(found)));
   }
   if (keepAll) {
     for (const folder of folders.filter((entry) => helpersIn(entry).length > 0)) {

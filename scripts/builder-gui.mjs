@@ -18,6 +18,9 @@ export function builderGui(driver, project, onDocument) {
       onDocument(doc);
       if (doc && predicate(doc)) {
         await waitFor(`document.querySelector('header [aria-live="polite"]')?.textContent === 'Saved' && !document.querySelector('header button[disabled]:not([aria-label="Undo"]):not([aria-label="Redo"])')`, 'save to finish');
+        // The file watcher and React state settle on adjacent Windows frames. Let the rendered
+        // row catch up after the durable write before the next journey action targets it.
+        await delay(200);
         return;
       }
     }
@@ -25,17 +28,31 @@ export function builderGui(driver, project, onDocument) {
   };
   const choose = async (label, value, scope = '') => {
     const css = `${scope} select[aria-label=${q(label)}]`;
-    await waitFor(`!!document.querySelector(${q(css)})`, `select ${label}`);
-    await evaluate(`(() => {
-      const select = document.querySelector(${q(css)});
-      if (![...select.options].some((option) => option.value === ${q(value)} && !option.disabled)) throw new Error(${q(label)} + ' offers only ' + [...select.options].map((option) => option.value).join(', '));
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${q(value)});
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`);
+    if (await evaluate(`Boolean(document.querySelector(${q(css)}))`)) {
+      await evaluate(`(() => {
+        const select = document.querySelector(${q(css)});
+        if (![...select.options].some((option) => option.value === ${q(value)} && !option.disabled)) throw new Error(${q(label)} + ' offers only ' + [...select.options].map((option) => option.value).join(', '));
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${q(value)});
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`);
+      return;
+    }
+    const trigger = `${scope} [data-slot="select-trigger"][aria-label=${q(label)}]`;
+    await waitFor(`!!document.querySelector(${q(trigger)})`, `select ${label}`);
+    await click(await center(trigger));
+    await waitFor(`[role="option"]`, `${label} options`);
+    const option = `[role="option"]`;
+    await click(await centerOfText(option, value));
+    await waitFor(`${q(trigger)} && document.querySelector(${q(trigger)})?.textContent.includes(${q(value)})`, `${label} = ${value}`);
   };
   const enter = async (css, value) => {
+    await waitFor(`!!document.querySelector(${q(css)})`, `${css} available`);
     await click(await center(css));
+    // A Windows compositor frame can occasionally leave the native input unfocused after a
+    // coordinate click even though the click landed. Keep the interaction real, then repair
+    // only focus so the next keystrokes cannot be sent to the wrong panel.
+    await evaluate(`document.querySelector(${q(css)})?.focus()`);
     await waitFor(`document.activeElement === document.querySelector(${q(css)})`, `${css} focused`);
     await replaceFocused(value);
     await waitFor(`document.querySelector(${q(css)}).value === ${q(value)}`, `${css} = ${value}`);
@@ -76,7 +93,9 @@ export function builderGui(driver, project, onDocument) {
     const problem = await evaluate(`(() => {
       const dialog = document.querySelector('[role="dialog"]');
       const body = dialog.querySelector('[data-form-body]');
-      const inside = (element) => { const a = element.getBoundingClientRect(), b = dialog.getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom && b.top >= 0 && b.bottom <= innerHeight; };
+      // Chromium reports the footer and dialog bottom at fractional CSS pixels on Windows;
+      // allow the sub-pixel rounding drift while still requiring the controls to be on-screen.
+      const inside = (element) => { const a = element.getBoundingClientRect(), b = dialog.getBoundingClientRect(), epsilon = 1; return a.top >= b.top - epsilon && a.bottom <= b.bottom + epsilon && b.top >= -epsilon && b.bottom <= innerHeight + epsilon; };
       if (!body) return 'no scrolling body';
       if (dialog.scrollHeight > dialog.clientHeight + 1 || dialog.scrollWidth > dialog.clientWidth) return 'the whole dialog scrolls';
       if (body.scrollWidth > body.clientWidth) { const wide = [...body.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > body.getBoundingClientRect().right + 1).slice(0, 3).map((e) => e.tagName.toLowerCase() + '[' + (e.getAttribute('aria-label') || e.className.toString().slice(0, 60)) + ']').join(', '); return 'the fields are wider than the dialog (' + body.scrollWidth + ' > ' + body.clientWidth + ': ' + wide + ')'; }

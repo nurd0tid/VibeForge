@@ -535,7 +535,7 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
               className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><Icon className="size-[18px]" /></button>
           ))}
         </nav>
-        <aside aria-label="Pages and widgets" hidden={fullscreen || !sideOpen} style={{ width: sideWidth }} className="relative flex min-w-52 shrink flex-col border-r border-border bg-card">
+        <aside aria-label="Pages and widgets" hidden={fullscreen || !sideOpen} style={{ width: sideWidth }} className="relative flex min-w-52 shrink-0 flex-col border-r border-border bg-card">
           <SideResizer width={sideWidth} onChange={setSideWidth} limits={builderSideLimits} />
           {panel('widgets', 'Widget palette', (
             <Palette disabled={busy} onAdd={addWidget} components={(document.components ?? []).filter((component) => component.id !== page.id)}

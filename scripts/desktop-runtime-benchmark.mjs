@@ -8,10 +8,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const run = promisify(execFile);
 const [location, output, count = '3'] = process.argv.slice(2);
-if (platform() !== 'darwin' || !location || !output || !/^([1-9]|1[0-9]|20)$/.test(count)) {
-  throw new Error('Usage on macOS: node scripts/desktop-runtime-benchmark.mjs <VibeForge.app> <results.json> [runs, 1–20]');
+const supportedPlatform = platform() === 'darwin' || platform() === 'win32';
+if (!supportedPlatform || !location || !output || !/^([1-9]|1[0-9]|20)$/.test(count)) {
+  throw new Error('Usage on macOS or Windows: node scripts/desktop-runtime-benchmark.mjs <VibeForge.app|win-unpacked> <results.json> [runs, 1–20]');
 }
-const executable = path.resolve(location, 'Contents', 'MacOS', 'VibeForge');
+const executable = platform() === 'darwin'
+  ? path.resolve(location, 'Contents', 'MacOS', 'VibeForge')
+  : path.resolve(location, 'VibeForge.exe');
 const origin = 'http://127.0.0.1:38456';
 const startupRoute = '/api/system/nocodb';
 const settleMs = 3000;
@@ -25,7 +28,7 @@ function seconds(time) {
   return time.split(':').reduce((total, part) => total * 60 + Number(part), 0);
 }
 
-async function processes(root) {
+async function macProcesses(root) {
   const { stdout } = await run('/bin/ps', ['-ax', '-o', 'pid=,ppid=,rss=,time=']);
   const rows = stdout.trim().split('\n').map((line) => {
     const [pid, parent, rss, time] = line.trim().split(/\s+/);
@@ -38,6 +41,38 @@ async function processes(root) {
     for (const row of rows) if (owned.has(row.parent)) owned.add(row.pid);
   } while (size !== owned.size);
   return rows.filter((row) => owned.has(row.pid));
+}
+
+async function windowsProcesses(root) {
+  const script = [
+    '$items = Get-CimInstance Win32_Process | ForEach-Object {',
+    '  try {',
+    '    $process = Get-Process -Id $_.ProcessId -ErrorAction Stop',
+    '    $cpu = 0; if ($null -ne $process.CPU) { $cpu = [double]$process.CPU }',
+    '    [pscustomobject]@{ pid = [int]$_.ProcessId; parent = [int]$_.ParentProcessId; rssKiB = [math]::Round($process.WorkingSet64 / 1KB); cpuSeconds = [math]::Round($cpu, 3) }',
+    '  } catch {}',
+    '}',
+    '$items | ConvertTo-Json -Compress',
+  ].join('\n');
+  const { stdout } = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script]);
+  const parsed = JSON.parse(stdout.trim() || '[]');
+  const rows = (Array.isArray(parsed) ? parsed : [parsed]).map((row) => ({
+    pid: Number(row.pid),
+    parent: Number(row.parent),
+    rssKiB: Number(row.rssKiB),
+    cpuSeconds: Number(row.cpuSeconds),
+  }));
+  const owned = new Set([root]);
+  let size;
+  do {
+    size = owned.size;
+    for (const row of rows) if (owned.has(row.parent)) owned.add(row.pid);
+  } while (size !== owned.size);
+  return rows.filter((row) => owned.has(row.pid));
+}
+
+async function processes(root) {
+  return platform() === 'darwin' ? macProcesses(root) : windowsProcesses(root);
 }
 
 async function directoryBytes(directory) {
@@ -128,21 +163,30 @@ async function measure(index) {
     // Physical footprint of the whole tree (what Activity Monitor shows as Memory): shared framework pages count once,
     // where summed RSS counts them in every helper process.
     try {
-      const { stdout } = await run('/usr/bin/footprint', owned.flatMap((row) => ['-p', String(row.pid)]));
-      const match = stdout.match(/Summary Footprint:\s*([\d.]+)\s*(KB|MB|GB)/) ?? stdout.match(/Footprint:\s*([\d.]+)\s*(KB|MB|GB)/);
-      if (match) footprintMB = Number(match[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[match[2]];
+      if (platform() === 'darwin') {
+        const { stdout } = await run('/usr/bin/footprint', owned.flatMap((row) => ['-p', String(row.pid)]));
+        const match = stdout.match(/Summary Footprint:\s*([\d.]+)\s*(KB|MB|GB)/) ?? stdout.match(/Footprint:\s*([\d.]+)\s*(KB|MB|GB)/);
+        if (match) footprintMB = Number(match[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[match[2]];
+      } else {
+        // Windows has no Activity Monitor-style physical footprint command. The settled
+        // owned process-tree RSS is the documented comparable proxy for this platform.
+        footprintMB = idle.at(-1)?.rssKiB / 1024;
+      }
     } catch {}
     afterIdleBytes = await directoryBytes(profile);
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
     await Promise.race([exited.catch(() => {}), delay(1500)]);
+    if (platform() === 'win32') {
+      try { await run('taskkill.exe', ['/PID', String(child.pid), '/T', '/F']); } catch {}
+    }
     for (const row of owned) { try { if (row.pid !== child.pid) process.kill(row.pid, 'SIGTERM'); } catch {} }
     for (let attempt = 0; attempt < 15 && await occupied(); attempt++) await delay(100);
   }
   let rendererRequestMs;
   try { rendererRequestMs = await verifyRendererNetwork(netLog, start); }
   catch (error) { optionalNetLogError = error.message; }
-  return { run: index, profile, firstHttpMs, rendererRequestMs, optionalNetLogError, afterIdleBytes, footprintMB, startup, idle };
+  return { run: index, profile: path.basename(profile), firstHttpMs, rendererRequestMs, optionalNetLogError, afterIdleBytes, footprintMB, startup, idle };
 }
 
 function percentile(values, rank) {

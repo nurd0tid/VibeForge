@@ -197,6 +197,9 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
           <div className="m-3 space-y-2 rounded-md border border-border p-3 text-sm">
             <p className="font-medium">Connect a model provider</p>
             <p className="text-muted-foreground">The agent uses the same providers as Code Workspace. Everything else in this workbench works without one.</p>
+            {/* A workbench can hand off a reviewed attachment before a provider is configured.
+                Keep the draft visible and removable so the user never loses control of it. */}
+            <AttachmentList draft={draft} />
             {providers.error && <p role="alert" className="text-xs text-destructive">{providers.error.message}</p>}
             <Link href="/providers" className="inline-flex rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">Open Providers</Link>
           </div>

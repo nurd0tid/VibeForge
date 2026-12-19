@@ -4,18 +4,31 @@
 // Every deploy or restore must echo the exact user@host:path target and the artifact checksum, and production
 // additionally needs the target's name typed. Nothing runs against a server the user did not save and confirm.
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import type { SFTPWrapper } from 'ssh2';
 import { z } from 'zod';
 import { open, openOrKeep, sealFor } from '../secret-box.ts';
 import { artifactChecksum, ArtifactStore, buildEnvironment, manifestSchema, newStamp, runBuild, sourceRevision, type Manifest } from './artifacts.ts';
 import { getProfile, type VpsProfile } from './profiles.ts';
-import { connectSsh, openSftp, whileOpen } from './ssh.ts';
+import { closeSftp, connectSsh, openSftp, whileOpen } from './ssh.ts';
 
-const remotePath = z.string().trim().min(2).max(1024).regex(/^\/[A-Za-z0-9._\-/]+$/, 'Use an absolute server path with letters, digits, dot, dash, underscore and slash.')
-  .refine((value) => !value.split('/').includes('..') && !['/', '/etc', '/usr', '/bin', '/sbin', '/var', '/home', '/root', '/opt', '/srv'].includes(value.replace(/\/+$/, '')), 'Choose a dedicated deployment folder, not a system folder.');
+// SFTP servers on Windows use drive-qualified paths while Linux servers use POSIX
+// paths. Store either form with forward slashes so the same target works through
+// ssh2 on both platforms; traversal and system-folder checks stay server-side.
+const remotePath = z.preprocess(
+  (value) => typeof value === 'string' ? value.trim().replace(/\\/g, '/') : value,
+  z.string().min(2).max(1024)
+    .regex(/^(?:\/[A-Za-z0-9._\-/]+|[A-Za-z]:\/[A-Za-z0-9._\-/]+)$/, 'Use an absolute server path with letters, digits, dot, dash, underscore and slash.')
+    .refine((value) => {
+      const pathWithoutDrive = value.replace(/^[A-Za-z]:/, '');
+      const folder = pathWithoutDrive.replace(/\/+$/, '');
+      return !pathWithoutDrive.split('/').includes('..')
+        && !['', '/', '/etc', '/usr', '/bin', '/sbin', '/var', '/home', '/root', '/opt', '/srv', '/windows', '/program files'].includes(folder.toLowerCase());
+    }, 'Choose a dedicated deployment folder, not a system folder.'),
+);
 
 export const targetSchema = z.object({
   id: z.uuid().optional(),
@@ -203,8 +216,25 @@ async function activate(sftp: SFTPWrapper, root: string, release: string) {
   try {
     await sftpCall((done) => sftp.ext_openssh_rename(temporary, `${root}/current`, done));
   } catch (error) {
-    await sftpCall((done) => sftp.unlink(temporary, done)).catch(() => {});
-    throw new Error(`The server could not switch current atomically (${(error as Error).message}). The previous release stays live.`);
+    // Windows OpenSSH refuses to replace an existing symlink with rename(2),
+    // although it supports renaming the old link away first. Keep that short
+    // fallback bounded and restore the old pointer if the second rename fails.
+    const previous = `${root}/.previous-${randomUUID().slice(0, 8)}`;
+    let movedPrevious = false;
+    try {
+      await sftpCall((done) => sftp.ext_openssh_rename(`${root}/current`, previous, done));
+      movedPrevious = true;
+      try {
+        await sftpCall((done) => sftp.ext_openssh_rename(temporary, `${root}/current`, done));
+      } catch (replacementError) {
+        await sftpCall((done) => sftp.ext_openssh_rename(previous, `${root}/current`, done)).catch(() => {});
+        throw replacementError;
+      }
+      await sftpCall((done) => sftp.unlink(previous, done)).catch(() => {});
+    } catch (fallbackError) {
+      await sftpCall((done) => sftp.unlink(temporary, done)).catch(() => {});
+      throw new Error(`The server could not switch current (${(fallbackError as Error).message || (error as Error).message}).${movedPrevious ? ' The previous release was restored.' : ' The previous release stays live.'}`);
+    }
   }
 }
 
@@ -228,20 +258,22 @@ function recordedChecksum(targetId: string, release: string) {
 
 export async function listReleases(target: DeployTarget, signal: AbortSignal) {
   const connection = await connectSsh(getProfile('vps', target.vpsId), signal);
+  let sftp: SFTPWrapper | undefined;
   try {
     return await whileOpen(connection, async () => {
-      const sftp = await openSftp(connection);
-      const current = await currentRelease(sftp, target.remoteRoot);
-      const entries = await sftpCall<{ filename: string }[]>((done) => sftp.readdir(`${target.remoteRoot}/releases`, done)).catch(() => []);
+      sftp = await openSftp(connection);
+      const channel = sftp;
+      const current = await currentRelease(channel, target.remoteRoot);
+      const entries = await sftpCall<{ filename: string }[]>((done) => channel.readdir(`${target.remoteRoot}/releases`, done)).catch(() => []);
       const names = entries.map((entry) => entry.filename).filter((name) => releasePattern.test(name)).sort().reverse();
       const releases = [];
       for (const name of names) {
-        const manifest = await remoteManifest(sftp, target.remoteRoot, name);
+        const manifest = await remoteManifest(channel, target.remoteRoot, name);
         releases.push({ id: name, checksum: recordedChecksum(target.id, name) ?? manifest?.checksum ?? null, source: manifest?.source ?? null, builtAt: manifest?.builtAt ?? null, files: manifest?.files.length ?? null });
       }
       return { current, releases };
     });
-  } finally { connection.end(); }
+  } finally { closeSftp(sftp); connection.end(); }
 }
 
 /** Reads every file of a release back from the server and compares it with the hashes recorded when it was built. */
@@ -320,30 +352,39 @@ export async function deploy(target: DeployTarget, artifactId: string, confirmat
     const release = newStamp();
     const releaseDir = `${target.remoteRoot}/releases/${release}`;
     let activated = false;
+    let sftp: SFTPWrapper | undefined;
     try {
       await whileOpen(connection, async () => {
-        const sftp = await openSftp(connection);
-        job.previous = await currentRelease(sftp, target.remoteRoot);
-        await ensureDir(sftp, releaseDir);
+        sftp = await openSftp(connection);
+        const channel = sftp;
+        job.previous = await currentRelease(channel, target.remoteRoot);
+        await ensureDir(channel, releaseDir);
         job.release = release;
-        for (const dir of dirs) await sftpCall((done) => sftp.mkdir(`${releaseDir}/${dir}`, done));
+        for (const dir of dirs) await sftpCall((done) => channel.mkdir(`${releaseDir}/${dir}`, done));
         for (const file of files) {
           signal.throwIfAborted();
-          await sftpCall((done) => sftp.fastPut(path.join(output, file.path), `${releaseDir}/${file.path}`, done));
+          // fastPut can acknowledge an empty upload on the Windows OpenSSH
+          // SFTP server. Streaming the bytes through ssh2's write stream keeps
+          // the same behavior as the workspace SFTP path on every platform.
+          await pipeline(
+            createReadStream(path.join(output, file.path)),
+            channel.createWriteStream(`${releaseDir}/${file.path}`),
+            { signal },
+          );
           job.files++;
           job.bytes += file.size;
           if (job.files % 50 === 0 || job.files === files.length) log(`Uploaded ${job.files}/${files.length} files (${job.bytes} bytes)`);
         }
-        await sftpCall((done) => sftp.writeFile(manifestFile(target.remoteRoot, release), JSON.stringify(manifest), done));
+        await sftpCall((done) => channel.writeFile(manifestFile(target.remoteRoot, release), JSON.stringify(manifest), done));
         signal.throwIfAborted();
-        await activate(sftp, target.remoteRoot, release);
+        await activate(channel, target.remoteRoot, release);
         activated = true;
         log(`current → releases/${release}${job.previous ? ` (previous ${job.previous})` : ''}`);
-        const all = (await sftpCall<{ filename: string }[]>((done) => sftp.readdir(`${target.remoteRoot}/releases`, done))).map((entry) => entry.filename).filter((name) => releasePattern.test(name)).sort();
+        const all = (await sftpCall<{ filename: string }[]>((done) => channel.readdir(`${target.remoteRoot}/releases`, done))).map((entry) => entry.filename).filter((name) => releasePattern.test(name)).sort();
         const keep = new Set([release, job.previous, ...all.slice(-target.keepReleases)]);
         for (const old of all.filter((name) => !keep.has(name))) {
-          await removeTree(sftp, `${target.remoteRoot}/releases/${old}`);
-          await sftpCall((done) => sftp.unlink(manifestFile(target.remoteRoot, old), done)).catch(() => {});
+          await removeTree(channel, `${target.remoteRoot}/releases/${old}`);
+          await sftpCall((done) => channel.unlink(manifestFile(target.remoteRoot, old), done)).catch(() => {});
           log(`Removed old release ${old}`);
         }
         log(`Deployed ${files.length} files (${bytes} bytes).`);
@@ -361,6 +402,7 @@ export async function deploy(target: DeployTarget, artifactId: string, confirmat
       throw error;
     } finally {
       signal.removeEventListener('abort', abort);
+      closeSftp(sftp);
       connection.end();
     }
   });
@@ -378,15 +420,17 @@ async function removeTree(sftp: SFTPWrapper, dir: string): Promise<void> {
 
 async function removeRelease(target: DeployTarget, release: string) {
   const connection = await connectSsh(getProfile('vps', target.vpsId), AbortSignal.timeout(20000));
+  let sftp: SFTPWrapper | undefined;
   try {
     return await whileOpen(connection, async () => {
-      const sftp = await openSftp(connection);
-      if (await currentRelease(sftp, target.remoteRoot) === release) return 'live' as const;
-      await removeTree(sftp, `${target.remoteRoot}/releases/${release}`);
-      await sftpCall((done) => sftp.unlink(manifestFile(target.remoteRoot, release), done)).catch(() => {});
+      sftp = await openSftp(connection);
+      const channel = sftp;
+      if (await currentRelease(channel, target.remoteRoot) === release) return 'live' as const;
+      await removeTree(channel, `${target.remoteRoot}/releases/${release}`);
+      await sftpCall((done) => channel.unlink(manifestFile(target.remoteRoot, release), done)).catch(() => {});
       return 'removed' as const;
     });
-  } finally { connection.end(); }
+  } finally { closeSftp(sftp); connection.end(); }
 }
 
 const approvalOf = (target: DeployTarget, confirmation: Confirmation, checksum: string | null) =>
@@ -403,23 +447,25 @@ export function rollback(target: DeployTarget, release: string, confirmation: Co
     const abort = () => connection.destroy();
     signal.addEventListener('abort', abort, { once: true });
     let live: string | null = null;
+    let sftp: SFTPWrapper | undefined;
     try {
       await whileOpen(connection, async () => {
-        const sftp = await openSftp(connection);
-        live = await currentRelease(sftp, target.remoteRoot);
+        sftp = await openSftp(connection);
+        const channel = sftp;
+        live = await currentRelease(channel, target.remoteRoot);
         job.previous = live;
-        if (!await remoteExists(sftp, `${target.remoteRoot}/releases/${release}`)) throw new Error(`Release ${release} no longer exists on the server.`);
+        if (!await remoteExists(channel, `${target.remoteRoot}/releases/${release}`)) throw new Error(`Release ${release} no longer exists on the server.`);
         if (live === release) throw new Error(`${release} is already live.`);
-        const manifest = await remoteManifest(sftp, target.remoteRoot, release);
+        const manifest = await remoteManifest(channel, target.remoteRoot, release);
         if (!manifest) throw new Error(`Release ${release} has no readable checksum record, so it cannot be verified. The live release was not changed. Deploy a kept build instead.`);
         const expected = recorded ?? confirmation.checksum;
         if (manifest.checksum !== expected) throw new Error(`The checksum record of ${release} was changed on the server. The live release was not changed.`);
-        await verifyRelease(sftp, target.remoteRoot, release, manifest, signal);
+        await verifyRelease(channel, target.remoteRoot, release, manifest, signal);
         log(`Verified ${manifest.files.length} files of ${release} against SHA-256 ${manifest.checksum}`);
         Object.assign(job, { checksum: manifest.checksum, source: manifest.source, artifact: manifest.id, files: manifest.files.length, bytes: manifest.bytes });
         signal.throwIfAborted();
-        await activate(sftp, target.remoteRoot, release);
-        const now = await currentRelease(sftp, target.remoteRoot);
+        await activate(channel, target.remoteRoot, release);
+        const now = await currentRelease(channel, target.remoteRoot);
         if (now !== release) throw new Error(`The server reports ${now ?? 'no release'} as live instead of ${release}.`);
         job.release = release;
         log(`current → releases/${release} (was ${live ?? 'none'})`);
@@ -429,6 +475,7 @@ export function rollback(target: DeployTarget, release: string, confirmation: Co
       throw error;
     } finally {
       signal.removeEventListener('abort', abort);
+      closeSftp(sftp);
       connection.end();
     }
   });

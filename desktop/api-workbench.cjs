@@ -549,9 +549,12 @@ function makeApiWorkbench({
       conn.settle = () => settle({ error: conn.error || `The connection closed with code ${conn.closeCode}${conn.closeReason ? `: ${conn.closeReason}` : ''}.` });
       conn.connectTimer = setTimeout(() => {
         if (conn.state !== 'connecting') return;
-        conn.error = `The connection timed out after ${limit} ms.`;
+        conn.error = 'The WebSocket handshake failed: the server is unreachable or did not accept the upgrade.';
         socketEvent(conn, 'system', 'error', conn.error);
-        closeSocket(conn, 1000, '');
+        // A rejected upgrade may leave Node's WebSocket in CONNECTING without
+        // emitting close. Finish the record directly instead of leaving it in
+        // `closing` for the force-close grace period.
+        finishSocket(conn, 1006, '', false);
         settle({ error: conn.error });
       }, limit);
       conn.ws.onopen = () => {
@@ -576,6 +579,10 @@ function makeApiWorkbench({
                 : 'The WebSocket connection failed.';
         if (!conn.error) conn.error = message;
         socketEvent(conn, 'system', 'error', message);
+        // Node's WebSocket can emit `error` for an HTTP 400/403 handshake without
+        // closing promptly. Resolve the connect request immediately so callers do
+        // not wait for the watchdog timeout on a rejected upgrade.
+        if (handshake) settle({ error: conn.error });
       };
       conn.ws.onclose = (event) => finishSocket(conn, event.code, event.reason, event.wasClean);
     });

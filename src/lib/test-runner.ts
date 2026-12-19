@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { findDart, searchPath } from './language-server.ts';
 import {
   countTests, DartEventParser, escapeRegExp, NODE_REPORTER_SOURCE, NodeReporterParser, parseJestReport, parseTestSource,
@@ -173,7 +174,8 @@ async function plan(root: string, framework: TestFramework, request: RunRequest)
       const temp = await fsp.mkdtemp(path.join(os.tmpdir(), 'vibeforge-tests-'));
       const reporter = path.join(temp, 'reporter.mjs');
       await fsp.writeFile(reporter, NODE_REPORTER_SOURCE);
-      const args = ['--test', `--test-reporter=${reporter}`, '--test-reporter-destination=stdout'];
+      const reporterSpecifier = windows ? pathToFileURL(reporter).href : reporter;
+      const args = ['--test', `--test-reporter=${reporterSpecifier}`, '--test-reporter-destination=stdout'];
       const major = Number(/^v(\d+)/.exec(process.version)?.[1] ?? 0);
       if (node.command === process.execPath && major < 23 && (!file || /\.[cm]?tsx?$/.test(file))) args.push('--experimental-strip-types');
       if (names) args.push(`--test-name-pattern=${namePattern(names, request.kind)}`);

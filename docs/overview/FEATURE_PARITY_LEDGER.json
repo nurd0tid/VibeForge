@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "inventoryRevision": "2026-12-19.123",
+  "inventoryRevision": "2026-12-19.129",
   "contract": {
     "revision": 4,
     "path": "VIBEFORGE_MASTER_CONTRACT_V4.md",
@@ -318,12 +318,18 @@
         "macOS 15.8.3 x86_64": {
           "status": "partial",
           "result": "Fresh-profile startup proxy, process-tree RSS and CPU sampled across three runs per artifact."
+        },
+        "Windows 11 x64": {
+          "status": "partial",
+          "date": "2026-12-19",
+          "result": "Packaged win-unpacked benchmark completed with one fresh-profile run: workspace HTTP 5,727 ms, renderer request 6,032 ms, settled owned process-tree RSS 929,892 KiB (908.1 MB Windows RSS proxy), five processes and approximately 0.009% machine CPU.",
+          "evidence": "docs/overview/evidence/desktop-windows-runtime.json; docs/overview/evidence/desktop-windows-footprint.json"
         }
       },
-      "performanceEvidence": "docs/overview/evidence/desktop-intel-optimization.md",
+      "performanceEvidence": "docs/overview/evidence/desktop-intel-optimization.md; docs/overview/evidence/desktop-windows-runtime.json; docs/overview/evidence/desktop-windows-footprint.json",
       "blocker": "The first start after a reboot, use with a project open and other platforms are open.",
       "approvedException": null,
-      "notes": "18 Dec 2026, macOS Intel, packaged, 5 runs on a quiet machine: workspace requested after 1.63 s p50 and 1.81 s p95, idle physical footprint 240 MB p50 and 258 MB p95 (5 processes, 450 MiB summed RSS), idle CPU about 0 percent. Starts were warm: none followed a reboot."
+      "notes": "18 Dec 2026, macOS Intel, packaged, 5 runs on a quiet machine: workspace requested after 1.63 s p50 and 1.81 s p95, idle physical footprint 240 MB p50 and 258 MB p95 (5 processes, 450 MiB summed RSS), idle CPU about 0 percent. 19 Dec 2026 Windows x64, one fresh-profile run: workspace HTTP 5.727 s, settled RSS proxy 908.1 MB and CPU about 0.009 percent. Windows has no accepted baseline in perf/budget.json, and the 300 MB idle-memory target remains open; first start after reboot, project-open and repeated runs are still required."
     },
     {
       "id": "P0-BASE-0003",
@@ -1080,7 +1086,12 @@
       "implementation": [],
       "tests": [],
       "platformEvidence": {
-        "darwin-x64-dev": "18 Dec 2026: Infrastructure agent's GUI runs: secrets 6/6, offline 7/7, Docker (fake engine) 12/12, API 26, SSH 16, Setup 15, Database 12, accessibility audit 0 issues on 18 routes."
+        "darwin-x64-dev": "18 Dec 2026: Infrastructure agent's GUI runs: secrets 6/6, offline 7/7, Docker (fake engine) 12/12, API 26, SSH 16, Setup 15, Database 12, accessibility audit 0 issues on 18 routes.",
+        "Windows 11 x64": {
+          "status": "partial",
+          "date": "2026-12-19",
+          "result": "secret-box.test.ts and secret-reset.test.ts passed 7/7 with isolated temporary files. Windows-specific mode assertions skip POSIX bits because Windows ACLs do not expose them through fs.stat(). Encryption, migration, backup and reset behavior passed."
+        }
       },
       "performanceEvidence": null,
       "blocker": null,
@@ -1143,13 +1154,30 @@
       ],
       "status": "in_progress",
       "dependencies": [],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "scripts/desktop-a11y-audit.mjs"
+      ],
+      "tests": [
+        "scripts/desktop-a11y-audit.mjs (16 Windows routes; 0 name, focus or dialog issues)"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64 Electron dev": {
+          "status": "partial",
+          "date": "2026-12-19",
+          "result": "Automated keyboard/focus audit covered 16 routes with 0 accessible-name issues, 0 focus issues and 0 dialog issues.",
+          "evidence": "docs/overview/evidence/acceptance/a11y-windows/README.md"
+        },
+        "Windows 11 x64 packaged follow-up": {
+          "status": "blocked",
+          "date": "2026-12-19",
+          "result": "Narrator launched without a targetable window; SDK Inspect.exe could not expose the UI Automation tree because its integrity level was higher than the automation helper. Automated keyboard/focus audit remains 16 routes with zero name, focus or dialog issues.",
+          "evidence": "docs/overview/evidence/acceptance/a11y-windows/README.md"
+        }
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "A real screen-reader pass still needs a targetable Narrator/Inspect session at equal Windows integrity; automated keyboard/focus coverage is green.",
       "approvedException": null,
-      "notes": "18 Dec 2026: automated audit has 0 issues on all 18 routes in both themes. A real screen-reader pass is open."
+      "notes": "18 Dec 2026: automated audit has 0 issues on all 18 routes in both themes. 19 Dec 2026 Windows: automated audit has 0 issues on 16 non-parameterized routes. A real screen-reader and packaged-app pass remain open."
     },
     {
       "id": "SHELL-0001",
@@ -1322,12 +1350,18 @@
           "date": "2026-12-14",
           "result": "3 screens, 159 editable layers built through the GUI, saved, restarted, reopened and edited. Open: components, auto layout, font family, line height, dashes, measured visual diff.",
           "evidence": "docs/overview/evidence/acceptance/design-finance/README.md"
+        },
+        "Windows 11 x64": {
+          "status": "partial",
+          "date": "2026-12-19",
+          "result": "7/7 Electron GUI journeys passed: blank document, Components, Home, Live Chart, Deposit, finish/fit and restart/reopen/edit.",
+          "evidence": "docs/overview/evidence/acceptance/design-finance-windows-rerun/README.md"
         }
       },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "15 Dec 2026: Home offset, chart gradient (3 stops) and dashed tooltip connector fixed through the GUI flow; SSIM Home 0.821, Live Chart 0.877, Deposit 0.831."
+      "notes": "15 Dec 2026: Home offset, chart gradient (3 stops) and dashed tooltip connector fixed through the GUI flow; SSIM Home 0.821, Live Chart 0.877, Deposit 0.831. 19 Dec 2026 Windows rerun: 7/7 GUI journeys passed, including restart/reopen/edit; cross-platform and measured visual gates remain open."
     },
     {
       "id": "ACC-0002",
@@ -1367,11 +1401,18 @@
           "date": "2026-12-14",
           "evidence": "docs/overview/evidence/acceptance/builder-finance/README.md",
           "note": "GUI conversion of the ACC-0001 design 4/4; flutter analyze clean; widget tests 3/3; release web build captured (SSIM vs design 0.858/0.951/0.886); iOS 18.3 simulator run of Home. Open: Builder components from design components, navigation between screens and working controls, reopen-edit-regenerate."
+        },
+        "Windows 11 x64": {
+          "status": "partial",
+          "date": "2026-12-19",
+          "result": "7/7 GUI journeys passed; flutter analyze clean; flutter test 47/47; flutter build web --release passed.",
+          "evidence": "docs/overview/evidence/acceptance/builder-finance-windows-rerun-3/README.md"
         }
       },
       "performanceEvidence": null,
       "blocker": null,
-      "approvedException": null
+      "approvedException": null,
+      "notes": "19 Dec 2026 Windows rerun: 7/7 GUI journeys, flutter analyze clean, 47/47 widget tests and release web build passed. Formal verification remains open for required platforms and reopen/edit/regenerate evidence."
     },
     {
       "id": "FD-SHELL-0001",
@@ -18661,10 +18702,16 @@
         "macOS 15.8 x86_64 + POCO M3 (Android)": {
           "status": "partial",
           "result": "19 Dec 2026, packaged app: list, run, tap, hot reload, hot restart, stop 5/5; closing VibeForge during a run 3/3."
+        },
+        "Windows 11 x64 device inventory": {
+          "status": "blocked",
+          "date": "2026-12-19",
+          "result": "Flutter doctor is clean and adb is installed, but adb devices returned no physical device; flutter devices listed Windows, Chrome and Edge only.",
+          "evidence": "docs/overview/evidence/acceptance/android-windows-device-inventory.md"
         }
       },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "No physical Android phone was connected or authorized on the Windows host during this session; connect one with USB debugging and approve the host to run this row.",
       "approvedException": null,
       "notes": "Owner connected a phone on 19 Dec 2026, so this is no longer deferred. Open: unplugging the phone during a run."
     },
@@ -19055,6 +19102,11 @@
         "macOS 15.8.3 x86_64": {
           "status": "partial",
           "result": "Actual Flutter SDK starts an owned web runtime against a disposable project. Adapter validates loopback readiness and cleanup. Native Intel test observed a real counter increment from 0 to 1 in its isolated preview and verified stop released the listener."
+        },
+        "Windows 11 x64": {
+          "result": "Isolated flutter-web-preview.test.cjs passed 5/5 on Node 24.24.0 and exited unaided. Local HTTP fixture coverage only. Real Flutter Web GUI acceptance pending.",
+          "status": "partial",
+          "date": "2026-12-19"
         }
       },
       "performanceEvidence": null,
@@ -19332,11 +19384,13 @@
         "desktop/docker-workbench.test.cjs",
         "desktop/docker-inventory.test.cjs"
       ],
-      "platformEvidence": {},
+      "platformEvidence": {
+        "Windows 11 x64 Docker Desktop + WSL 2": "19 Dec 2026: real Docker/WSL readiness, Workbench, Compose/database/browser and SSH tunnel journeys passed after restart; Windows provider catalog and remote Docker path were exercised."
+      },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "15 Dec 2026: provider catalog covers Docker Desktop, Rancher, Podman pipes and WSL 2 on Windows; verified by fixtures only (no Windows machine)."
+      "notes": "15 Dec 2026: provider catalog covers Docker Desktop, Rancher, Podman pipes and WSL 2 on Windows. 19 Dec 2026: Docker Desktop Linux engine and WSL-backed real Docker validation passed; native Windows named-pipe unit fixture remains an explicit environment skip."
     },
     {
       "id": "DK-CTX-0004",
@@ -25213,15 +25267,17 @@
       ],
       "tests": [
         "src/lib/agent-tools.test.ts",
-        "scripts/desktop-agent-e2e.mjs (12/12 Electron darwin-x64, scripted fixture provider)"
+        "scripts/desktop-agent-e2e.mjs (12/12 Electron darwin-x64, scripted fixture provider)",
+        "scripts/desktop-agent-e2e.mjs (12/12 Electron win32 x64, scripted fixture provider)"
       ],
       "platformEvidence": {
-        "darwin-x64-dev": "docs/overview/evidence/acceptance/universal-agent/README.md"
+        "darwin-x64-dev": "docs/overview/evidence/acceptance/universal-agent/README.md",
+        "Windows 11 x64 Electron dev": "19 Dec 2026: scripts/desktop-agent-e2e.mjs passed 12/12 with fixture provider; Design, Builder, API and Docker tool paths, Ask/Plan/approval, destructive guard, guarded undo and Stop were exercised."
       },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "Real tool execution through the GUI command paths in Design Studio (9 tools), Flutter Builder (8), API Workbench (4), Docker (7), Tasks, Database/VPS (read), with Ask/Plan/approval modes, destructive always-ask, action history with guarded undo, stop. Not yet exercised: Tasks/DB/VPS tools in E2E, no-provider screen, a real provider call, Docker approve-and-run on a test container."
+      "notes": "Real tool execution through the GUI command paths in Design Studio (9 tools), Flutter Builder (8), API Workbench (4), Docker (7), Tasks, Database/VPS (read), with Ask/Plan/approval modes, destructive always-ask, action history with guarded undo, stop. 19 Dec Windows: 12/12 passed. Still not exercised in this E2E: Tasks/DB/VPS tools, no-provider screen, a real provider call, and Docker approve-and-run on a test container."
     },
     {
       "id": "AGENT-WB-0002",
@@ -25383,7 +25439,8 @@
         "scripts/desktop-task-runner-e2e.mjs"
       ],
       "platformEvidence": {
-        "darwin-x64-dev": "18 Dec 2026: agent's GUI run 12/12 in scripts/desktop-task-runner-e2e.mjs with the fixture provider. Lead reviewed the runner, check and route code and re-ran the unit tests."
+        "darwin-x64-dev": "18 Dec 2026: agent's GUI run 12/12 in scripts/desktop-task-runner-e2e.mjs with the fixture provider. Lead reviewed the runner, check and route code and re-ran the unit tests.",
+        "Windows 11 x64 packaged": "19 Dec 2026: scripts/desktop-task-runner-e2e.mjs passed 18/18 unattended journeys in Electron, including retry/disconnect, dependency order, approval wait, Ask, Play checks/review/stop, linked Design-to-Flutter tasks, provider selection, unfinished design, budget/time limits, pause/resume, owned-command Stop, crash/restart, auto-continuation and history. Fixture-provider evidence is complete; real-provider credentials remain open."
       },
       "performanceEvidence": null,
       "blocker": null,
@@ -25758,6 +25815,11 @@
           "status": "pass",
           "date": "2026-12-15",
           "result": "Flutter 3.47.4 analyze clean, 10/10 widget tests; Electron GUI 3/3; canvas screenshot inspected."
+        },
+        "Windows 11 x64": {
+          "status": "partial",
+          "date": "2026-12-19",
+          "result": "Node 24 ran builder-bottom-bar/bottom-bar.ts in a fresh temporary folder. All three generated Dart checks passed: Home and Activity use bottomNavigationBar; Legacy keeps its original layout. Flutter rendering and GUI acceptance pending."
         }
       },
       "performanceEvidence": null,

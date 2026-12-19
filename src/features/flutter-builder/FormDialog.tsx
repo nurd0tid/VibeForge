@@ -10,7 +10,7 @@ export function FormDialog({ title, description, error, clearError, onClose, foo
 }) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className={cn('flex max-h-[90vh] flex-col sm:max-w-3xl', className)}>
+      <DialogContent className={cn('flex min-h-0 max-h-[90vh] flex-col overflow-hidden sm:max-w-3xl', className)}>
         <DialogHeader className="shrink-0 pr-8">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

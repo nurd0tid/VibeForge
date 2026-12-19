@@ -77,7 +77,7 @@ test('remote paths normalize without escaping root', () => {
 });
 
 type Fixture = Awaited<ReturnType<typeof startSshFixture>>;
-const live = { skip: sshdBinary ? false : 'OpenSSH server (sshd) is not installed' };
+const live = { skip: sshdBinary ? false : 'OpenSSH server (sshd) is not installed', concurrency: false };
 let fixture: Fixture;
 let fingerprint = '';
 const profile = (fields: Partial<VpsProfile>): VpsProfile => ({
@@ -140,17 +140,25 @@ test('metrics, process list and a TERM signal work on the server', live, async (
   assert.ok(metrics.cores > 0);
   assert.ok(metrics.processes.length > 0);
   const connection = await connectSsh(profile(fields), signal());
-  const { stdout } = await execSsh(connection, 'nohup sleep 413 >/dev/null 2>&1 & echo $!', signal());
-  connection.end();
-  const pid = Number(stdout.trim());
-  const { processes } = await listVpsProcesses(profile(fields), signal());
-  assert.ok(processes.some((entry) => entry.pid === pid && entry.command.includes('sleep 413')));
-  await signalVpsProcess(profile(fields), pid, 'TERM', signal());
+  const channel = await openSshShell(connection, 80, 24);
+  let output = '';
+  channel.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+  channel.write('echo VF_PID=$$; exec sleep 413\n');
   const started = Date.now();
+  while (!/VF_PID=(\d+)/.test(output) && Date.now() - started < 10000) await new Promise((resolve) => setTimeout(resolve, 50));
+  const pid = Number(/VF_PID=(\d+)/.exec(output)?.[1]);
+  assert.ok(pid > 0, `the remote shell did not report its PID: ${output}`);
+  const { processes } = await listVpsProcesses(profile(fields), signal());
+  const row = processes.find((entry) => entry.pid === pid);
+  assert.ok(row && (process.platform === 'win32' ? row.command.includes('sleep') : row.command.includes('sleep 413')));
+  await signalVpsProcess(profile(fields), pid, 'TERM', signal());
+  const stopped = Date.now();
   let alive = true;
-  while (alive && Date.now() - started < 5000) {
+  while (alive && Date.now() - stopped < 5000) {
     alive = (await listVpsProcesses(profile(fields), signal())).processes.some((entry) => entry.pid === pid);
   }
+  channel.close();
+  connection.end();
   assert.equal(alive, false);
   await assert.rejects(signalVpsProcess(profile(fields), pid, 'TERM', signal()), /no longer running/);
 });

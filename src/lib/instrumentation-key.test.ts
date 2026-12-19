@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import path from 'node:path';
 import test from 'node:test';
 
-const entry = path.resolve(import.meta.dirname, '../instrumentation.ts');
 const child = `
-  const { register } = await import(${JSON.stringify(entry)});
+  const { register } = await import(${JSON.stringify(new URL('../instrumentation.ts', import.meta.url).href)});
   await register();
-  const { secretBoxAvailable, secretBoxState } = await import(${JSON.stringify(path.resolve(import.meta.dirname, 'secret-box.ts'))});
+  const { secretBoxAvailable, secretBoxState } = await import(${JSON.stringify(new URL('./secret-box.ts', import.meta.url).href)});
   process.send({ type: 'done', available: secretBoxAvailable(), state: secretBoxState(), leaked: process.env.VIBEFORGE_SECRET_KEY ?? null }, () => process.exit(0));
 `;
 
@@ -19,12 +17,20 @@ async function start(key: string | null, locked = false) {
   const server = spawn(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', `process.channel.unref();${child}`], {
     env, stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });
-  const [request] = await once(server, 'message');
-  assert.equal(request.type, 'secret-key:request');
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  server.send({ type: 'secret-key', key, locked });
-  const [result] = await once(server, 'message');
-  return result as { available: boolean; state: string; leaked: string | null };
+  const closed = new AbortController();
+  server.once('exit', () => closed.abort());
+  const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(10_000)]);
+  try {
+    const [request] = await once(server, 'message', { signal });
+    assert.equal(request.type, 'secret-key:request');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const reply = once(server, 'message', { signal });
+    server.send({ type: 'secret-key', key, locked });
+    const [result] = await reply;
+    return result as { available: boolean; state: string; leaked: string | null };
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+  }
 }
 
 test('the packaged server waits for the desktop key and keeps it out of its environment', async () => {

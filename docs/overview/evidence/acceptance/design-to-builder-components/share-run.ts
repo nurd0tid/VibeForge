@@ -1,13 +1,14 @@
 // Convert the accepted finance design's three frames with shared components, through the real design engine.
 import { createRequire } from 'node:module';
-import { applyOperations, createDocument } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/model.ts';
-import { convertFrame, routeFor, shareComponents, type ConvertedInstance } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/from-design.ts';
-import { generate } from '/Users/cloudnow/WORK/VibeForge/src/lib/flutter-builder/dart.ts';
+import { applyOperations, createDocument } from '../../../../../src/lib/flutter-builder/model.ts';
+import { convertFrame, routeFor, shareComponents, type ConvertedInstance } from '../../../../../src/lib/flutter-builder/from-design.ts';
+import { generate } from '../../../../../src/lib/flutter-builder/dart.ts';
 const require = createRequire(import.meta.url);
-const { makeDesignWorkbench } = require('/Users/cloudnow/WORK/VibeForge/desktop/design-workbench.cjs');
+const { makeDesignWorkbench } = require('../../../../../desktop/design-workbench.cjs');
 const fs = require('node:fs');
 const [file, out] = process.argv.slice(2);
-const design = makeDesignWorkbench(() => '/Users/cloudnow/WORK/VibeForge/crates/visual-core/target/release/vibeforge-visual-core', undefined, { getUserData: () => out, chooseOpenFile: async () => file });
+const binary = process.platform === 'win32' ? 'vibeforge-visual-core.exe' : 'vibeforge-visual-core';
+const design = makeDesignWorkbench(() => require.resolve(`../../../../../crates/visual-core/target/release/${binary}`), undefined, { getUserData: () => out, chooseOpenFile: async () => file });
 const opened = await design.handle({ action: 'open-file' });
 if (opened.error) throw new Error(opened.error);
 const view = opened.data;

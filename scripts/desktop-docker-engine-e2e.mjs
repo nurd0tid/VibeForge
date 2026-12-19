@@ -18,6 +18,7 @@ import { sshdBinary, startSshFixture } from './ssh-fixture.mjs';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { isolateThisProcess } from './credential-guard.mjs';
+import { startWslDockerSshFixture } from './wsl-docker-ssh-fixture.mjs';
 
 // Metadata only: the user's Docker config is never read, but it must not change during the run.
 const userConfigFile = path.join(os.homedir(), '.docker', 'config.json');
@@ -33,7 +34,9 @@ const webPort = webServer.address().port;
 const fixture = await startDockerEngineFixture({ web: { port: webPort }, database: { port: pg.port, env: [`POSTGRES_USER=${pg.user}`, `POSTGRES_PASSWORD=${pg.password}`, `POSTGRES_DB=${pg.database}`, 'PGDATA=/var/lib/postgresql/data'] } });
 const workbench = { 'X-VibeForge-Client': 'workbench', 'Content-Type': 'application/json' };
 // DK-CTX-0005: a disposable sshd stands in for a VPS; its "remote" Docker socket is the fake engine's socket.
-const ssh = sshdBinary ? await startSshFixture() : null;
+const ssh = process.platform === 'win32'
+  ? await startWslDockerSshFixture()
+  : sshdBinary ? await startSshFixture() : null;
 const savedProfiles = async () => (await (await fetch('http://127.0.0.1:3456/api/remote/profiles', { headers: workbench })).json()).profiles;
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-docker-engine-e2e-'));
 const project = path.join(work, 'project');
@@ -107,7 +110,8 @@ await journeys('Docker (fake engine)', launchWorkspace({ project, mainProcess: t
     await driver.waitFor('Boolean(document.querySelector("[data-docker-confirm]"))', 'confirmation dialog');
     const dialog = await text('[data-docker-confirm]');
     assert.ok(dialog.includes(`Context: ${fixture.context}`), `The confirmation names the context: ${dialog}`);
-    for (const resource of resources) assert.ok(dialog.includes(resource), `The confirmation names ${resource}: ${dialog}`);
+    const portable = (value) => String(value).replaceAll(/\\/g, '/');
+    for (const resource of resources) assert.ok(portable(dialog).includes(portable(resource)), `The confirmation names ${resource}: ${dialog}`);
     await (accept ? click('[data-docker-confirm-accept]') : clickText('[data-docker-confirm] button', 'Cancel'));
     await driver.waitFor('!document.querySelector("[data-docker-confirm]")', 'confirmation closed');
   };
@@ -198,7 +202,10 @@ await journeys('Docker (fake engine)', launchWorkspace({ project, mainProcess: t
   await clickText('button', 'Choose backup folder');
   await fill('input[aria-label="Backup file"]', 'gui-backup.tar');
   await clickText('button', 'Restore into vf-fixture-empty');
-  await confirmDialog(['volume vf-fixture-empty', `from ${archive}`]);
+  // The renderer composes the displayed archive path with `/` so the same
+  // confirmation remains portable across Windows and POSIX. The native file
+  // APIs above intentionally keep the host separator.
+  await confirmDialog(['volume vf-fixture-empty', `from ${archive.replaceAll(/\\/g, '/')}`]);
   await driver.waitFor('(document.querySelector(\'[aria-label="Volume job"]\')?.textContent ?? "").includes("Restored and verified 3 files into vf-fixture-empty")', 'restore verified', 30000);
   assert.equal(fixture.state.volumes.get('vf-fixture-empty').files.get('notes.txt').content.toString(), 'volume note\n');
   await clickText('button', 'Restore into vf-fixture-empty');
@@ -372,14 +379,15 @@ await journeys('Docker (fake engine)', launchWorkspace({ project, mainProcess: t
   if (ssh) {
     // DK-CTX-0005: connect to the VPS engine through VibeForge's own SSH connection and manage it like a local one.
     const saved = await (await fetch('http://127.0.0.1:3456/api/remote/profiles', { method: 'POST', headers: workbench, body: JSON.stringify({
-      kind: 'vps', name: 'VF E2E Docker VPS', host: '127.0.0.1', port: ssh.port, username: ssh.username, privateKey: readFileSync(ssh.keys.ed25519, 'utf8'), fingerprint: ssh.hostFingerprint,
+      kind: 'vps', name: 'VF E2E Docker VPS', host: '127.0.0.1', port: ssh.port, username: ssh.username,
+      privateKey: ssh.privateKey ?? readFileSync(ssh.keys.ed25519, 'utf8'), fingerprint: ssh.hostFingerprint,
     }) })).json();
     const vpsId = (saved.profile ?? saved).id;
     await driver.open('/docker', 'Boolean(document.querySelector("[data-docker-remote]"))', 'Docker Workbench with remote engines');
     await driver.evaluate('document.querySelector("[data-docker-remote]").open = true');
     await driver.waitFor(`[...document.querySelectorAll('select[aria-label="VPS for Docker"] option')].some((o) => o.value === ${JSON.stringify(vpsId)})`, 'VPS listed', 20000);
     await choose('select[aria-label="VPS for Docker"]', vpsId);
-    await fill('input[aria-label="Remote Docker socket"]', fixture.socket);
+    await fill('input[aria-label="Remote Docker socket"]', ssh.remoteSocket ?? fixture.socket);
     await clickText('[data-docker-remote] button', 'Connect');
     await driver.waitFor('Boolean(document.querySelector("[data-docker-remote-state=connected]"))', 'tunnel connected', 30000).catch(async (error) => {
       throw new Error(`${error.message}: ${await text('[data-docker-remote]')}`);
@@ -387,7 +395,9 @@ await journeys('Docker (fake engine)', launchWorkspace({ project, mainProcess: t
     await driver.waitFor(`document.querySelector('select[aria-label="Docker context for VibeForge"]')?.value === ${JSON.stringify(`vps:${vpsId}`)}`, 'VPS context selected', 30000);
     await bodyHas('Remote over SSH', 'remote readiness badge', 30000);
     await section('Containers');
-    await driver.waitFor('Boolean(document.querySelector(\'[data-docker-container="vf-fixture-shell"]\'))', 'remote containers listed', 20000);
+    await driver.waitFor('Boolean(document.querySelector(\'[data-docker-container="vf-fixture-shell"]\'))', 'remote containers listed', 20000).catch(async (error) => {
+      throw new Error(`${error.message}: ${await text('[data-docker-workbench]')}`);
+    });
     assert.match(ssh.log, /Accepted publickey/);
     await clickText('[data-docker-remote] button', 'Disconnect');
     await driver.waitFor('!document.querySelector("[data-docker-remote-state=connected]")', 'tunnel closed', 20000);

@@ -37,7 +37,7 @@ export function runOwnedCommand(command: string, cwd: string, signal: AbortSigna
   signal.throwIfAborted();
   const env = childEnvironment();
   const child: ChildProcess = process.platform === 'win32'
-    ? spawn(command, { cwd, env, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    ? spawn('powershell.exe', ['-NoLogo', '-NonInteractive', '-Command', command], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     : spawn('/bin/sh', ['-c', GUARDED, 'sh', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
   live.add(child);
   const stop = () => kill(child);

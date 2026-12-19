@@ -27,6 +27,12 @@ export const metricsCommand = [
   "  printf 'CPU\\n'; getconf _NPROCESSORS_ONLN; awk -F ': *' '/^(model name|Hardware)/ {print $2; exit}' /proc/cpuinfo",
   "  printf 'STATS\\n'; head -n 1 /proc/stat; cat /proc/loadavg; cat /proc/uptime",
   "  printf 'MEMORY\\n'; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print $1, $2}' /proc/meminfo",
+  'elif command -v getconf >/dev/null 2>&1; then',
+  "  printf 'OS\\n'; uname -srm",
+  "  printf 'CPU\\n'; getconf _NPROCESSORS_ONLN; uname -m",
+  'elif command -v nproc >/dev/null 2>&1; then',
+  "  printf 'OS\\n'; uname -srm",
+  "  printf 'CPU\\n'; nproc; uname -m",
   'else',
   "  printf 'OS\\n'; if command -v sw_vers >/dev/null 2>&1; then echo \"$(sw_vers -productName) $(sw_vers -productVersion)\"; else uname -s; fi",
   "  printf 'CPU\\n'; sysctl -n hw.ncpu; sysctl -n machdep.cpu.brand_string 2>/dev/null || sysctl -n hw.model",
@@ -35,7 +41,7 @@ export const metricsCommand = [
   "  echo \"cpu $(ps -A -o pcpu= | awk '{s+=$1} END {print s+0}')\"; vm_stat 2>/dev/null",
   'fi',
   "printf 'DISK\\n'; df -kP / | tail -n 1",
-  "printf 'PROCESSES\\n'; ps -A -o pid=,pcpu=,pmem=,comm= | sort -k2 -rn | head -n 12",
+  "printf 'PROCESSES\\n'; if ps --help 2>&1 | grep -q 'Report process status'; then ps -ef | awk 'NR > 1 {print $2, \"0.0\", \"0.0\", $6}' | head -n 12; else ps -e -o pid=,pcpu=,pmem=,comm= | sort -k2 -rn | head -n 12; fi",
 ].join('\n');
 
 function swapMegabytes(text: string, field: string) {
@@ -47,10 +53,16 @@ function swapMegabytes(text: string, field: string) {
 
 /** Parse the output of `metricsCommand`. Sizes are KiB. */
 export function parseMetrics(raw: string): RemoteMetrics {
-  const pattern = new RegExp(`(?:^|\\n)(${sections.join('|')})\\n`);
-  const parts = raw.replace(/\r/g, '').trim().split(pattern).slice(1);
   const groups: Record<string, string[]> = {};
-  for (let index = 0; index < parts.length; index += 2) groups[parts[index]] = (parts[index + 1] ?? '').trim().split('\n').filter(Boolean);
+  let section: string | undefined;
+  for (const line of raw.replace(/\r/g, '').split('\n')) {
+    if ((sections as readonly string[]).includes(line)) {
+      section = line;
+      groups[section] = [];
+    } else if (section && line.trim()) {
+      groups[section].push(line.trim());
+    }
+  }
   const disk = groups.DISK?.[0]?.split(/\s+/);
   const metrics: RemoteMetrics = {
     hostname: groups.HOST?.[0], kernel: groups.KERNEL?.[0], os: groups.OS?.[0], cores: Number(groups.CPU?.[0]) || 0,
@@ -93,16 +105,25 @@ export function parseMetrics(raw: string): RemoteMetrics {
 }
 
 /** Bounded process list with the full command line. */
-export const processListCommand = 'export LC_ALL=C; ps -A -o pid=,ppid=,user=,pcpu=,pmem=,etime=,args= | head -n 4000';
+export const processListCommand = 'ps -ef';
 
 export function parseProcesses(raw: string): RemoteProcess[] {
   const processes: RemoteProcess[] = [];
   for (const line of raw.replace(/\r/g, '').split('\n')) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\S+)\s+(.*)$/.exec(line);
-    if (!match) continue;
+    const sampled = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\S+)\s+(.*)$/.exec(line);
+    if (sampled) {
+      processes.push({ pid: Number(sampled[1]), ppid: Number(sampled[2]), user: sampled[3], cpu: Number(sampled[4]), memory: Number(sampled[5]), elapsed: sampled[6], command: sampled[7].trim() });
+      continue;
+    }
+    const fields = line.trim().split(/\s+/);
+    if (fields.length < 6 || !/^\d+$/.test(fields[1]) || !/^\d+$/.test(fields[2])) continue;
+    // Linux `ps -ef`: UID PID PPID C STIME TTY TIME CMD. Git for Windows: UID PID PPID TTY STIME COMMAND.
+    const linux = /^\d+$/.test(fields[3]);
+    const command = fields.slice(linux ? 7 : 5).join(' ');
+    if (!command) continue;
     processes.push({
-      pid: Number(match[1]), ppid: Number(match[2]), user: match[3], cpu: Number(match[4]), memory: Number(match[5]),
-      elapsed: match[6], command: match[7].trim(),
+      pid: Number(fields[1]), ppid: Number(fields[2]), user: fields[0], cpu: 0, memory: 0,
+      elapsed: linux ? `${fields[5]} ${fields[6]}` : fields[4], command,
     });
   }
   return processes;
@@ -115,12 +136,14 @@ export function signalCommand(pid: unknown, signal: unknown) {
   return `kill -s ${signal} ${pid}`;
 }
 
-/** Remote SFTP paths are POSIX. Reject control characters and keep the path normalized without resolving `..` past root. */
+/** Remote SFTP paths use POSIX separators; Windows OpenSSH also accepts a drive-qualified absolute path. */
 export function normalizeRemotePath(input: unknown) {
   if (typeof input !== 'string' || !input || input.length > 4096 || /[\0-\x1f\x7f]/.test(input)) throw new Error('Enter a valid remote path.');
-  const absolute = input.startsWith('/');
+  const value = input.replace(/\\/g, '/').replace(/^\/([A-Za-z]:\/)/, '$1');
+  const drive = /^([A-Za-z]):(?:\/|$)/.exec(value)?.[1];
+  const absolute = value.startsWith('/') || Boolean(drive);
   const parts: string[] = [];
-  for (const part of input.split('/')) {
+  for (const part of value.slice(drive ? 2 : 0).split('/')) {
     if (!part || part === '.') continue;
     if (part === '..') {
       if (parts.length && parts[parts.length - 1] !== '..') parts.pop();
@@ -128,6 +151,7 @@ export function normalizeRemotePath(input: unknown) {
     } else parts.push(part);
   }
   const joined = parts.join('/');
+  if (drive) return `${drive}:/${joined}`.replace(/\/$/, ':/');
   return absolute ? `/${joined}` : joined || '.';
 }
 

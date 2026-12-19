@@ -137,12 +137,13 @@ await journeys('Data storage', launchWorkspace({ project: projectDir, shots, pro
   pass('the NocoDB connection is verified and the provider stays local until the user moves data');
 
   // 7. Preview, migrate, verify.
-  await clickText(driver, 'button', 'Check and preview');
+  await driver.waitFor(`[...document.querySelectorAll('button')].some((item) => item.textContent.trim() === 'Check and preview')`, 'preview button', 30000);
+  await driver.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Check and preview'); if (!button) throw new Error('Check and preview button is missing'); button.click(); return true; })()`);
   await driver.waitFor(`!!document.querySelector('[data-testid="migration-preview"] table')`, 'preview', 60000);
   const previewText = await driver.evaluate(`document.querySelector('[data-testid="migration-preview"]').textContent`);
   assert.match(previewText, /records will be copied/);
   await driver.screenshot('03-migration-preview');
-  await clickText(driver, '[data-testid="migration-preview"] button', 'Start moving to NocoDB');
+  await driver.evaluate(`(() => { const button = [...document.querySelectorAll('[data-testid="migration-preview"] button')].find((item) => item.textContent.trim() === 'Start moving to NocoDB'); if (!button) throw new Error('Start moving to NocoDB button is missing'); button.click(); return true; })()`);
   await driver.waitFor(`!!document.querySelector('[data-testid="migration-verified"]')`, 'verified migration', 120000);
   await driver.screenshot('04-migration-verified');
   const remoteTasks = fake.rows('tasks').filter((task) => ['Alpha task', 'Beta task', 'Gamma task'].includes(task.Title));
@@ -154,7 +155,8 @@ await journeys('Data storage', launchWorkspace({ project: projectDir, shots, pro
   pass('the migration previews, copies and verifies every record with links, statuses and order');
 
   // 8. Keep Local Backup: NocoDB becomes the provider and a read-only backup remains.
-  await clickText(driver, 'button', 'Keep Local Backup');
+  await driver.waitFor(`[...document.querySelectorAll('button')].some((item) => item.textContent.includes('Keep Local Backup'))`, 'Keep Local Backup button', 30000);
+  await driver.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((item) => item.textContent.includes('Keep Local Backup')); if (!button) throw new Error('Keep Local Backup button is missing'); button.click(); return true; })()`);
   await driver.waitFor(`document.querySelector('[data-testid="storage-mode"]')?.textContent.includes('NocoDB')`, 'NocoDB provider', 30000);
   const status = await api('/api/system/storage?probe=0');
   migrationBackup = status.backups.find((item) => item.kind === 'migration')?.name;
@@ -174,12 +176,9 @@ await journeys('Data storage', launchWorkspace({ project: projectDir, shots, pro
   // 9. IDE-0019: with the task service gone, coding goes on and the task panel says why it has no tasks.
   const panel = `document.querySelector('[data-task-panel]')`;
   const openWorkspace = async () => {
-    await driver.open('/docs', `document.readyState === 'complete'`, 'another page');
-    await driver.evaluate(`(() => {
-      const value = JSON.stringify({ state: { activeProjectId: ${JSON.stringify(String(remoteProject.Id))}, openedFolder: ${JSON.stringify({ path: projectDir, name: path.basename(projectDir), projectId: String(remoteProject.Id) })}, recentFolders: [] }, version: 0 });
-      sessionStorage.setItem('vibeforge-ui-storage', value); localStorage.setItem('vibeforge-ui-storage', value);
-    })()`);
-    await driver.open('/workspace', `[...document.querySelectorAll('[data-tree-path]')].some((row) => row.dataset.treePath.endsWith('/offline.ts'))`, 'Workspace file tree');
+    await driver.open(`/projects?project=${encodeURIComponent(String(remoteProject.Id))}`, `document.body.innerText.includes(${JSON.stringify(projectName)})`, 'the migrated project');
+    await driver.waitFor(`JSON.parse(sessionStorage.getItem('vibeforge-ui-storage') || '{}').state?.activeProjectId === ${JSON.stringify(String(remoteProject.Id))}`, 'migrated project selection', 60000);
+    await driver.open('/workspace', `[...document.querySelectorAll('[data-tree-path]')].some((row) => row.dataset.treePath.replaceAll('\\\\', '/').endsWith('/offline.ts'))`, 'Workspace file tree');
     await driver.click(await driver.evaluate(`(() => { const r = [...document.querySelectorAll('button[title="Tasks"]')].find((b) => b.getClientRects().length).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
   };
   await fs.writeFile(path.join(projectDir, 'offline.ts'), "export const local = 'here';\n");
@@ -191,8 +190,8 @@ await journeys('Data storage', launchWorkspace({ project: projectDir, shots, pro
   assert.doesNotMatch(reason, /No tasks in this project/, 'an unreachable service is not an empty project');
   await driver.screenshot('06-service-down');
   await driver.click(await driver.evaluate(`(() => { const r = [...document.querySelectorAll('button[title="Explorer"]')].find((b) => b.getClientRects().length).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
-  await driver.waitFor(`[...document.querySelectorAll('[data-tree-path]')].some((row) => row.dataset.treePath.endsWith('/offline.ts') && row.getClientRects().length)`, 'Explorer');
-  await driver.click(await driver.evaluate(`(() => { const r = [...document.querySelectorAll('[data-tree-path]')].find((row) => row.dataset.treePath.endsWith('/offline.ts')).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
+  await driver.waitFor(`[...document.querySelectorAll('[data-tree-path]')].some((row) => row.dataset.treePath.replaceAll('\\\\', '/').endsWith('/offline.ts') && row.getClientRects().length)`, 'Explorer');
+  await driver.click(await driver.evaluate(`(() => { const r = [...document.querySelectorAll('[data-tree-path]')].find((row) => row.dataset.treePath.replaceAll('\\\\', '/').endsWith('/offline.ts')).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
   await driver.waitFor(`monaco.editor.getEditors().some((e) => e.getModel()?.getValue() === ${JSON.stringify("export const local = 'here';\n")})`, 'the file in the editor', 60000);
   pass('with the task service down the Workspace opens and edits local files, and the task panel gives the reason instead of an empty list');
 

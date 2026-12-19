@@ -54,10 +54,15 @@ test('a widget is found where its code is now, and problems lead back to it', as
   assert.deepEqual(await findSource(root, 'gone'), []);
   await assert.rejects(findSource(root, '../x'), /Choose a widget/);
 
-  const tool = path.join(root, 'dart');
-  await fs.writeFile(tool, `#!/bin/sh\nprintf 'ERROR|COMPILE_TIME_ERROR|UNDEFINED_NAME|${file}|13|20|3|Undefined name a \\\\| b.\\nINFO|LINT|X|${file}|1|1|3|Odd.\\n'\nexit 3\n`, { mode: 0o755 });
+  const tool = path.join(root, process.platform === 'win32' ? 'dart.cmd' : 'dart');
+  if (process.platform === 'win32') {
+    await fs.writeFile(path.join(root, 'dart-fixture.mjs'), `const file = ${JSON.stringify(file)}; console.log('ERROR|COMPILE_TIME_ERROR|UNDEFINED_NAME|' + file + '|13|20|3|Undefined name a \\\\| b.\\nINFO|LINT|X|' + file + '|1|1|3|Odd.\\n'); process.exitCode = 3;`);
+    await fs.writeFile(tool, '@echo off\r\nnode "%~dp0dart-fixture.mjs" %*\r\nexit /b %errorlevel%\r\n');
+  } else {
+    await fs.writeFile(tool, `#!/bin/sh\nprintf 'ERROR|COMPILE_TIME_ERROR|UNDEFINED_NAME|${file}|13|20|3|Undefined name a \\\\| b.\\nINFO|LINT|X|${file}|1|1|3|Odd.\\n'\nexit 3\n`, { mode: 0o755 });
+  }
   const { problems } = await analyze(root, tool);
   assert.deepEqual(problems.map(({ severity, line, message, widget }) => [severity, line, message, widget]), [['error', 13, 'Undefined name a | b.', 'one'], ['info', 1, 'Odd.', undefined]]);
-  await fs.writeFile(tool, '#!/bin/sh\necho broken\nexit 1\n');
+  await fs.writeFile(tool, process.platform === 'win32' ? '@echo off\r\necho broken\r\nexit /b 1\r\n' : '#!/bin/sh\necho broken\nexit 1\n');
   await assert.rejects(analyze(root, tool), /could not run\. broken/);
 });

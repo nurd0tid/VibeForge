@@ -40,6 +40,10 @@ plantPackage('prettier');
 // requires it at runtime. Keep the packaged server self-contained on Windows too.
 plantPackage('@next/env', root, true);
 plantPackage('mysql2', root, true);
+// pg-types keeps its protocol parsers as pnpm siblings. Plant the full PostgreSQL
+// dependency graph too so packaged database checks do not resolve back to the
+// repository's store after installation.
+plantPackage('pg', root, true);
 // The workspace starts the TypeScript language server from here on demand (src/lib/language-server.ts). It is one
 // bundled file with no dependencies; its source map is for its own debugging only.
 plantPackage('typescript-language-server');

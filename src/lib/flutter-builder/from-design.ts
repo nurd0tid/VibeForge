@@ -23,7 +23,7 @@ import { cornersOf } from '../design-corners.ts';
 import type { DesignNode, Gradient, Matrix, Paint, PathPoint } from '../../features/design/client.ts';
 import { applyOperations, propsFor, type DesignRole, type BuilderDocument, type BuilderOperation, type PropValue, type Widget } from './model.ts';
 import { branchPaths, networkOf } from '../design-network.ts';
-import { defaultPointCount, shapePoints } from '../design-shapes.ts';
+import { defaultPointCount, shapePath, shapePoints, type ShapePathCommand } from '../design-shapes.ts';
 
 export type DesignPageSource = { nodes: DesignNode[]; frameId: string; pageBackground?: string | null };
 /** Review choices for a page. `responsive` builds bands, scrolling and a bottom bar; `fixed` keeps design positions. */
@@ -240,6 +240,14 @@ const ellipsePath = (width: number, height: number, map: (x: number, y: number) 
   return [`M${p(1, 0)}`, `C${p(1, k)} ${p(k, 1)} ${p(0, 1)}`, `C${p(-k, 1)} ${p(-1, k)} ${p(-1, 0)}`, `C${p(-1, -k)} ${p(-k, -1)} ${p(0, -1)}`, `C${p(k, -1)} ${p(1, -k)} ${p(1, 0)}`, 'Z'].join(' ');
 };
 
+const shapePathData = (commands: ShapePathCommand[], map: (x: number, y: number) => [number, number]) => commands.map((command) => {
+  if (command.kind === 'close') return 'Z';
+  const point = (x: number, y: number) => map(x, y).map(round).join(' ');
+  if (command.kind === 'move') return `M${point(command.x, command.y)}`;
+  if (command.kind === 'line') return `L${point(command.x, command.y)}`;
+  return `C${point(command.x1, command.y1)} ${point(command.x2, command.y2)} ${point(command.x, command.y)}`;
+}).join(' ');
+
 /**
  * Plan the Builder operations that add the design frame `frameId` as a new page.
  * `assets` maps an image digest to its project asset path (copied beforehand); `newId` makes unique IDs.
@@ -420,8 +428,14 @@ export function convertFrame(design: DesignPageSource, options: { route: string;
       // An ellipse turned by its matrix reaches this far from its centre.
       const [wide, high] = [0, 1].map((axis) => Math.hypot(relative[axis] * node.width, relative[axis + 2] * node.height) / 2);
       const centre = apply(relative, node.width / 2, node.height / 2);
+      const roundedShape = node.kind === 'polygon' || node.kind === 'star' ? shapePath(node.kind, node.width, node.height, node.pointCount ?? defaultPointCount(node.kind), node.innerRadius, node.cornerRadius) : undefined;
       const corners = node.kind === 'ellipse' ? []
         : [...points, ...(node.contours ?? []).flat(), ...branches.flat()].flatMap((p) => [[p.x, p.y], ...(p.handleIn ? [p.handleIn] : []), ...(p.handleOut ? [p.handleOut] : [])]);
+      if (roundedShape) {
+        corners.push(...roundedShape.flatMap((command) => command.kind === 'close' ? [] : command.kind === 'cubic'
+          ? [[command.x1, command.y1], [command.x2, command.y2], [command.x, command.y]]
+          : [[command.x, command.y]]));
+      }
       const mapped = node.kind === 'ellipse' ? [[centre[0] - wide, centre[1] - high], [centre[0] + wide, centre[1] + high]] : corners.map(([x, y]) => apply(relative, x, y));
       const pad = node.stroke ? node.strokeWidth / 2 : 0;
       const minX = Math.min(...mapped.map((p) => p[0])) - pad, minY = Math.min(...mapped.map((p) => p[1])) - pad;
@@ -434,7 +448,7 @@ export function convertFrame(design: DesignPageSource, options: { route: string;
       const branchData = branches.map((branch) => pathData(branch, false, local));
       vector = {
         ...(apart ? { branches: branchData.join(' ') } : {}),
-        data: node.kind === 'ellipse' ? ellipsePath(node.width, node.height, local) : [pathData(points, shape || node.closed, local), ...(node.contours ?? []).map((contour) => pathData(contour, true, local)), ...(apart ? [] : branchData)].filter(Boolean).join(' '),
+        data: node.kind === 'ellipse' ? ellipsePath(node.width, node.height, local) : [roundedShape ? shapePathData(roundedShape, local) : pathData(points, shape || node.closed, local), ...(node.contours ?? []).map((contour) => pathData(contour, true, local)), ...(apart ? [] : branchData)].filter(Boolean).join(' '),
         width: box.width, height: box.height,
       };
       if (node.kind === 'line' && node.endArrow) notes.add(`${node.name}: the arrowhead is not converted.`);

@@ -1,0 +1,313 @@
+{
+  "machine": {
+    "cpu": "AMD Ryzen 7 5700X 8-Core Processor             ",
+    "memoryGB": 32,
+    "platform": "win32 10.0.26300 x64",
+    "loadBefore": [
+      0,
+      0,
+      0
+    ],
+    "electron": {
+      "electron": "45.7.0",
+      "chrome": "156.0.8078.129",
+      "features": {
+        "2d_canvas": "enabled",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "enabled",
+        "multiple_raster_threads": "enabled_on",
+        "opengl": "enabled_on",
+        "rasterization": "enabled",
+        "raw_draw": "disabled_off_ok",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "enabled",
+        "video_encode": "enabled",
+        "webgl": "enabled",
+        "webgpu": "enabled",
+        "webnn": "disabled_off"
+      }
+    },
+    "engineBinaryKB": 2799,
+    "loadAfter": [
+      0,
+      0,
+      0
+    ]
+  },
+  "scene": {
+    "layers": 3000,
+    "documentKB": 515,
+    "openMs": 1244
+  },
+  "memoryMB": {
+    "beforeOpening": {
+      "Browser": 271,
+      "GPU": 112,
+      "Utility": 54,
+      "Tab": 174,
+      "tabScriptHeap": 27
+    },
+    "opened": {
+      "Browser": 285,
+      "GPU": 126,
+      "Utility": 55,
+      "Tab": 286,
+      "tabScriptHeap": 71
+    },
+    "gpu": {
+      "Browser": 206,
+      "GPU": 166,
+      "Utility": 55,
+      "Tab": 328,
+      "tabScriptHeap": 72
+    },
+    "software": {
+      "Browser": 157,
+      "GPU": 164,
+      "Utility": 55,
+      "Tab": 361,
+      "tabScriptHeap": 73
+    }
+  },
+  "modes": {
+    "gpu": {
+      "panWholeScene": {
+        "frames": 239,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.9
+        },
+        "workMs": {
+          "p50": 3.1,
+          "p95": 4.1,
+          "max": 7.5
+        },
+        "inputDelayMs": {
+          "p50": 44.1,
+          "p95": 51.2,
+          "max": 52.2
+        },
+        "slowFramesPct": 0
+      },
+      "zoom": {
+        "frames": 281,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 33.3
+        },
+        "workMs": {
+          "p50": 0.6,
+          "p95": 5.2,
+          "max": 14.5
+        },
+        "inputDelayMs": {
+          "p50": 46.4,
+          "p95": 68.7,
+          "max": 83.5
+        },
+        "slowFramesPct": 0.4
+      },
+      "pressLayer": {
+        "frames": 61,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 116.7
+        },
+        "workMs": {
+          "p50": 0.9,
+          "p95": 0.9,
+          "max": 0.9
+        },
+        "inputDelayMs": {
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "slowFramesPct": 1.6
+      },
+      "dragFrame": {
+        "frames": 132,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8
+        },
+        "workMs": {
+          "p50": 2.7,
+          "p95": 6.5,
+          "max": 18.3
+        },
+        "inputDelayMs": {
+          "p50": 12.1,
+          "p95": 36.5,
+          "max": 61.1
+        },
+        "slowFramesPct": 0
+      }
+    },
+    "software": {
+      "panWholeScene": {
+        "frames": 246,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8
+        },
+        "workMs": {
+          "p50": 3.2,
+          "p95": 4.1,
+          "max": 4.8
+        },
+        "inputDelayMs": {
+          "p50": 45.6,
+          "p95": 53.1,
+          "max": 54
+        },
+        "slowFramesPct": 0
+      },
+      "zoom": {
+        "frames": 315,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 150.1
+        },
+        "workMs": {
+          "p50": 0.5,
+          "p95": 7,
+          "max": 28.2
+        },
+        "inputDelayMs": {
+          "p50": 54,
+          "p95": 66.8,
+          "max": 221.9
+        },
+        "slowFramesPct": 1
+      },
+      "pressLayer": {
+        "frames": 61,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 100
+        },
+        "workMs": {
+          "p50": 0.9,
+          "p95": 0.9,
+          "max": 0.9
+        },
+        "inputDelayMs": {
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "slowFramesPct": 1.6
+      },
+      "dragFrame": {
+        "frames": 126,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8
+        },
+        "workMs": {
+          "p50": 2.7,
+          "p95": 3.3,
+          "max": 9.1
+        },
+        "inputDelayMs": {
+          "p50": 11.8,
+          "p95": 36.2,
+          "max": 37
+        },
+        "slowFramesPct": 0
+      }
+    }
+  },
+  "bridge": {
+    "open": [
+      {
+        "action": "deleted",
+        "sent": 132,
+        "received": 11,
+        "ms": 1
+      },
+      {
+        "action": "recent",
+        "sent": 19,
+        "received": 242,
+        "ms": 1
+      },
+      {
+        "action": "list",
+        "sent": 129,
+        "received": 92,
+        "ms": 5
+      },
+      {
+        "action": "comments",
+        "sent": 198,
+        "received": 43,
+        "ms": 3
+      },
+      {
+        "action": "branch-info",
+        "sent": 201,
+        "received": 13,
+        "ms": 3
+      },
+      {
+        "action": "import-report",
+        "sent": 203,
+        "received": 13,
+        "ms": 13
+      },
+      {
+        "action": "open",
+        "sent": 194,
+        "received": 1799011,
+        "ms": 84
+      },
+      {
+        "action": "remember-page",
+        "sent": 221,
+        "received": 13,
+        "ms": 2
+      }
+    ],
+    "gpuDrag": {
+      "requestsWhileDragging": 0,
+      "commit": {
+        "action": "apply",
+        "sent": 334,
+        "received": 30809,
+        "ms": 121
+      }
+    },
+    "softwareDrag": {
+      "requestsWhileDragging": 0,
+      "commit": {
+        "action": "apply",
+        "sent": 334,
+        "received": 30809,
+        "ms": 75
+      }
+    }
+  },
+  "accuracy": {
+    "gpuAgainstSoftware": {
+      "width": 852,
+      "height": 835,
+      "otherSize": [
+        852,
+        835
+      ],
+      "meanDifference": 0.62,
+      "visiblyDifferentPct": 0.016
+    }
+  }
+}

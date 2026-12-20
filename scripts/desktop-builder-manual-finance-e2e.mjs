@@ -1,7 +1,7 @@
 // ACC-0002A: build the three-screen finance app BY HAND in a new Flutter Builder project, through ordinary visible
 // controls only, then prove the generated portable Flutter project with the real SDK.
 // Usage: start `pnpm dev`, then
-//   node scripts/desktop-builder-manual-finance-e2e.mjs <evidence-dir> [--record]
+//   node --experimental-strip-types scripts/desktop-builder-manual-finance-e2e.mjs <evidence-dir> [--record]
 // The accepted Design Studio finance document is the visual specification only: it is never imported, converted or
 // read by this script. Every widget, property, component, variable, action and route is made in the Builder GUI with
 // real mouse and keyboard input (palette search and Enter, tree clicks, inspector fields, menus, Cmd+B and Cmd+D).
@@ -40,7 +40,8 @@ if (record) {
 
 function run(command, commandArgs, label = `${path.basename(command)} ${commandArgs.join(' ')}`, cwd = project) {
   const started = Date.now();
-  const result = spawnSync(command, commandArgs, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, maxBuffer: 64 * 1024 * 1024, ...(command === flutter ? flutterOptions : {}) });
+  const commandOptions = process.platform === 'win32' && /\.bat$/i.test(command) ? { shell: true } : {};
+  const result = spawnSync(command, commandArgs, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, maxBuffer: 64 * 1024 * 1024, ...commandOptions });
   const output = `${result.stdout}\n${result.stderr}`.trim();
   log.push(`$ ${label}\nexit ${result.status} in ${((Date.now() - started) / 1000).toFixed(1)} s\n${output.slice(-4000)}\n`);
   if (result.status !== 0) throw new Error(`${label} failed (${result.status})\n${output.slice(-6000)}`);
@@ -87,7 +88,11 @@ const fixtureOrigin = `http://127.0.0.1:${fixturePort}`;
 // bundled. Its advance widths are within 1% of Avenir Next on the app's strings. The files come from the
 // flutter_gallery_assets package in the local pub cache; the licence text is that package's OFL text with Work Sans's
 // own copyright line from the font's name table.
-const pubCache = process.env.PUB_CACHE ?? path.join(os.homedir(), '.pub-cache');
+// Flutter uses ~/.pub-cache on Unix and %LOCALAPPDATA%/Pub/Cache on Windows.
+// Respect PUB_CACHE first so CI and custom SDK installations remain supported.
+const pubCache = process.env.PUB_CACHE ?? (process.platform === 'win32'
+  ? path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'Pub', 'Cache')
+  : path.join(os.homedir(), '.pub-cache'));
 const gallery = (await fs.readdir(path.join(pubCache, 'hosted', 'pub.dev')).catch(() => [])).filter((name) => name.startsWith('flutter_gallery_assets-')).sort().at(-1);
 assert.ok(gallery, 'Work Sans needs flutter_gallery_assets in the pub cache (flutter pub cache add flutter_gallery_assets)');
 const fontSource = path.join(pubCache, 'hosted', 'pub.dev', gallery, 'lib', 'fonts', 'google_fonts');
@@ -184,8 +189,11 @@ await journeys('Manual Finance Builder', launchWorkspace({ project, shots }), as
     return point;
   };
   const typeInto = async (selector, value, index = 0) => {
-    await click(await pointAt(selector, index));
-    await waitFor(`document.activeElement === document.querySelectorAll(${JSON.stringify(selector)})[${index}]`, `${selector} focused`);
+    for (let attempt = 1; ; attempt++) {
+      await click(await pointAt(selector, index));
+      if (await waitFor(`document.activeElement === document.querySelectorAll(${JSON.stringify(selector)})[${index}]`, `${selector} focused`, 3000).then(() => true, () => false)) break;
+      if (attempt === 3) throw new Error(`${selector} did not focus after three clicks`);
+    }
     await replaceFocused(String(value));
     await press('Enter');
   };
@@ -522,11 +530,23 @@ await journeys('Manual Finance Builder', launchWorkspace({ project, shots }), as
     // Theme colors: the light and dark values, the name, then Add theme color.
     for (const color of themeColors) {
       await typeInto('input[aria-label="New theme color light"]', color.light);
+      await idle();
       await typeInto('input[aria-label="New theme color dark"]', color.dark);
+      await idle();
       await click(await pointAt('input[aria-label="New theme color name"]'));
       await replaceFocused(color.name);
-      await click(await centerOfText('section[aria-label="Theme colors"] button', 'Add theme color'));
-      await waitForDocument((d) => d.theme?.colors?.some((entry) => entry.name === color.name), `theme color ${color.name}`);
+      await waitFor(`document.querySelector('input[aria-label="New theme color name"]')?.value === ${JSON.stringify(color.name)}`, `theme color ${color.name} typed`);
+      const addThemeColor = 'section[aria-label="Theme colors"] form button[type="submit"]';
+      await waitFor(`!!document.querySelector(${JSON.stringify(`${addThemeColor}:not([disabled])`)})`, `theme color ${color.name} ready`);
+      let added = false;
+      for (let attempt = 1; attempt <= 3 && !added; attempt++) {
+        if (attempt === 1) await press('Enter');
+        else await click(await pointAt(addThemeColor));
+        added = await waitForDocument((d) => d.theme?.colors?.some((entry) => entry.name === color.name), `theme color ${color.name}`, 20000)
+          .then(() => true, () => false);
+        if (!added && attempt < 3) await idle().catch(() => {});
+      }
+      assert.ok(added, `theme color ${color.name} was not saved after three submit attempts`);
       await idle();
     }
     assert.deepEqual(doc.theme.colors, themeColors);
@@ -1475,7 +1495,12 @@ const fixtureChild = spawn(process.execPath, ['-e', `
 await new Promise((resolve, reject) => { fixtureChild.stdout.once('data', resolve); fixtureChild.once('exit', () => reject(new Error('The fixture API did not start.'))); });
 process.on('exit', () => fixtureChild.kill());
 
-const dart = path.join(path.dirname(await fs.realpath(spawnSync('which', [flutter], { encoding: 'utf8' }).stdout.trim() || flutter)), 'dart');
+const resolver = process.platform === 'win32' ? 'where.exe' : 'which';
+const resolved = spawnSync(resolver, [flutter], { encoding: 'utf8', ...flutterOptions });
+const flutterPath = resolved.status === 0 && resolved.stdout?.trim() ? resolved.stdout.trim().split(/\r?\n/)[0] : flutter;
+const dart = process.platform === 'win32'
+  ? path.join(path.dirname(await fs.realpath(flutterPath)), 'dart.bat')
+  : path.join(path.dirname(await fs.realpath(flutterPath)), 'dart');
 try {
   run(flutter, ['pub', 'get']);
   // The generated lib must already be formatted; the test files written above are formatted first.

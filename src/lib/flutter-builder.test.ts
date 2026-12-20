@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyOperations, bodyOf, BuilderError, canUnwrap, copyTree, createDocument, insertionTarget, pageOf, parentOf, placementProps, planDrop, planPaste, resolveColor, responsiveValueAt, screenSizeAt, defaultBreakpoints, starterOperations, tightWidth, validate, wrapOptions } from './flutter-builder/model.ts';
+import { applyOperations, bodyOf, BuilderError, canUnwrap, copyTree, createDocument, icons, insertionTarget, pageOf, parentOf, placementProps, planDrop, planPaste, resolveColor, responsiveValueAt, screenSizeAt, defaultBreakpoints, starterOperations, tightWidth, validate, wrapOptions } from './flutter-builder/model.ts';
 import { customActionStarter, customFunctionStarter, customWidgetStarter, dartColor, dartString, generate, pageIdentifiers } from './flutter-builder/dart.ts';
 import { diagnose } from './flutter-builder/diagnostics.ts';
 import { localized } from './flutter-builder/localization.ts';
@@ -23,6 +23,21 @@ test('a new app has a valid Home page with a generated widget tree', () => {
   assert.equal(root.type, 'Scaffold');
   assert.equal(root.props.appBarTitle, 'Shop');
   assert.equal(document.widgets[root.children[0]].type, 'Column');
+});
+
+test('the Icon catalog matches Flutter Material names and generated icons remain stable', () => {
+  assert.ok(icons.length > 8000, `expected the full Material catalog, got ${icons.length}`);
+  assert.equal(new Set(icons).size, icons.length);
+  for (const name of ['home', 'star_rounded', 'ten_k', 'accessibility_new', 'zoom_out_map']) assert.ok((icons as readonly string[]).includes(name), name);
+  const base = createDocument('Icons', ids());
+  const page = base.pages[0];
+  const column = base.widgets[page.rootId].children[0];
+  const document = applyOperations(base, [{ type: 'addWidget', id: 'material-icon', widgetType: 'Icon', parentId: column, props: { icon: 'ten_k', size: 32, semanticLabel: 'Ten thousand' } }]);
+  const reopened = JSON.parse(JSON.stringify(document)) as typeof document;
+  const source = generate(reopened).find((file) => file.path.includes('/pages/'))!.content;
+  assert.match(source, /Icons\.ten_k/);
+  assert.match(source, /size: 32\.0/);
+  assert.throws(() => applyOperations(base, [{ type: 'addWidget', id: 'bad-icon', widgetType: 'Icon', parentId: column, props: { icon: 'not_a_material_icon' } }]), /Icon must be one of/);
 });
 
 test('operations are atomic, validated and increment the revision', () => {
@@ -389,6 +404,100 @@ test('state variables, bindings, visibility and actions validate and generate', 
   assert.match(vault, /void _save\(String key, String value\) \{\n    if \(_saving\) _secure\.write\(key: key, value: value\);/);
   assert.doesNotMatch(vault, /_preferences\?\./, 'secure mode never writes plain preferences');
   assert.doesNotMatch(generate(applyOperations(document, [{ type: 'setSecurePersisted', enabled: true }])).find((file) => file.path.endsWith('app_state.dart'))!.content, /secure_storage/, 'no package without persisted variables');
+});
+
+test('Credit card form generates local validation and never exposes payment transport', () => {
+  const document = createDocument('Checkout', ids());
+  const column = document.widgets[document.pages[0].rootId].children[0];
+  const withCard = applyOperations(document, [{
+    type: 'addWidget',
+    id: 'card-form',
+    widgetType: 'CreditCardForm',
+    parentId: column,
+    props: {
+      obscureCardNumber: true,
+      obscureCvv: true,
+      borderType: 'underline',
+      borderRadius: 8,
+      borderRadiusTopLeft: 12,
+      borderRadiusBottomRight: 2,
+      fontWeight: 'w600',
+      textAlign: 'center',
+      filled: true,
+    },
+  }]);
+  const files = generate(withCard);
+  const home = files.find((file) => file.path.endsWith('home_page.dart'))!.content;
+  const helper = files.find((file) => file.path.endsWith('credit_card_form.dart'))!.content;
+  assert.match(home, /import '\.\.\/credit_card_form\.dart';/);
+  assert.match(home, /CreditCardForm\([\s\S]*borderType: CreditCardBorderType\.underline,[\s\S]*borderRadius: BorderRadius\.only\(topLeft: Radius\.circular\(12\.0\), topRight: Radius\.circular\(8\.0\), bottomRight: Radius\.circular\(2\.0\), bottomLeft: Radius\.circular\(8\.0\)\)/);
+  assert.match(helper, /static bool isValidCardNumber\(String input\)/);
+  assert.match(helper, /sum % 10 == 0/);
+  assert.match(helper, /TextFormField\([\s\S]*Card number[\s\S]*Expiration date[\s\S]*CVV/);
+  assert.doesNotMatch(helper, /http|dio|shared_preferences|secure_storage|fetch|post/i);
+});
+
+test('Media display generates image rendering and an explicit unsupported-media state', () => {
+  const document = createDocument('Media', ids());
+  const column = document.widgets[document.pages[0].rootId].children[0];
+  const withMedia = applyOperations(document, [{
+    type: 'addWidget',
+    id: 'media',
+    widgetType: 'MediaDisplay',
+    parentId: column,
+    props: { mediaPath: 'https://example.com/clip.mp4', mediaType: 'auto', width: 240, height: 120, fit: 'contain', borderRadius: 12, semanticLabel: 'Media preview' },
+  }]);
+  const files = generate(withMedia);
+  const home = files.find((file) => file.path.endsWith('home_page.dart'))!.content;
+  const helper = files.find((file) => file.path.endsWith('media_display.dart'))!.content;
+  assert.match(home, /import '\.\.\/media_display\.dart';/);
+  assert.match(home, /MediaDisplayView\([\s\S]*mediaType: MediaDisplayType\.auto,[\s\S]*fit: BoxFit\.contain/);
+  assert.match(helper, /enum MediaDisplayType \{ auto, image, video, unsupported \}/);
+  assert.match(helper, /Unsupported media type:/);
+  assert.match(helper, /Image\.network\(/);
+  assert.match(helper, /Unsupported media type:/);
+});
+
+test('Lottie animation generates an explicit package-backed source and play mode', () => {
+  const document = createDocument('Animation', ids());
+  const column = document.widgets[document.pages[0].rootId].children[0];
+  const withLottie = applyOperations(document, [{
+    type: 'addWidget',
+    id: 'lottie',
+    widgetType: 'LottieAnimation',
+    parentId: column,
+    props: { source: 'asset', path: 'assets/animations/loading.json', animationType: 'boomerang', autoAnimate: false, width: 160, height: 160, fit: 'contain', semanticLabel: 'Loading animation' },
+  }]);
+  const files = generate(withLottie);
+  const home = files.find((file) => file.path.endsWith('home_page.dart'))!.content;
+  const helper = files.find((file) => file.path.endsWith('lottie_animation.dart'))!.content;
+  assert.match(home, /import '\.\.\/lottie_animation\.dart';/);
+  assert.match(home, /VibeForgeLottie\([\s\S]*source: LottieSource\.asset,[\s\S]*animationType: LottieAnimationType\.boomerang,[\s\S]*autoAnimate: false/);
+  assert.match(helper, /package:lottie\/lottie\.dart/);
+  assert.match(helper, /Lottie\.asset\(/);
+  assert.match(helper, /repeat = animationType != LottieAnimationType\.once/);
+});
+
+test('Rive animation generates modern package-backed loading and state-machine selection', () => {
+  const document = createDocument('Rive', ids());
+  const column = document.widgets[document.pages[0].rootId].children[0];
+  const withRive = applyOperations(document, [{
+    type: 'addWidget',
+    id: 'rive',
+    widgetType: 'RiveAnimation',
+    parentId: column,
+    props: { source: 'asset', path: 'assets/animations/loading.riv', artboard: 'Loading', stateMachine: 'State Machine 1', autoAnimate: false, width: 180, height: 120, fit: 'contain', semanticLabel: 'Loading Rive animation' },
+  }]);
+  const files = generate(withRive);
+  const home = files.find((file) => file.path.endsWith('home_page.dart'))!.content;
+  const helper = files.find((file) => file.path.endsWith('rive_animation.dart'))!.content;
+  assert.match(home, /import '\.\.\/rive_animation\.dart';/);
+  assert.match(home, /VibeForgeRive\([\s\S]*source: RiveSource\.asset,[\s\S]*artboard: 'Loading',[\s\S]*stateMachine: 'State Machine 1',[\s\S]*autoAnimate: false/);
+  assert.match(helper, /package:rive\/rive\.dart/);
+  assert.match(helper, /FileLoader\.fromAsset\(/);
+  assert.match(helper, /StateMachineSelector\.byName\(stateMachine\)/);
+  assert.match(helper, /enum RiveFit/);
+  assert.match(helper, /controller\.active = autoAnimate/);
 });
 
 test('conditions, alert dialogs, input events, widget values and page load validate and generate', () => {
@@ -984,8 +1093,14 @@ test('page parameters: Navigate passes typed values, required ones must be passe
     { type: 'addPage', id: 'detail', rootId: 'detailRoot', name: 'Detail', route: '/detail' },
     { type: 'addVariable', scope: 'param', pageId: 'detail', variable: { name: 'itemId', type: 'int', initial: 0, required: true } },
     { type: 'addVariable', scope: 'param', pageId: 'detail', variable: { name: 'label', type: 'String', initial: 'None' } },
-    { type: 'addWidget', id: 'detailText', widgetType: 'Text', parentId: 'detailRoot' },
+    { type: 'addWidget', id: 'detailColumn', widgetType: 'Column', parentId: 'detailRoot' },
+    { type: 'addWidget', id: 'detailText', widgetType: 'Text', parentId: 'detailColumn' },
     { type: 'setBinding', id: 'detailText', prop: 'text', ref: { scope: 'param', name: 'label' } },
+    { type: 'addWidget', id: 'share', widgetType: 'Button', parentId: 'detailColumn', props: { label: 'Share' } },
+    { type: 'setActions', id: 'share', trigger: 'onTap', actions: [
+      { type: 'generateCurrentPageLink', output: 'currentLink' },
+      { type: 'snackBar', message: { output: 'currentLink' } },
+    ] },
     { type: 'addVariable', scope: 'page', pageId: home.id, variable: { name: 'picked', type: 'int', initial: 7 } },
     { type: 'addWidget', id: 'go', widgetType: 'Button', parentId: column, props: { label: 'Open' } },
     { type: 'setActions', id: 'go', trigger: 'onTap', actions: [{ type: 'navigate', page: 'detail', args: { itemId: { variable: { scope: 'page', name: 'picked' } }, label: { literal: 'Tea' } } }] },
@@ -1011,6 +1126,8 @@ test('page parameters: Navigate passes typed values, required ones must be passe
   assert.match(detail, /final int itemId;\n  final String label;/);
   assert.match(detail, /class DetailPage extends StatelessWidget/);
   assert.match(detail, /Text\(\n\s+label,/);
+  assert.ok(detail.includes("final currentLink = Uri.base.resolve('/detail').replace(queryParameters: <String, String>{'itemId': itemId.toString(), 'label': label.toString()}).toString();"));
+  assert.match(detail, /SnackBar\(content: Text\(currentLink\)\)/);
   const homeFile = files.find((file) => file.path.endsWith('home_page.dart'))!.content;
   assert.match(homeFile, /pushNamed\('\/detail', arguments: <String, Object\?>\{'itemId': picked, 'label': 'Tea'\}\)/);
   const app = files.find((file) => file.path.endsWith('app.dart'))!.content;
@@ -1020,6 +1137,27 @@ test('page parameters: Navigate passes typed values, required ones must be passe
   // A stateful page reads its parameters through the widget.
   const stateful = generate(applyOperations(document, [{ type: 'addVariable', scope: 'page', pageId: 'detail', variable: { name: 'seen', type: 'bool', initial: false } }]));
   assert.match(stateful.find((file) => file.path.endsWith('detail_page.dart'))!.content, /Text\(\n\s+widget\.label,/);
+});
+
+test('MethodChannel actions generate an async native bridge and a visible unsupported-target fallback', () => {
+  const base = createDocument('Native', ids());
+  const page = base.pages[0];
+  const column = base.widgets[page.rootId].children[0];
+  const document = applyOperations(base, [
+    { type: 'addWidget', id: 'native', widgetType: 'Button', parentId: column, props: { label: 'Read native value' } },
+    { type: 'setActions', id: 'native', trigger: 'onTap', actions: [
+      { type: 'methodChannel', channel: 'dev.vibeforge/native', method: 'getValue', output: 'nativeValue' },
+      { type: 'snackBar', message: { output: 'nativeValue' } },
+    ] },
+  ]);
+  const home = generate(document).find((file) => file.path.endsWith('home_page.dart'))!.content;
+  assert.match(home, /import 'package:flutter\/services\.dart' show MethodChannel, MissingPluginException, PlatformException;/);
+  assert.match(home, /\(const MethodChannel\('dev\.vibeforge\/native'\)\)\.invokeMethod<Object\?>\('getValue'\)/);
+  assert.match(home, /on MissingPluginException/);
+  assert.match(home, /Unsupported on this target/);
+  assert.match(home, /Native method failed: ' \+ error\.code/);
+  assert.throws(() => applyOperations(document, [{ type: 'setActions', id: 'native', trigger: 'onTap', actions: [{ type: 'methodChannel', channel: 'bad channel', method: 'getValue', output: 'value' }] }]), /safe channel characters/);
+  assert.throws(() => applyOperations(document, [{ type: 'setActions', id: 'native', trigger: 'onTap', actions: [{ type: 'methodChannel', channel: 'dev.vibeforge/native', method: 'GetValue', output: 'value' }] }]), /start lowercase/);
 });
 
 test('Container box shadow and gradients validate their stops and generate BoxDecoration', () => {
@@ -1560,6 +1698,9 @@ test('badges and tooltips generate their reference properties with their helpers
     { type: 'addWidget', id: 'mail-icon', widgetType: 'Icon', parentId: 'mail' },
     { type: 'addWidget', id: 'hint', widgetType: 'Tooltip', parentId: column, props: { message: "Don't", triggerMode: 'tap', direction: 'left', tailLength: 0, waitDuration: 0, showDuration: 2500, showOnFocus: true } },
     { type: 'addWidget', id: 'hint-text', widgetType: 'Text', parentId: 'hint' },
+    { type: 'addComponent', id: 'hint-card', rootId: 'hint-card-root', name: 'HintCard', widgetType: 'Container' },
+    { type: 'addWidget', id: 'hint-card-text', widgetType: 'Text', parentId: 'hint-card-root', props: { text: 'Details' } },
+    { type: 'updateProps', id: 'hint', props: { tooltipType: 'component', component: 'hint-card', customShadows: '#00000040 8 0 0 2' } },
   ]);
   assert.throws(() => applyOperations(document, [{ type: 'updateProps', id: 'hint', props: { direction: 'up' } }]), /Preferred direction/);
   assert.throws(() => applyOperations(document, [{ type: 'updateProps', id: 'hint', props: { showDuration: 1.5 } }]), /Show duration/);
@@ -1567,8 +1708,12 @@ test('badges and tooltips generate their reference properties with their helpers
   const home = files.find((file) => file.path.endsWith('home_page.dart'))!.content;
   assert.match(home, /import '\.\.\/badges\.dart';[\s\S]*import '\.\.\/tooltips\.dart';/);
   assert.match(home, /ValueBadge\(\n\s+key: const ValueKey\('vf:mail'\),\n\s+text: count\.toString\(\),\n\s+show: seen,\n\s+color: const Color\(0xFF00FF00\),\n\s+elevation: 3\.0,\n\s+atStart: true,\n\s+paddingX: 2\.0,\n\s+animate: false,\n\s+child: Icon/);
-  assert.match(home, /TailTooltip\(\n\s+key: const ValueKey\('vf:hint'\),\n\s+message: 'Don\\'t',\n\s+tapTrigger: true,\n\s+showOnFocus: true,\n\s+direction: TooltipDirection\.left,\n\s+tailLength: 0\.0,\n\s+waitDuration: const Duration\(milliseconds: 0\),\n\s+showDuration: const Duration\(milliseconds: 2500\),\n\s+child: Text/);
+  assert.match(home, /TailTooltip\(\n\s+key: const ValueKey\('vf:hint'\),\n\s+message: 'Don\\'t',\n\s+content: HintCardWidget\(\),\n\s+tapTrigger: true,\n\s+showOnFocus: true,\n\s+direction: TooltipDirection\.left,\n\s+tailLength: 0\.0,\n\s+waitDuration: const Duration\(milliseconds: 0\),\n\s+showDuration: const Duration\(milliseconds: 2500\),\n\s+shadows: const \[BoxShadow\(color: const Color\(0x40000000\), blurRadius: 8\.0, spreadRadius: 0\.0, offset: Offset\(0\.0, 2\.0\)\)\],\n\s+child: Text/);
+  assert.match(home, /content: HintCardWidget\(\),/);
+  assert.match(home, /shadows: const \[BoxShadow\(color: const Color\(0x40000000\), blurRadius: 8\.0, spreadRadius: 0\.0, offset: Offset\(0\.0, 2\.0\)\)\],/);
   assert.match(files.find((file) => file.path === 'lib/vibeforge/tooltips.dart')!.content, /enum TooltipDirection \{ above, below, left, right \}/);
+  assert.match(files.find((file) => file.path === 'lib/vibeforge/tooltips.dart')!.content, /final List<BoxShadow> shadows;/);
+  assert.match(files.find((file) => file.path === 'lib/vibeforge/tooltips.dart')!.content, /widget\.content \?\? Text\(widget\.message/);
   assert.match(files.find((file) => file.path === 'lib/vibeforge/badges.dart')!.content, /class ValueBadge extends StatelessWidget/);
   const none = applyOperations(document, [{ type: 'removeWidget', id: 'mail' }, { type: 'removeWidget', id: 'hint' }]);
   assert.ok(!generate(none).some((file) => /badges|tooltips/.test(file.path)));
@@ -1580,7 +1725,8 @@ test('progress bars generate circular and linear settings, refuse values outside
   document = applyOperations(document, [
     { type: 'addVariable', scope: 'page', pageId: document.pages[0].id, variable: { name: 'ratio', type: 'int', initial: 1 } },
     { type: 'addWidget', id: 'ring', widgetType: 'ProgressBar', parentId: column, props: { text: '1 of 4', startAngle: 180, strokeCap: 'square', diameter: 50, animate: true } },
-    { type: 'addWidget', id: 'bar', widgetType: 'ProgressBar', parentId: column, props: { shape: 'linear', endRadius: 3, thickness: 4 } },
+    { type: 'addWidget', id: 'bar', widgetType: 'ProgressBar', parentId: column, props: { shape: 'linear', endRadius: 3, thickness: 4, widthPercent: 60 } },
+    { type: 'addWidget', id: 'styled', widgetType: 'ProgressBar', parentId: column, props: { diameterPercent: 80, fontWeight: 'w700', fontFamily: 'Inter', lineHeight: 1.4, letterSpacing: 0.25, textAlign: 'end' } },
     { type: 'setBinding', id: 'bar', prop: 'progress', ref: { scope: 'page', name: 'ratio' } },
   ]);
   assert.throws(() => applyOperations(document, [{ type: 'updateProps', id: 'ring', props: { progress: 1.5 } }]), /Progress value/);
@@ -1589,9 +1735,12 @@ test('progress bars generate circular and linear settings, refuse values outside
   const home = files.find((file) => file.path.endsWith('home_page.dart'))!.content;
   assert.match(home, /import '\.\.\/progress_bars\.dart';/);
   assert.match(home, /ValueProgressBar\(\n\s+key: const ValueKey\('vf:ring'\),\n\s+progress: 0\.5,\n\s+animate: true,\n\s+text: '1 of 4',\n\s+diameter: 50\.0,\n\s+startAngle: 180\.0,\n\s+strokeCap: StrokeCap\.square,\n\s+\)/);
-  assert.match(home, /ValueProgressBar\(\n\s+key: const ValueKey\('vf:bar'\),\n\s+progress: ratio\.toDouble\(\),\n\s+linear: true,\n\s+endRadius: 3\.0,\n\s+thickness: 4\.0,\n\s+\)/, 'circular settings are left out of a linear bar');
+  assert.match(home, /ValueProgressBar\(\n\s+key: const ValueKey\('vf:bar'\),\n\s+progress: ratio\.toDouble\(\),\n\s+linear: true,\n\s+widthPercent: 60\.0,\n\s+endRadius: 3\.0,\n\s+thickness: 4\.0,\n\s+\)/, 'circular settings are left out of a linear bar');
+  assert.match(home, /ValueProgressBar\(\n\s+key: const ValueKey\('vf:styled'\),\n\s+progress: 0\.5,\n\s+diameterPercent: 80\.0,\n\s+fontWeight: FontWeight\.w700,\n\s+fontFamily: 'Inter',\n\s+lineHeight: 1\.4,\n\s+letterSpacing: 0\.25,\n\s+textAlign: TextAlign\.end,\n\s+\)/);
   assert.match(files.find((file) => file.path === 'lib/vibeforge/progress_bars.dart')!.content, /progress\.clamp\(0\.0, 1\.0\)/);
-  const none = applyOperations(document, [{ type: 'removeWidget', id: 'ring' }, { type: 'removeWidget', id: 'bar' }]);
+  assert.match(files.find((file) => file.path === 'lib/vibeforge/progress_bars.dart')!.content, /final double\? diameterPercent;/);
+  assert.match(files.find((file) => file.path === 'lib/vibeforge/progress_bars.dart')!.content, /LayoutBuilder\(builder: \(context, constraints\)/);
+  const none = applyOperations(document, [{ type: 'removeWidget', id: 'ring' }, { type: 'removeWidget', id: 'bar' }, { type: 'removeWidget', id: 'styled' }]);
   assert.ok(!generate(none).some((file) => file.path.endsWith('progress_bars.dart')));
 });
 
@@ -1625,11 +1774,31 @@ test('count controllers and rating bars are inputs with limits, On change and fo
   assert.match(home, /late int _countControllerValue1 = math\.max\(seed, 1\);/);
   assert.match(home, /double _ratingBarValue1 = 7\.5;/);
   assert.doesNotMatch(home, /_ratingBarValue2/, 'a display-only rating keeps no field');
-  assert.match(home, /CountControl\(\n\s+key: const ValueKey\('vf:qty'\),\n\s+count: _countControllerValue1,\n\s+onChanged: \(value\) \{\n\s+setState\(\(\) => _countControllerValue1 = value\);\n\s+setState\(\(\) => seed = _countControllerValue1\);\n\s+\},\n\s+step: 5,\n\s+min: 1,\n\s+\)/);
+  assert.match(home, /CountControl\(\n\s+key: const ValueKey\('vf:qty'\),\n\s+count: _countControllerValue1,\n\s+onChanged: \(value\) \{\n\s+setState\(\(\) => _countControllerValue1 = value\);\n\s+setState\(\(\) => seed = _countControllerValue1\);\n\s+\},\n\s+step: 5,\n\s+min: 1,\n\s+borderRadius: BorderRadius\.circular\(8\.0\),\n\s+\)/);
   assert.match(home, /IconRatingBar\(\n\s+key: const ValueKey\('vf:shown'\),\n\s+rating: score,\n\s+\)/);
   assert.match(home, /setState\(\(\) => _countControllerValue1 = math\.max\(-3, 1\)\);/);
   assert.match(home, /setState\(\(\) => _ratingBarValue1 = \(score\)\.clamp\(0\.0, 10\.0\)\);/);
   assert.match(home, /setState\(\(\) => score = score\);/, 'reading a display-only rating reads its bound variable');
+});
+
+test('count controllers render gradients, per-corner radii and the full count text style', () => {
+  const base = createDocument('Styled count', ids());
+  const column = base.widgets[base.pages[0].rootId].children[0];
+  const document = applyOperations(base, [{ type: 'addWidget', id: 'styled-count', widgetType: 'CountController', parentId: column, props: {
+    gradient: 'linear', gradientStops: '#000000 0\n#FFFFFF 1', gradientAngle: 0,
+    borderRadius: 8, borderRadiusTopLeft: 2, borderRadiusTopRight: 4, borderRadiusBottomRight: 6, borderRadiusBottomLeft: 10,
+    fontFamily: 'Roboto', lineHeight: 1.2, letterSpacing: 0.5, textAlign: 'end',
+  } }]);
+  const page = generate(document).find((file) => file.path.endsWith('home_page.dart'))!.content;
+  const helper = generate(document).find((file) => file.path.endsWith('count_controls.dart'))!.content;
+  assert.match(page, /CountControl\(\n\s+key: const ValueKey\('vf:styled-count'\),[\s\S]*gradient: LinearGradient\(/);
+  assert.match(page, /borderRadius: BorderRadius\.only\(topLeft: Radius\.circular\(2\.0\), topRight: Radius\.circular\(4\.0\), bottomRight: Radius\.circular\(6\.0\), bottomLeft: Radius\.circular\(10\.0\)\)/);
+  assert.match(page, /fontFamily: 'Roboto'/);
+  assert.match(page, /lineHeight: 1\.2/);
+  assert.match(page, /letterSpacing: 0\.5/);
+  assert.match(page, /textAlign: TextAlign\.end/);
+  assert.match(helper, /final Gradient\? gradient;/);
+  assert.match(helper, /DecoratedBox\(/);
 });
 
 test('mouse regions run actions On mouse enter and exit with a cursor and opacity', () => {
@@ -1801,7 +1970,7 @@ test('navigation bar tabs share one shell, and navigating to a tab switches inst
   assert.doesNotMatch(custom, /NavigationBar/);
   assert.match(custom, /return IndexedStack/);
   // Invalid items are refused; taking a page off the bar removes it.
-  for (const item of [{ label: '', icon: 'home' }, { label: 'X', icon: 'rocket' }, { label: 'x'.repeat(41), icon: 'home' }]) {
+  for (const item of [{ label: '', icon: 'home' }, { label: 'X', icon: 'vibeforge_missing_icon' }, { label: 'x'.repeat(41), icon: 'home' }]) {
     assert.throws(() => applyOperations(next, [{ type: 'setNavBarItem', pageId: 'detail', item }]), BuilderError);
   }
   assert.throws(() => applyOperations(next, [{ type: 'setNavBarStyle', style: 'floating' as never }]), /style is invalid/);

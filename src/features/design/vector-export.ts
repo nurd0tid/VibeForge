@@ -3,7 +3,7 @@
 // formats draw the same outlines as the canvas painter.
 import { textOverflow } from './text-fit';
 import { branchPaths, networkOf } from '@/lib/design-network';
-import { defaultPointCount, shapePoints } from '@/lib/design-shapes';
+import { defaultPointCount, shapePath } from '@/lib/design-shapes';
 import { cornersOf, type Corners } from '@/lib/design-corners';
 import type { DesignNode, Gradient, Matrix, PathPoint } from './client';
 import { compositing, type Composite } from '@/lib/design-compositing';
@@ -44,9 +44,10 @@ export function outlineCommands(node: DesignNode, spread = 0): Command[] {
   if (node.kind === 'line') return [['M', 0, 0], ['L', width, 0]];
   let commands: Command[];
   if (node.kind === 'polygon' || node.kind === 'star') {
-    commands = shapePoints(node.kind, width, height, node.pointCount ?? defaultPointCount(node.kind), node.innerRadius)
-      .map((corner, index): Command => [index ? 'L' : 'M', corner.x, corner.y]);
-    commands.push(['Z']);
+    commands = shapePath(node.kind, width, height, node.pointCount ?? defaultPointCount(node.kind), node.innerRadius, node.cornerRadius)
+      .map((command): Command => command.kind === 'close' ? ['Z'] : command.kind === 'cubic'
+        ? ['C', command.x1, command.y1, command.x2, command.y2, command.x, command.y]
+        : [command.kind === 'move' ? 'M' : 'L', command.x, command.y]);
   } else if (node.kind === 'vector' || node.kind === 'boolean') {
     // The vector's own path, then every closed subpath of a compound path or boolean result.
     commands = node.kind === 'vector' ? pathCommands(node.path ?? [], node.closed) : [];

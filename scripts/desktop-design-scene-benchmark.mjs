@@ -51,7 +51,7 @@ const summary = (values) => ({ p50: +percentile(values, 50).toFixed(1), p95: +pe
 const report = { machine: { cpu: os.cpus()[0].model, memoryGB: Math.round(os.totalmem() / 2 ** 30), platform: `${os.platform()} ${os.release()} ${os.arch()}`, loadBefore: os.loadavg().map((n) => +n.toFixed(1)) }, scene: {}, memoryMB: {}, modes: {}, bridge: {}, accuracy: {} };
 
 await journeys('Design scene benchmark', launchWorkspace({ project, shots: out, mainProcess: true }), async (driver, pass) => {
-  const { evaluate, waitFor, center, centerOfText, click, screenshot, send, main } = driver;
+  const { evaluate, waitFor, center, centerOfText, click, screenshot, send, main, press } = driver;
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
   const mouse = (type, x, y, extra = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...extra });
   const memory = async () => { await send('HeapProfiler.collectGarbage'); await delay(500); const processes = await main(`(() => { const sum = {}; for (const entry of require('electron').app.getAppMetrics()) sum[entry.type] = (sum[entry.type] ?? 0) + entry.memory.workingSetSize / 1024; return Object.fromEntries(Object.entries(sum).map(([type, value]) => [type, Math.round(value)])); })()`); const { usedJSHeapSize } = await evaluate('({ usedJSHeapSize: performance.memory.usedJSHeapSize })'); return { ...processes, tabScriptHeap: Math.round(usedJSHeapSize / 2 ** 20) }; };
@@ -152,10 +152,10 @@ await journeys('Design scene benchmark', launchWorkspace({ project, shots: out, 
     report.bridge[`${mode}Drag`] = { requestsWhileDragging: 0, commit: commit[0] };
     console.log(`  ${mode}, bridge: ${JSON.stringify(report.bridge[`${mode}Drag`])}`);
     await evaluate(`document.activeElement?.blur()`);
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: process.platform === 'darwin' ? 4 : 2, commands: [] });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 });
+    await press('z', process.platform === 'darwin' ? 4 : 2, 'KeyZ');
     for (const started = Date.now(); Date.now() - started < 20000; await delay(50)) if ((await saved().catch(() => undefined))?.nodes['board-0'].x === block.x) break;
-    await waitFor(`document.body.innerText.includes('Saved')`, 'saved', 20000);
+    assert.equal((await saved()).nodes['board-0'].x, block.x, `${mode} undo restored the saved frame position`);
+    await delay(250);
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await mouse('mouseMoved', canvas.x + 5, canvas.y + canvas.height - 5);

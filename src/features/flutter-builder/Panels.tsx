@@ -641,7 +641,7 @@ export function WidgetInspector({ document, page, id, busy, filter = '', onChang
   const shows = (label: string) => !term || label.toLowerCase().includes(term);
   const toggle = (section: string) => setClosed((previous) => { const next = new Set(previous); if (next.has(section)) next.delete(section); else next.add(section); return next; });
   const isOpen = (section: string) => Boolean(term) || !closed.has(section);
-  const visible = def.props.filter((prop) => prop.type !== 'component' && prop.type !== 'slot' && prop.type !== 'customWidget' && propActive(prop, values, widget.conditional) && (!prop.group || prop.group === prop.name) && shows(prop.label));
+  const visible = def.props.filter((prop) => prop.name !== 'tooltipType' && prop.type !== 'component' && prop.type !== 'slot' && prop.type !== 'customWidget' && propActive(prop, values, widget.conditional) && (!prop.group || prop.group === prop.name) && shows(prop.label));
   // A property that can take conditional values shows their cases under its fixed value.
   const editor = (prop: PropDef) => {
     const field = fieldOf(prop);
@@ -702,7 +702,7 @@ export function WidgetInspector({ document, page, id, busy, filter = '', onChang
   const translations = texts.length > 0 && shows('Translations language');
   // Choosing a file copies it into the project and makes it the image's asset source.
   const imagePicker = def.type === 'Image' && onChooseAsset;
-  const special = (def.type === 'PageView' && onAddPage) || def.type === 'ChildSlot' || def.type === 'BuilderSlot' || imagePicker;
+  const special = (def.type === 'PageView' && onAddPage) || def.type === 'ChildSlot' || def.type === 'BuilderSlot' || def.type === 'Tooltip' || imagePicker;
   return (
     <ThemeColorsContext value={document.theme?.colors ?? []}>
     <fieldset disabled={busy} className="min-w-0">
@@ -748,6 +748,24 @@ export function WidgetInspector({ document, page, id, busy, filter = '', onChang
             </div>
           )}
           {imagePicker && <ImageAssetPicker onChoose={onChooseAsset} onPicked={(asset) => onChange({ source: 'asset', asset })} />}
+          {def.type === 'Tooltip' && (
+            <>
+              <label className={rowLabel}>Tooltip content
+                <Select aria-label="Tooltip content" className={inputStyle} value={String(values.tooltipType)} onChange={(event) => onChange({ tooltipType: event.currentTarget.value, component: event.currentTarget.value === 'component' ? values.component : null })}>
+                  <option value="text">Text message</option>
+                  <option value="component">Custom component</option>
+                </Select>
+              </label>
+              {values.tooltipType === 'component' && (
+                <label className={rowLabel}>Custom component
+                  <Select aria-label="Custom component" className={inputStyle} value={String(values.component ?? '')} onChange={(event) => onChange({ component: event.currentTarget.value || null })}>
+                    <option value="">Choose a component</option>
+                    {(document.components ?? []).filter((component) => component.id !== page.id).map((component) => <option key={component.id} value={component.id}>{component.name}</option>)}
+                  </Select>
+                </label>
+              )}
+            </>
+          )}
           {def.type === 'ChildSlot' && (
             <label className={rowLabel}>Child widget
               <Select aria-label="Child widget" className={inputStyle} value={String(values.slot)} onChange={(event) => onChange({ slot: event.currentTarget.value })}>

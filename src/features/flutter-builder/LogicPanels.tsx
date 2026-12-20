@@ -184,6 +184,30 @@ export function StatePanel({ document, page, busy, apply }: {
   );
 }
 
+/** The page-level parameter editor shown at the top of the page properties inspector. */
+export function PageParametersPanel({ document, page, busy, apply }: {
+  document: BuilderDocument; page: Page; busy: boolean; apply: (operations: BuilderOperation[]) => void;
+}) {
+  return <section aria-label="Page Parameters" className="space-y-2 border-b border-border/70 p-3">
+    <h3 className="text-[13px] font-semibold">Page Parameters</h3>
+    <p className="text-[11px] leading-snug text-muted-foreground">Values passed by Navigate actions or URL query parameters.</p>
+    <VariableList document={document} title={`Parameters · ${page.name}`} label="Parameter" variables={page.params ?? []} busy={busy} requirable
+      onAdd={(variable) => apply([{ type: 'addVariable', scope: 'param', pageId: page.id, variable }])}
+      onChange={(name, variable) => apply([variable
+        ? { type: 'updateVariable', scope: 'param', pageId: page.id, name, variable }
+        : { type: 'removeVariable', scope: 'param', pageId: page.id, name }])} />
+  </section>;
+}
+
+/** A transparent preview of the imports generated for this page. Imports come from the editable Builder model. */
+export function PageImportsPanel({ page, imports }: { page: Page; imports: string[] }) {
+  return <section aria-label="Page Imports" className="space-y-2 border-b border-border/70 p-3">
+    <h3 className="text-[13px] font-semibold">Page Imports</h3>
+    <p className="text-[11px] leading-snug text-muted-foreground">These imports are generated for {page.name} from its widgets, components and API usage. Change the page model to update them.</p>
+    <pre className="max-h-40 overflow-auto rounded-md border border-border bg-muted/30 p-2 font-mono text-[10px] leading-relaxed" data-page-imports>{imports.length ? imports.join('\n') : '// No additional imports for this page'}</pre>
+  </section>;
+}
+
 /** Choose a variable or a field of a repeated item for a bindable property, or keep the fixed value. */
 export function BindSelect({ prop, bound, itemBound, variables, items = [], onBind, onItemBind }: {
   prop: PropDef; bound?: VarRef; itemBound?: ItemBinding; variables: (StateVariable & { scope: VarScope })[]; items?: readonly string[];
@@ -537,6 +561,8 @@ function NameInput({ label, value, onChange }: { label: string; value: string; o
 function defaultAction(type: ActionType, env: Env): Action | undefined {
   const { document, page, variables } = env;
   if (type === 'back' || type === 'closeDrawers') return { type };
+  if (type === 'generateCurrentPageLink') return { type, output: freshName('pageLink', env) };
+  if (type === 'methodChannel') return { type, channel: 'dev.vibeforge/native', method: 'getValue', output: freshName('nativeResult', env) };
   if (type === 'haptic') return { type, style: 'light' };
   if (type === 'setLanguage') return document.languages ? { type, language: document.languages[1] } : undefined;
   if (type === 'parallel') return { type, branches: [[], []] };
@@ -742,6 +768,33 @@ function ActionFields({ action, env, depth, onChange }: { action: Action; env: E
               }} />
           </div>
         ))}
+      </div>
+    );
+  }
+  if (action.type === 'generateCurrentPageLink') {
+    return (
+      <label className="grid grid-cols-[auto_1fr] items-center gap-1 text-[11px] text-muted-foreground">Output
+        <NameInput label="Output name" value={action.output} onChange={(output) => onChange({ ...action, output })} />
+      </label>
+    );
+  }
+  if (action.type === 'methodChannel') {
+    const edit = (label: string, value: string, apply: (value: string) => void, pattern: RegExp) => (
+      <input aria-label={label} className={inputStyle} defaultValue={value} maxLength={128}
+        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+        onBlur={(event) => { const next = event.currentTarget.value.trim(); if (next && next !== value && pattern.test(next)) apply(next); else event.currentTarget.value = value; }} />
+    );
+    return (
+      <div className="grid gap-1">
+        <label className="grid grid-cols-[auto_1fr] items-center gap-1 text-[11px] text-muted-foreground">Channel
+          {edit('MethodChannel name', action.channel, (channel) => onChange({ ...action, channel }), /^[A-Za-z0-9_.\-/]{1,128}$/)}
+        </label>
+        <label className="grid grid-cols-[auto_1fr] items-center gap-1 text-[11px] text-muted-foreground">Method
+          {edit('Native method name', action.method, (method) => onChange({ ...action, method }), /^[a-z][A-Za-z0-9_]{0,63}$/)}
+        </label>
+        <label className="grid grid-cols-[auto_1fr] items-center gap-1 text-[11px] text-muted-foreground">Output
+          <NameInput label="Output name" value={action.output} onChange={(output) => onChange({ ...action, output })} />
+        </label>
       </div>
     );
   }

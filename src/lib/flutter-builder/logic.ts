@@ -66,6 +66,10 @@ export type Action =
    * Navigation turned off: the target replaces the whole back stack, as a tab switch does.
    */
   | { type: 'navigate'; page: string; args?: Record<string, ValueSource>; allowBack?: false }
+  /** Builds the current route and page parameters as a URL string for sharing or later navigation. */
+  | { type: 'generateCurrentPageLink'; output: string }
+  /** Invokes an explicitly named native MethodChannel; unsupported targets return a visible status string. */
+  | { type: 'methodChannel'; channel: string; method: string; output: string }
   | { type: 'back' }
   /** Open the page's start or end drawer, or close any open drawer. */
   | { type: 'openDrawer' } | { type: 'openEndDrawer' } | { type: 'closeDrawers' }
@@ -168,7 +172,7 @@ export const repeatableTypes = ['Column', 'Row', 'ListView', 'GridView', 'Wrap',
 /** Widgets that keep their own State field, so they cannot be repeated per item yet. */
 export const statefulTypes = ['TextField', 'Switch', 'SwitchListTile', 'Checkbox', 'CheckboxListTile', 'Slider', 'CountController', 'RatingBar', 'Dropdown', 'RadioButton', 'ChoiceChips', 'CheckboxGroup', 'Form', 'PageView', 'Carousel', 'Timer', 'Calendar', 'PinCode', 'Signature', 'DragTarget'];
 export const actionLabels: Record<ActionType, string> = {
-  navigate: 'Navigate to page', back: 'Navigate back', openDrawer: 'Open drawer', openEndDrawer: 'Open end drawer', closeDrawers: 'Close drawers', updateState: 'Update state', snackBar: 'Show snack bar', alertDialog: 'Show alert dialog', confirmDialog: 'Show confirm dialog', condition: 'Conditional (if / else)',
+  navigate: 'Navigate to page', generateCurrentPageLink: 'Generate current page link', methodChannel: 'Call native method channel', back: 'Navigate back', openDrawer: 'Open drawer', openEndDrawer: 'Open end drawer', closeDrawers: 'Close drawers', updateState: 'Update state', snackBar: 'Show snack bar', alertDialog: 'Show alert dialog', confirmDialog: 'Show confirm dialog', condition: 'Conditional (if / else)',
   validateForm: 'Validate form', setFormField: 'Set form field', resetFormField: 'Reset form field', apiCall: 'API call', callback: 'Execute callback', controlPageView: 'Control page view', controlTimer: 'Start, stop or reset timer', haptic: 'Haptic feedback', setLanguage: 'Set app language', pickDate: 'Pick a date or time', loop: 'Loop over a list', parallel: 'Run in parallel', animate: 'Widget animation',
   actionBlock: 'Execute action block', customAction: 'Run custom code action',
 };
@@ -515,6 +519,8 @@ function checkActions(checker: Checker, actions: unknown, depth: number, allowEm
     checkAction(checker, action, depth);
     if (action.type === 'confirmDialog') checker.outputs.set(action.output, 'bool');
     if (action.type === 'pickDate') checker.outputs.set(action.output, 'String');
+    if (action.type === 'generateCurrentPageLink') checker.outputs.set(action.output, 'String');
+    if (action.type === 'methodChannel') checker.outputs.set(action.output, 'String');
     if (action.type === 'apiCall') checker.outputs.set(action.output, { call: action.call });
     if (action.type === 'actionBlock' && action.output) checker.outputs.set(action.output, findBlock(checker.document, checker.page, action.block)!.block.returns!.type);
     if (action.type === 'customAction' && action.output) checker.outputs.set(action.output, checker.document.customActions!.find((entry) => entry.id === action.action)!.returns!);
@@ -544,6 +550,16 @@ function checkAction(checker: Checker, action: Action, depth: number) {
       if (missing) fail(`Navigate to ${target.name} must pass ${missing.name}, a required ${missing.type} parameter.`);
       return;
     }
+    case 'generateCurrentPageLink':
+      if (Object.keys(action).length !== 2) fail('A Generate current page link action is invalid.');
+      checkOutputName(checker, action.output);
+      return;
+    case 'methodChannel':
+      if (Object.keys(action).length !== 4) fail('A MethodChannel action is invalid.');
+      if (typeof action.channel !== 'string' || !/^[A-Za-z0-9_.\-/]{1,128}$/.test(action.channel)) fail('The MethodChannel name must use 1–128 safe channel characters.');
+      if (typeof action.method !== 'string' || !/^[a-z][A-Za-z0-9_]{0,63}$/.test(action.method)) fail('The native method must start lowercase and use letters, numbers or underscores.');
+      checkOutputName(checker, action.output);
+      return;
     case 'back':
       if (Object.keys(action).length !== 1) fail('A Navigate back action is invalid.');
       return;

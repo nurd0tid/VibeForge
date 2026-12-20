@@ -330,7 +330,7 @@ function makeFlutterDevices({ getUserData, chooseDirectory, invoke = execute, pl
     try {
       const configured = readPayload(await successful(command(sdk, ['config', '--machine'], signal, 8000)))['android-sdk'];
       roots.push(configured);
-    } catch (error) {
+    } catch {
       signal.throwIfAborted();
     }
     const home = os.homedir();

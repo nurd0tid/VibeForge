@@ -69,6 +69,10 @@ await journeys('Finance Builder', launchWorkspace({ project, shots }), async (dr
     select.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   })()`);
+  const fill = async (label, value) => {
+    await click(await center(`[aria-label=${JSON.stringify(label)}]`));
+    await replaceFocused(value);
+  };
   const started = Date.now();
   // The centre of a button once its position has stopped moving and it is the topmost element there: the
   // inspector lays out in several passes after a page opens, and a click computed mid-layout lands beside it.
@@ -143,6 +147,23 @@ await journeys('Finance Builder', launchWorkspace({ project, shots }), async (dr
   assert.match(await fs.readFile(path.join(project, 'pubspec.yaml'), 'utf8'), /\n {2}assets:\n {4}- assets\/vibeforge\//);
   await click(await centerOfText('[role="dialog"] button', 'Done'));
   pass(`add Home, Live Chart and Deposit from the design through "Add pages from Design Studio" (${Object.keys(doc.widgets).length} widgets: ${types.Text} Text, ${types.VectorPath} Vector, ${types.Row} Row, ${types.Column ?? 0} Column, 1 asset Image)`);
+
+  // Page properties expose the three top-level editors requested by the shell parity row.
+  await openPage('/home');
+  await waitFor(`!!document.querySelector('[role="tablist"][aria-label="Page properties"] button')`, 'page properties tabs');
+  await evaluate(`document.querySelector('[role="tablist"][aria-label="Page properties"] button')?.click()`);
+  await waitFor(`!!document.querySelector('#page-parameters [aria-label="New parameter variable name"]')`, 'Page Parameters editor');
+  await fill('New parameter variable name', 'probe');
+  await fill('New parameter variable initial value', 'window');
+  await click(await center('[aria-label="Add parameter variable"]'));
+  doc = await waitForDocument((d) => d.pages.find((candidate) => candidate.route === '/home')?.params?.some((variable) => variable.name === 'probe'), 'page parameter saved');
+  await click(await center('[aria-label="Delete parameter variable probe"]'));
+  doc = await waitForDocument((d) => !(d.pages.find((candidate) => candidate.route === '/home')?.params ?? []).some((variable) => variable.name === 'probe'), 'page parameter removed');
+  await evaluate(`([...document.querySelectorAll('[role="tablist"][aria-label="Page properties"] button')].find((button) => button.textContent.includes('Page Imports')))?.click()`);
+  await waitFor(`!!document.querySelector('#page-imports [data-page-imports]')`, 'Page Imports editor');
+  await evaluate(`([...document.querySelectorAll('[role="tablist"][aria-label="Page properties"] button')].find((button) => button.textContent.includes('Route Settings')))?.click()`);
+  await waitFor(`document.querySelector('#page-route input[name="route"]')?.value === '/home'`, 'Route Settings editor');
+  pass('page properties open Page Parameters, Page Imports and Route Settings; parameter edits persist and the route path is visible');
 
   // Make Home the start page, then delete the starter page — both in the page settings.
   await openPage('/home');

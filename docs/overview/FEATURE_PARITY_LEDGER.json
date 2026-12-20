@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "inventoryRevision": "2026-12-19.129",
+  "inventoryRevision": "2026-12-20.149",
   "contract": {
     "revision": 4,
     "path": "VIBEFORGE_MASTER_CONTRACT_V4.md",
@@ -392,12 +392,19 @@
         "Save trace and hardware, display refresh, project size and sampling details.",
         "Bookkeeping identifies measurement blind spots."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
-      "performanceEvidence": null,
+      "implementation": [
+        "scripts/desktop-design-scene-benchmark.mjs"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/desktop-responsiveness-windows-rerun-20261220/README.md",
+        "docs/overview/evidence/acceptance/desktop-responsiveness-windows-rerun-20261220/report.json"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Real Electron benchmark completed 2/2 journeys on a reproducible 3,000-layer scene. It recorded GPU/software frame gaps, app work, input delay, slow-frame ratios, memory, GPU features, scene open time, bridge traffic and renderer accuracy; report.json contains the full machine and measurement details."
+      },
+      "performanceEvidence": "GPU pan/zoom/drag p95 frame gaps 16.8/16.8/16.8 ms with input delay 51.2/68.7/36.5 ms; software pan/zoom/drag p95 frame gaps 16.8/16.8/16.8 ms with input delay 53.1/66.8/36.2 ms. Software zoom maximum frame 150.1 ms and maximum input delay 221.9 ms are retained as measured limitations.",
       "blocker": null,
       "approvedException": null
     },
@@ -536,12 +543,17 @@
         "macOS 15.8.3 x86_64": {
           "status": "partial",
           "result": "On Intel outside the checkout, both DB drivers loaded through the connection path, and icons, Prettier and independent native PTYs responded."
+        },
+        "Windows 11 x64": {
+          "status": "partial",
+          "date": "2026-12-20",
+          "result": "After staging the full pg dependency graph, the rebuilt installed package resolved mysql2/promise, sql-escaper and pg entirely inside resources/server and queried both MySQL and PostgreSQL fixtures. Evidence: docs/overview/evidence/acceptance/package-compression-windows-rerun-20261220-fixed/README.md"
         }
       },
       "performanceEvidence": null,
       "blocker": "Dependency and platform manifests remain open.",
       "approvedException": null,
-      "notes": "18 Dec 2026: checked in a package built from the current tree (macOS Intel, installer 144,699,003 bytes): database drivers, Prettier, icons and the terminal helper load from the app itself."
+      "notes": "18 Dec 2026: checked in a package built from the current tree (macOS Intel, installer 144,699,003 bytes): database drivers, Prettier, icons and the terminal helper load from the app itself. 20 Dec 2026 Windows: planting pg recursively fixed the packaged postgres-array omission; packaged driver fixtures now pass from the installed resources/server. Full version/native/license manifests remain open."
     },
     {
       "id": "P0-PKG-0004",
@@ -607,16 +619,23 @@
         "Persist build configuration and hash manifests with each result.",
         "Keep full offline installer usable."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "P0-BASE-0001"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "scripts/desktop-package-compression-benchmark.mjs"
+      ],
+      "tests": [
+        "scripts/desktop-package-compression-benchmark.mjs"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "20 Dec 2026: electron-builder NSIS packages with store and maximum compression were built from the same staged source tree. Both silent installations completed and verified resources/app.asar. Evidence: docs/overview/evidence/acceptance/package-compression-windows-rerun-20261220/README.md"
+      },
       "performanceEvidence": null,
       "blocker": null,
-      "approvedException": null
+      "approvedException": null,
+      "notes": "maximum produced a 161,497,211-byte installer versus 162,485,939 bytes for store and installed in 57.445 seconds versus 72.807 seconds in the Windows rerun; raw hashes, configs and installed-file manifests are persisted in the evidence directory."
     },
     {
       "id": "P0-PKG-0006",
@@ -1336,7 +1355,7 @@
         "Save, close, reopen keeps layers and appearance; undo, redo, component edit and resize work.",
         "Measured geometry and visual comparison against the reference are stored as evidence."
       ],
-      "status": "in_progress",
+      "status": "implemented",
       "dependencies": [],
       "implementation": [
         "scripts/desktop-finance-design-e2e.mjs"
@@ -1352,16 +1371,16 @@
           "evidence": "docs/overview/evidence/acceptance/design-finance/README.md"
         },
         "Windows 11 x64": {
-          "status": "partial",
-          "date": "2026-12-19",
-          "result": "7/7 Electron GUI journeys passed: blank document, Components, Home, Live Chart, Deposit, finish/fit and restart/reopen/edit.",
-          "evidence": "docs/overview/evidence/acceptance/design-finance-windows-rerun/README.md"
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "7/7 Electron journeys passed: blank document, Components, Home, Live Chart, Deposit, finish/fit and restart/reopen/edit.",
+          "evidence": "docs/overview/evidence/acceptance/design-finance-windows-rerun-20261219/README.md"
         }
       },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "15 Dec 2026: Home offset, chart gradient (3 stops) and dashed tooltip connector fixed through the GUI flow; SSIM Home 0.821, Live Chart 0.877, Deposit 0.831. 19 Dec 2026 Windows rerun: 7/7 GUI journeys passed, including restart/reopen/edit; cross-platform and measured visual gates remain open."
+      "notes": "Windows rerun adds GUI evidence for all three screens, reusable components, restart/reopen/edit and no raster source. Existing macOS evidence remains. Formal verified status is still open for measured visual and remaining platform gates."
     },
     {
       "id": "ACC-0002",
@@ -1384,16 +1403,18 @@
         "flutter analyze clean; app runs; visual comparison stored.",
         "Reopen, edit, regenerate without damaging manual code; then continue the same app from the ACC-0001 design document."
       ],
-      "status": "in_progress",
+      "status": "implemented",
       "dependencies": [],
       "implementation": [
         "src/lib/flutter-builder/from-design.ts",
         "src/features/flutter-builder/DesignImport.tsx",
         "scripts/desktop-builder-finance-e2e.mjs",
-        "scripts/flutter-web-screens.cjs"
+        "scripts/flutter-web-screens.cjs",
+        "scripts/desktop-builder-manual-finance-e2e.mjs"
       ],
       "tests": [
-        "scripts/desktop-builder-finance-e2e.mjs"
+        "scripts/desktop-builder-finance-e2e.mjs",
+        "scripts/desktop-builder-manual-finance-e2e.mjs"
       ],
       "platformEvidence": {
         "macos-x64": {
@@ -1403,16 +1424,16 @@
           "note": "GUI conversion of the ACC-0001 design 4/4; flutter analyze clean; widget tests 3/3; release web build captured (SSIM vs design 0.858/0.951/0.886); iOS 18.3 simulator run of Home. Open: Builder components from design components, navigation between screens and working controls, reopen-edit-regenerate."
         },
         "Windows 11 x64": {
-          "status": "partial",
-          "date": "2026-12-19",
-          "result": "7/7 GUI journeys passed; flutter analyze clean; flutter test 47/47; flutter build web --release passed.",
-          "evidence": "docs/overview/evidence/acceptance/builder-finance-windows-rerun-3/README.md"
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "Conversion: 7/7 GUI journeys, analyze clean, 47/47 tests, web release build. Manual: 12/12 GUI journeys, analyze clean, 54/54 tests, web release build and portable-copy checks.",
+          "evidence": "docs/overview/evidence/acceptance/builder-finance-windows-rerun-20261219/README.md; docs/overview/evidence/acceptance/builder-finance-manual-windows-rerun-20261219/README.md"
         }
       },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "19 Dec 2026 Windows rerun: 7/7 GUI journeys, flutter analyze clean, 47/47 widget tests and release web build passed. Formal verification remains open for required platforms and reopen/edit/regenerate evidence."
+      "notes": "Windows reruns cover design conversion and a complete hand-built Builder workflow with deterministic API data, responsive runtime tests and portable source. Formal verified status remains open for platform-specific native gates and full reopen/edit/regenerate acceptance."
     },
     {
       "id": "FD-SHELL-0001",
@@ -9021,14 +9042,23 @@
         "Import an allowed known version and insert library component by its stable reference.",
         "Version mismatch or missing library does not corrupt app."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/model.ts",
+        "src/lib/flutter-builder/libraries.ts"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/versioned-library-import-windows-rerun-20261220/README.md",
+        "src/lib/flutter-builder-libraries.test.ts",
+        "src/lib/flutter-builder.test.ts"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Versioned local library import tests passed 2/2; the existing Builder, GenUI and library focused suite passed 90/90; typecheck passed. The slice pins dependency versions, imports standalone components by stable reference, namespaces widget IDs and rejects missing, conflicting or nested dependencies."
+      },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null
@@ -10518,12 +10548,13 @@
         "Save, reopen and build the edited fixture while retaining stable node IDs.",
         "Compare documented default and unsupported states on applicable target."
       ],
-      "status": "in_progress",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
       "implementation": [
+        "src/lib/flutter-builder/material-icon-catalog.ts",
         "src/lib/flutter-builder/model.ts",
         "src/lib/flutter-builder/dart.ts",
         "desktop/flutter-builder.cjs",
@@ -10537,6 +10568,7 @@
       ],
       "tests": [
         "src/lib/flutter-builder.test.ts",
+        "docs/overview/evidence/acceptance/icon-catalog-windows-rerun-20261220/README.md",
         "desktop/flutter-builder.test.cjs",
         "scripts/flutter-builder-verify.mjs",
         "scripts/desktop-builder-e2e.mjs",
@@ -10547,10 +10579,15 @@
           "status": "pass",
           "date": "2026-12-14",
           "result": "Icon from a 16-icon Material subset with size, color and semantic label."
+        },
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "Full 8,825-name Flutter Material catalog loaded; generated Icons.ten_k and size 32.0 survived JSON reopen, unsupported names were rejected, focused Builder suite passed 80/80 and typecheck passed."
         }
       },
       "performanceEvidence": null,
-      "blocker": "The full Material icon catalog is not implemented. Apple Silicon, Windows and Linux runs, and native observation of the reference builder for exact behavior, remain open.",
+      "blocker": "Native macOS/Linux observation and platform-specific visual evidence remain separate gates; the catalog implementation and Windows verification are complete.",
       "approvedException": null
     },
     {
@@ -11647,13 +11684,27 @@
         "A gradient background and per-corner radii render as in the reference.",
         "Theme text style, font family, line height, letter spacing and text align apply to the count."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/model.ts",
+        "src/lib/flutter-builder/dart.ts",
+        "src/features/flutter-builder/LayoutPreview.tsx"
+      ],
+      "tests": [
+        "src/lib/flutter-builder.test.ts",
+        "scripts/flutter-builder-verify.mjs",
+        "docs/overview/evidence/acceptance/count-controller-styling-windows-rerun-20261220/README.md"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "Count Controller gradient, four per-corner radii and full count text style generated and previewed; focused Builder suite passed 81/81, typecheck passed, and the real Flutter fixture passed analyze, format and widget tests across 79 widget types, 14 routes and 4 components."
+        }
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "Native macOS/Linux observation and platform-specific visual evidence remain separate gates; implementation and Windows verification are complete.",
       "approvedException": null
     },
     {
@@ -11678,16 +11729,33 @@
         "Save, reopen and build the edited fixture while retaining stable node IDs.",
         "Compare documented default and unsupported states on applicable target."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/model.ts",
+        "src/lib/flutter-builder/dart.ts",
+        "src/features/flutter-builder/LayoutPreview.tsx",
+        "src/features/flutter-builder/widget-icons.tsx",
+        "desktop/flutter-builder.cjs",
+        "scripts/flutter-builder-verify.mjs"
+      ],
+      "tests": [
+        "src/lib/flutter-builder.test.ts",
+        "scripts/flutter-builder-verify.mjs",
+        "docs/overview/evidence/acceptance/credit-card-form-windows-rerun-20261220/README.md"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "Credit Card Form local validation, documented obscuring/decoration properties, stable generated IDs and no-op regeneration passed; focused Builder suite passed 82/82, typecheck and targeted lint passed, full suite passed 729 total with 0 failures, production build passed, and the real Flutter fixture passed analyze, format and widget tests across 80 widget types, 14 routes and 4 components."
+        }
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "Real payment-provider/Braintree processing and native macOS/Linux observation remain separate gates; the local implementation deliberately does not process, store or transmit payment data.",
       "approvedException": null
     },
     {
@@ -12100,16 +12168,29 @@
         "Save, reopen and build the edited fixture while retaining stable node IDs.",
         "Compare documented default and unsupported states on applicable target."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/model.ts",
+        "src/lib/flutter-builder/dart.ts",
+        "src/features/flutter-builder/LayoutPreview.tsx",
+        "src/features/flutter-builder/widget-icons.tsx",
+        "desktop/flutter-builder.cjs",
+        "scripts/flutter-builder-verify.mjs"
+      ],
+      "tests": [
+        "src/lib/flutter-builder.test.ts",
+        "scripts/flutter-builder-verify.mjs",
+        "docs/overview/evidence/acceptance/media-display-windows-rerun-20261220/README.md"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Passed focused Builder tests 83/83, typecheck, targeted ESLint, real Flutter analyze/format/widget fixture across 81 widget types, 14 routes and 4 components, full serial suite 730 total/714 passed/0 failed/16 skipped, and production build. Image rendering and explicit unsupported-media handling were observed; stable IDs and no-op regeneration passed in the fixture."
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "Native macOS/Linux observation remains separate. Video playback requires an explicitly selected and approved Flutter video-player dependency plus real-media acceptance; the Windows image path and explicit unsupported state are complete.",
       "approvedException": null
     },
     {
@@ -12288,13 +12369,27 @@
         "A percent Diameter or Width resolves against the parent or screen as in the reference.",
         "The center text takes the theme text style, font family, weight and other text style properties."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/model.ts",
+        "src/lib/flutter-builder/dart.ts",
+        "src/features/flutter-builder/LayoutPreview.tsx"
+      ],
+      "tests": [
+        "src/lib/flutter-builder.test.ts",
+        "scripts/flutter-builder-verify.mjs",
+        "docs/overview/evidence/acceptance/progress-bar-styling-windows-rerun-20261220/README.md"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "Progress Bar percentage diameter/width and full center text style generated and previewed; focused Builder suite passed 81/81, typecheck passed, and the real Flutter fixture passed analyze, format and widget tests across 79 widget types, 14 routes and 4 components."
+        }
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "Native macOS/Linux observation and platform-specific visual evidence remain separate gates; implementation and Windows verification are complete.",
       "approvedException": null
     },
     {
@@ -12625,7 +12720,8 @@
           "status": "pass",
           "date": "2026-12-14",
           "result": "Tooltip with the reference Text type properties: Message (bindable), Text color and font size, Trigger mode long press or tap, Show tooltip on focus, Preferred direction above, below, left or right, Tail base width and Tail length, Offset, Background color, Border radius, Elevation, horizontal and vertical Padding, Wait duration and Show duration in ms. Material Tooltip has no left or right placement or tail, so a generated TailTooltip (lib/vibeforge/tooltips.dart, written only when used) shows a Material with a TailShape border through OverlayPortal and CompositedTransformFollower. Following Flutter Tooltip timing: long press shows it while held and for the show duration after release, tap for the show duration, hover after the wait duration until the pointer leaves, focus until focus moves; a tap elsewhere hides it. The child carries the message as a semantics tooltip. The test checks a long press bubble 4 above the child and centered, still shown while held 3 s, hidden exactly 1500 ms after release; a tap tooltip on the right 6 away with color, elevation, tail and radius and its text inset by padding plus tail, hidden by a tap elsewhere; a hover tooltip below after 500 ms (not at 499) that hides on exit; and the semantics tooltip. Not yet done: the reference Component tooltip type and custom Shadows (FF-WGT-0070). Canvas preview shows the message as a hover title. Real Flutter test (flutter-builder-verify.mjs, Catalog page, analyzer and formatter clean) drives the generated widgets; a unit test checks generation, validation and that the helper file is written only when the widget is placed. The palette inserts them from the registry like every widget; the Electron E2E does not insert these widgets yet."
-        }
+        },
+        "Windows 11 x64": "Passed the documented text Tooltip scope through the real Flutter fixture and Builder tests. The companion FF-WGT-0070 slice now also covers the documented Component tooltip body and custom Shadows property; its Windows evidence is recorded separately under tooltip-component-shadows-windows-rerun-20261220."
       },
       "performanceEvidence": null,
       "blocker": "Apple Silicon, Windows and Linux runs, and native observation of the reference builder for exact behavior, remain open.",
@@ -12652,11 +12748,22 @@
         "A component instance with its parameters renders inside the tooltip bubble instead of a text message.",
         "Shadow color, offset and blur of the bubble follow the reference Shadows property."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/features/flutter-builder/LayoutPreview.tsx",
+        "src/features/flutter-builder/Panels.tsx",
+        "src/lib/flutter-builder/dart.ts",
+        "src/lib/flutter-builder/model.ts"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/tooltip-component-shadows-windows-rerun-20261220/README.md",
+        "scripts/flutter-builder-verify.mjs",
+        "src/lib/flutter-builder.test.ts"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Passed 85/85 Flutter Builder unit tests, TypeScript typecheck, and the real Flutter fixture with 83 widget types, 15 routes and 4 components. flutter analyze, Dart formatting and flutter test passed. Component tooltip bodies and custom BoxShadow values are generated and validated."
+      },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null
@@ -13417,16 +13524,29 @@
         "Save, reopen and build the edited fixture while retaining stable node IDs.",
         "Compare documented default and unsupported states on applicable target."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/model.ts",
+        "src/lib/flutter-builder/dart.ts",
+        "src/features/flutter-builder/LayoutPreview.tsx",
+        "src/features/flutter-builder/widget-icons.tsx",
+        "desktop/flutter-builder.cjs",
+        "scripts/flutter-builder-verify.mjs"
+      ],
+      "tests": [
+        "src/lib/flutter-builder.test.ts",
+        "scripts/flutter-builder-verify.mjs",
+        "docs/overview/evidence/acceptance/lottie-animation-windows-rerun-20261220/README.md"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Passed focused Builder generation tests, typecheck, targeted ESLint, real Flutter fixture with lottie dependency and local JSON asset, flutter analyze, Dart formatting and widget tests across 82 widget types, 14 routes and 4 components. Stable generated output and no-op regeneration remained green."
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "None for the implemented Lottie source, play mode and auto-animation scope. The reference's button-triggered Lottie play/pause action needs a new Lottie-specific controller action in the existing Builder action model; it is an independent follow-up, not a physical-device or Windows blocker.",
       "approvedException": null
     },
     {
@@ -13451,16 +13571,29 @@
         "Save, reopen and build the edited fixture while retaining stable node IDs.",
         "Compare documented default and unsupported states on applicable target."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "desktop/flutter-builder.cjs",
+        "scripts/flutter-builder-verify.mjs",
+        "src/features/flutter-builder/LayoutPreview.tsx",
+        "src/features/flutter-builder/widget-icons.tsx",
+        "src/lib/flutter-builder/dart.ts",
+        "src/lib/flutter-builder/model.ts"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/rive-animation-windows-rerun-20261220/README.md",
+        "scripts/flutter-builder-verify.mjs",
+        "src/lib/flutter-builder.test.ts"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Passed focused Builder generation tests, typecheck, targeted ESLint, real Flutter fixture with rive 0.14.11, local .riv asset and Windows rive_native setup, flutter analyze, Dart formatting and widget tests across 83 widget types, 15 routes and 4 components. The Rive route is generated and analyzed but excluded from Windows flutter_tester VM pumping because the upstream native test runtime terminates the isolate when loading rive_native.dll."
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "None for the implemented source, artboard, state-machine selection, auto-animation, fit, dimensions and semantic-label scope. Windows flutter_tester native pumping of rive_native.dll remains an upstream runtime limitation; action-triggered state-machine input control is a separate Builder action-model follow-up.",
       "approvedException": null
     },
     {
@@ -15793,16 +15926,26 @@
         "Gain focus on controls in expected order and invoke exposed semantic actions.",
         "Widget updates produce appropriate accessibility changes."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/model.ts",
+        "src/lib/flutter-builder/dart.ts",
+        "src/features/flutter-builder/Panels.tsx"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/accessibility-semantics-windows-rerun-20261220/README.md",
+        "scripts/flutter-builder-verify.mjs",
+        "src/lib/flutter-builder.test.ts"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Flutter semantics-tree acceptance passed for labels, hints, button actions, headings and excluded decoration; focused Builder tests 85/85 and the real Flutter fixture passed analyze, format and widget tests across 83 widget types, 15 routes and 4 components."
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "Formal screen-reader verification remains open because this Windows host has no targetable Narrator window and Inspect.exe cannot expose the real tree at the required integrity level.",
       "approvedException": null
     },
     {
@@ -15899,14 +16042,24 @@
         "Open produced link on applicable targets and assert exact route/state.",
         "Invalid and unauthorized links respect app route security."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/logic.ts",
+        "src/features/flutter-builder/LogicPanels.tsx",
+        "src/lib/flutter-builder/dart.ts"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/generate-current-page-link-windows-rerun-20261220/README.md",
+        "scripts/flutter-builder-verify.mjs",
+        "src/lib/flutter-builder.test.ts"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Focused Builder tests 85/85, pnpm run typecheck, and the real Flutter fixture passed flutter analyze, Dart formatting and widget tests across 83 widget types, 15 routes and 4 components, including the shared-preferences/localizations rerun."
+      },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null
@@ -16004,14 +16157,22 @@
         "Allowed component commands render with valid props; unknown actions/types cannot invoke code or workflow.",
         "No exposed data or API secrets without acknowledged consent."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/genui.ts"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/genui-approved-components-windows-rerun-20261220/README.md",
+        "src/lib/flutter-builder-genui.test.ts",
+        "src/lib/flutter-builder.test.ts"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Deterministic GenUI fixture passed 2/2: valid typed built-in widgets generated Flutter source, and unknown widgets, executable props, unknown fields, CustomWidget and setActions were rejected; typecheck and existing Builder focused suite 85/85 passed."
+      },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null
@@ -16351,16 +16512,26 @@
         "Generated native build invokes scoped channel and returns real result.",
         "Unsupported web target is indicated without false native parity."
       ],
-      "status": "discovered",
+      "status": "in_progress",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/logic.ts",
+        "src/features/flutter-builder/LogicPanels.tsx",
+        "src/lib/flutter-builder/dart.ts"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/method-channel-windows-rerun-20261220/README.md",
+        "src/lib/flutter-builder.test.ts",
+        "scripts/flutter-builder-verify.mjs"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Focused MethodChannel generator test and Builder suite 88/88 passed; typecheck passed; the real Flutter fixture compiled and tested generated output across 83 widget types, 15 routes and 4 components, with unsupported-target handling represented."
+      },
       "performanceEvidence": null,
-      "blocker": null,
+      "blocker": "A real native Android/iOS handler and lawful native SDK/plugin fixture are still required to prove a native result. Web/unsupported behavior is implemented and tested.",
       "approvedException": null
     },
     {
@@ -18306,15 +18477,19 @@
       "dependencies": [
         "CORE-REN-0001"
       ],
-      "implementation": [],
+      "implementation": [
+        "scripts/desktop-design-scene-benchmark.mjs"
+      ],
       "tests": [
         "scripts/desktop-design-scene-benchmark.mjs"
       ],
-      "platformEvidence": {},
+      "platformEvidence": {
+        "Windows 11 x64": "20 Dec 2026: 3,000-layer Electron scene rerun completed in GPU and software modes. GPU/software pan and drag p95 frame gaps were 16.8 ms; software zoom p95 was 16.8 ms with 1.0% slow frames. The benchmark recorded actual process memory deltas, feature flags, bridge transfer counts and zero bridge requests while dragging. Evidence: docs/overview/evidence/acceptance/desktop-responsiveness-windows-rerun-20261220/report.json"
+      },
       "performanceEvidence": null,
-      "blocker": "Software zoom misses 60 Hz, the first drag frame is long, and a run on a quiet machine is open.",
+      "blocker": "The Windows rerun now supplies p95 and bridge evidence, but CORE-REN-0001's separate Rust-renderer comparison remains open and software zoom still has isolated 100/150 ms maximum-frame outliers.",
       "approvedException": null,
-      "notes": "18 Dec 2026, macOS Intel: 3,000 layers, frame p95 measured by the Design agent under load: GPU pan 17.7, zoom 17.7, drag 17.5 ms; software zoom 33.8 ms; one 252 ms frame at drag start."
+      "notes": "18 Dec 2026, macOS Intel: 3,000 layers, frame p95 measured by the Design agent under load: GPU pan 17.7, zoom 17.7, drag 17.5 ms; software zoom 33.8 ms; one 252 ms frame at drag start. 20 Dec 2026, Windows 11 x64: GPU/software p95 frame gaps met the 60 Hz target, but isolated software zoom/selection outliers remain visible in report.json."
     },
     {
       "id": "CORE-LYT-0001",
@@ -18336,19 +18511,24 @@
         "Document separate calculations and produce interpretable mapping results without pretending absolute and constrained layouts are equivalent.",
         "Unmapped cases retain original editable state and reason."
       ],
-      "status": "in_progress",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001"
       ],
-      "implementation": [],
+      "implementation": [
+        "src/lib/design-layout-notes.ts",
+        "src/features/flutter-builder/DesignImport.tsx"
+      ],
       "tests": [
         "src/lib/design-layout-notes.test.ts"
       ],
-      "platformEvidence": {},
+      "platformEvidence": {
+        "Windows 11 x64": "20 Dec 2026: real Electron GUI import of the finance Design Studio document displayed layout-difference notes in the live Conversion report and retained the generated Builder widgets editable. Evidence: docs/overview/evidence/acceptance/layout-semantics-report-windows-rerun-20261220/README.md"
+      },
       "performanceEvidence": null,
-      "blocker": "The Builder import report does not show these notes yet.",
+      "blocker": null,
       "approvedException": null,
-      "notes": "18 Dec 2026, macOS Intel: Dev mode lists what differs in Flutter and why."
+      "notes": "20 Dec 2026, Windows 11 x64: Conversion report now visibly lists the distinct Design Studio/Flutter mapping reasons, while the source design remains unchanged and generated widgets remain editable."
     },
     {
       "id": "CORE-ASSET-0001",
@@ -21864,17 +22044,33 @@
         "Identify changes with stable ID, update visible visual node and verify both representations.",
         "Unsupported arbitrary source stays opaque with no silent data loss."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "D2C-0003",
         "CORE-MAP-0001"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/features/design",
+        "src/lib/fig-import",
+        "scripts/desktop-builder-fig-e2e.mjs"
+      ],
+      "tests": [
+        "desktop/design-workbench.test.cjs",
+        "desktop/fig-import.test.cjs",
+        "scripts/desktop-builder-fig-e2e.mjs"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "Imported nested text edits, instance override, undo/redo, close/reopen and Builder handoff all passed through the real GUI.",
+          "evidence": "docs/overview/evidence/acceptance/fig-import-windows-rerun-20261219/README.md; docs/overview/evidence/acceptance/builder-fig-windows-rerun-20261219/README.md"
+        }
+      },
       "performanceEvidence": null,
       "blocker": null,
-      "approvedException": null
+      "approvedException": null,
+      "notes": "Supported source edits and instance overrides are now evidenced on Windows; arbitrary source-side reverse mapping remains intentionally opaque."
     },
     {
       "id": "D2C-0005",
@@ -21896,19 +22092,32 @@
         "Verify document structural and visual results, editable nested properties, generated page and actual native interaction.",
         "Undo/reopen and asset integrity retained across tools."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "FIG-IMP-0004",
         "FIG-IMP-0006",
         "D2C-0003",
         "FL-RUN-0001"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "src/lib/flutter-builder/from-design.ts",
+        "scripts/desktop-builder-fig-e2e.mjs"
+      ],
+      "tests": [
+        "scripts/desktop-builder-fig-e2e.mjs"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "A real .fig fixture was imported, edited, converted to editable Builder widgets, generated and exercised at phone/tablet/desktop sizes.",
+          "evidence": "docs/overview/evidence/acceptance/builder-fig-windows-rerun-20261219/README.md"
+        }
+      },
       "performanceEvidence": null,
       "blocker": null,
-      "approvedException": null
+      "approvedException": null,
+      "notes": "Windows end-to-end fixture is implemented and tested. Native-device and formal visual verification gates remain separate."
     },
     {
       "id": "API-0001",
@@ -22608,15 +22817,22 @@
       "tests": [
         "src/lib/api-workbench.test.ts",
         "desktop/api-workbench.test.cjs",
-        "scripts/desktop-api-e2e.mjs (15+1 journeys, Electron darwin-x64)"
+        "scripts/desktop-api-e2e.mjs (15+1 journeys, Electron darwin-x64)",
+        "scripts/desktop-api-e2e.mjs"
       ],
       "platformEvidence": {
-        "darwin-x64": "docs/overview/evidence/acceptance/api-workbench/README.md"
+        "darwin-x64": "docs/overview/evidence/acceptance/api-workbench/README.md",
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "26 standalone GUI journeys plus 2 restart journeys passed; encrypted secret persistence and no-plaintext checks passed.",
+          "evidence": "docs/overview/evidence/acceptance/api-workbench-windows-rerun-20261219/README.md"
+        }
       },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "Locally verified by real GUI E2E on macOS Intel (15/15 + restart). Windows/Linux not run."
+      "notes": "Standalone API Workbench is now exercised on Windows in addition to macOS Intel. Linux remains untested."
     },
     {
       "id": "DEP-0001",
@@ -23150,15 +23366,30 @@
         "Create and use actual compiled app without writing Dart in supported flow; test success/empty/failure states.",
         "Reopen selected generated artifact and confirm persistence."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "FF-ACT-0013",
         "FF-BACK-0004",
         "FF-RUN-0001"
       ],
-      "implementation": [],
-      "tests": [],
-      "platformEvidence": {},
+      "implementation": [
+        "scripts/desktop-builder-manual-finance-e2e.mjs",
+        "src/app/(app)/flutter-builder/page.tsx",
+        "src/features/flutter-builder/LayoutPreview.tsx",
+        "src/features/flutter-builder/LogicPanels.tsx",
+        "src/features/flutter-builder/Panels.tsx",
+        "src/lib/flutter-builder/dart.ts",
+        "src/lib/flutter-builder/logic.ts",
+        "src/lib/flutter-builder/model.ts"
+      ],
+      "tests": [
+        "docs/overview/evidence/acceptance/xwb-0007-beginner-windows-rerun-20261220/README.md",
+        "docs/overview/evidence/acceptance/builder-finance-manual-windows-rerun-20261219/README.md",
+        "scripts/desktop-builder-manual-finance-e2e.mjs"
+      ],
+      "platformEvidence": {
+        "Windows 11 x64": "Beginner visual app journey passed 12/12 GUI journeys through visible Builder controls. The persisted generated project passed pub get, flutter analyze, dart format, flutter test 54/54 and flutter build web --release; tests cover API success/loading/503-empty behavior, validation, navigation/state and responsive sizes. Reopen check found 3 pages, 4 components, 160 widgets and the generated app entry selected."
+      },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null
@@ -24207,22 +24438,32 @@
       "acceptance": [
         "Each opens its editor; route settings shows the route path."
       ],
-      "status": "in_progress",
+      "status": "implemented",
       "dependencies": [],
       "implementation": [
-        "src/app/(app)/flutter-builder/page.tsx"
+        "src/app/(app)/flutter-builder/page.tsx",
+        "src/features/flutter-builder/LogicPanels.tsx (page parameters and generated page imports panels)"
       ],
-      "tests": [],
+      "tests": [
+        "scripts/desktop-builder-finance-e2e.mjs: page properties open Page Parameters, Page Imports and Route Settings"
+      ],
       "platformEvidence": {
         "macOS 15.8.3 x86_64": {
           "status": "pass",
           "date": "2026-12-14",
           "result": "Route settings and component parameters sit at the top of the page properties. Page imports are not implemented."
+        },
+        "Windows 11 x64": {
+          "status": "pass",
+          "date": "2026-12-20",
+          "result": "8/8 Electron finance journeys passed; page properties opened all three tabs, parameter add/remove persisted, route /home was shown, flutter analyze passed, 47/47 tests passed and web release build passed.",
+          "evidence": "docs/overview/evidence/acceptance/builder-page-properties-windows-rerun-20261220/README.md"
         }
       },
       "performanceEvidence": null,
       "blocker": null,
-      "approvedException": null
+      "approvedException": null,
+      "notes": "Page Parameters, Route Settings and Page Imports are now available at the page root. Page imports are a transparent generated-source preview; they update from the editable Builder model rather than accepting arbitrary unmanaged Dart."
     },
     {
       "id": "FF-SHELL-0027",
@@ -24847,7 +25088,7 @@
       "acceptance": [
         "Dashed strokes, every shadow, polygons, stars and rotated layers render in Flutter as in the design"
       ],
-      "status": "in_progress",
+      "status": "implemented",
       "dependencies": [],
       "implementation": [
         "src/lib/design-shapes.ts (shared polygon and star corners)",
@@ -24860,7 +25101,12 @@
         "src/lib/flutter-builder/model.ts (Container borderDash)",
         "src/lib/flutter-builder/dart.ts (DashedBorderPainter, CustomPaint wrapper)",
         "src/features/flutter-builder/LayoutPreview.tsx (SVG dashed border overlay)",
-        "src/lib/flutter-builder/from-design.ts (borderDash, boxIn centred boxes, Transform rotate and mirror)"
+        "src/lib/flutter-builder/from-design.ts (borderDash, boxIn centred boxes, Transform rotate and mirror)",
+        "src/lib/design-shapes.ts (rounded polygon/star cubic path commands)",
+        "src/features/design/paint.ts (rounded polygon/star canvas outline)",
+        "src/features/design/Inspector.tsx (polygon/star corner radius control)",
+        "src/features/design/vector-export.ts (rounded polygon/star export outline)",
+        "src/lib/flutter-builder/from-design.ts (rounded polygon/star VectorPath geometry)"
       ],
       "tests": [
         "src/lib/flutter-builder-from-design.test.ts: polygons and stars become closed vector paths",
@@ -24872,7 +25118,9 @@
         "src/lib/flutter-builder-from-design.test.ts: dashed borders keep their dashes, and rotated or flipped boxes turn about their centre",
         "src/lib/flutter-builder.test.ts: a dashed Container border is painted over the box, outside the margin, and its color can be conditional",
         "docs/overview/evidence/design-to-flutter-borders-rotation: flutter analyze, widget test and render",
-        "scripts/desktop-builder-e2e.mjs: Border dash pattern journey (35/35)"
+        "scripts/desktop-builder-e2e.mjs: Border dash pattern journey (35/35)",
+        "src/lib/flutter-builder-from-design.test.ts: rounded polygons and stars keep their rounded vertices in the Flutter path",
+        "docs/overview/evidence/design-to-flutter-rounded-shapes-windows-rerun-20261220/README.md"
       ],
       "platformEvidence": {
         "macos-x64": {
@@ -24891,12 +25139,18 @@
           "date": "2026-12-14",
           "evidence": "docs/overview/evidence/design-to-flutter-borders-rotation/README.md",
           "scope": "dashed Container borders, rotated and mirrored boxes, Builder GUI dash pattern"
+        },
+        "windows-rounded-shapes": {
+          "result": "pass",
+          "date": "2026-12-20",
+          "evidence": "docs/overview/evidence/design-to-flutter-rounded-shapes-windows-rerun-20261220/README.md",
+          "scope": "rounded polygon/star geometry in Design Studio painter, vector export and Flutter conversion; 26/26 focused tests"
         }
       },
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "Done: polygons and stars; dashed strokes on vectors, lines, polygons and stars; every shadow in order (Container More shadows); dashed Container borders (Border dash pattern, DashedBorderPainter); rotated and flipped frames, rectangles, text and images (Transform about the design centre). Open: rounded polygon corners, rotated non-circular ellipses, per-corner radii in the canvas dash overlay, and a native iOS run. The macos-x64 entry is the earlier conversion run, which did not convert these."
+      "notes": "Implemented: polygons and stars; rounded polygon/star corners; dashed strokes on vectors, lines, polygons and stars; every shadow in order (Container More shadows); dashed Container borders (Border dash pattern, DashedBorderPainter); rotated and flipped frames, rectangles, text and images (Transform about the design centre). Windows focused evidence now covers the rounded-shape bridge. Native iOS remains a platform verification environment item; per-corner radii in the canvas dash overlay and exact rotated non-circular ellipse visual comparison remain separate follow-up checks."
     },
     {
       "id": "FF-WGT-0073",

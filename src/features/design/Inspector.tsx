@@ -257,7 +257,7 @@ export function Inspector({ node, parent, live, update, onPickImage, onRestoreIm
   onRestoreImage?: () => void;
   component?: ComponentActions;
 }) {
-  const rounded = ['frame', 'rectangle', 'component', 'instance'].includes(node.kind);
+  const rounded = ['frame', 'rectangle', 'component', 'instance', 'polygon', 'star'].includes(node.kind);
   const frameLike = node.kind === 'frame' || node.kind === 'component' || node.kind === 'instance';
   const inLayout = Boolean(parent?.layout);
   // A group's bounds follow its children; it has no paint, rotation or flip of its own.

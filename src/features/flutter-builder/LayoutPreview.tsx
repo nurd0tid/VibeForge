@@ -106,10 +106,11 @@ function paramValues(document: BuilderDocument, outer: Scope, componentId: strin
   }));
 }
 
-/** A Material icon from the registry's icon names, for page parts drawn outside `node`. */
-function IconOf({ name }: { name: string }) {
-  const Icon = iconMap[name as keyof typeof iconMap] ?? Star;
-  return <Icon size={20} aria-hidden />;
+/** A fast preview glyph. Unmapped Material names stay explicit instead of becoming a misleading Star. */
+function IconOf({ name, size = 20, label }: { name: string; size?: number; label?: string }) {
+  const Icon = iconMap[name as keyof typeof iconMap];
+  if (Icon) return <Icon size={size} aria-label={label} aria-hidden={label ? undefined : true} />;
+  return <span aria-label={label} aria-hidden={label ? undefined : true} style={{ fontSize: Math.min(size, 14), lineHeight: 1, maxWidth: size * 2, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>;
 }
 
 export function LayoutPreview({ document, page, selected, hint, issues, onSelect, viewport, insets = { top: 0, bottom: 0 }, keyboard = 0, assets }: {
@@ -337,6 +338,38 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
           </div>
         );
       }
+      case 'CreditCardForm': {
+        const borderColor = css(p.borderColor) ?? '#79747e';
+        const borderWidth = Number(p.borderWidth);
+        const fieldBorder = p.borderType === 'none' ? undefined : `${borderWidth}px solid ${borderColor}`;
+        const fieldStyle = {
+          minHeight: 48,
+          boxSizing: 'border-box' as const,
+          padding: `${Number(p.paddingY)}px ${Number(p.paddingX)}px`,
+          border: p.borderType === 'outline' ? fieldBorder : undefined,
+          borderBottom: p.borderType === 'underline' ? fieldBorder : undefined,
+          borderRadius: p.borderType === 'outline' ? cornersCss(p, 'borderRadius') : undefined,
+          background: p.filled ? (css(p.fillColor) ?? '#ffffff') : undefined,
+          color: css(p.textColor) ?? '#1d1b20',
+          fontSize: Number(p.fontSize),
+          fontWeight: Number(String(p.fontWeight).slice(1)),
+          fontFamily: p.fontFamily ? String(p.fontFamily) : undefined,
+          lineHeight: Number(p.lineHeight),
+          letterSpacing: Number(p.letterSpacing),
+          textAlign: (String(p.textAlign) === 'start' ? 'left' : String(p.textAlign) === 'end' ? 'right' : 'center') as CSSProperties['textAlign'],
+          width: '100%',
+        };
+        const field = (label: string, hidden: boolean) => <div style={fieldStyle}><span style={{ opacity: 0.85 }}>{label}</span>{hidden && <span aria-hidden style={{ marginLeft: 8, letterSpacing: 2 }}>••••</span>}</div>;
+        return (
+          <div {...props} style={{ ...frame, alignSelf: 'stretch', display: 'flex', flexDirection: 'column', gap: Number(p.lineSpacing) }}>
+            {field('Card number', p.obscureCardNumber === true)}
+            <div style={{ display: 'flex', gap: Number(p.lineSpacing) }}>
+              <div style={{ flex: 1 }}>{field('Expiration date', false)}</div>
+              <div style={{ flex: 1 }}>{field('CVV', p.obscureCvv === true)}</div>
+            </div>
+          </div>
+        );
+      }
       case 'Switch': case 'SwitchListTile': {
         const on = p.initialValue === true;
         const track = <span aria-hidden style={{ width: 52, height: 32, borderRadius: 16, flexShrink: 0, boxSizing: 'border-box', background: on ? css(p.activeTrackColor) ?? '#3f51b5' : '#e7e0ec', border: on ? undefined : '2px solid #79747e', display: 'flex', alignItems: 'center', justifyContent: on ? 'flex-end' : 'flex-start', padding: 4 }}><span style={{ width: on ? 24 : 16, height: on ? 24 : 16, borderRadius: 12, background: on ? '#fff' : '#79747e' }} /></span>;
@@ -380,12 +413,18 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
         const circle = p.shape === 'circle';
         const icon = { remove: '−', add: '+' } as Record<string, string>;
         const iconStyle = { fontSize: Number(p.iconSize), color: css(p.iconColor) ?? '#1D1B20', width: 48, textAlign: 'center' as const };
+        const countTextStyle = {
+          color: css(p.textColor) ?? '#1D1B20', fontSize: Number(p.fontSize), fontWeight: Number(String(p.fontWeight).slice(1)),
+          fontFamily: p.fontFamily ? String(p.fontFamily) : undefined, lineHeight: num(p.lineHeight), letterSpacing: Number(p.letterSpacing),
+          textAlign: String(p.textAlign ?? 'center') as CSSProperties['textAlign'],
+        };
         return (
           <div {...props} style={{ ...frame, width: Number(p.width), height: Number(p.height), flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: css(p.fillColor) ?? '#FFFFFF',
-            border: Number(p.borderWidth) > 0 ? `${Number(p.borderWidth)}px solid ${css(p.borderColor) ?? '#79747E'}` : undefined, borderRadius: circle ? '50%' : Number(p.borderRadius), boxSizing: 'border-box', overflow: 'hidden',
+            backgroundImage: gradientCss(p), border: Number(p.borderWidth) > 0 ? `${Number(p.borderWidth)}px solid ${css(p.borderColor) ?? '#79747E'}` : undefined,
+            borderRadius: circle ? '50%' : cornersCss(p, 'borderRadius'), boxSizing: 'border-box', overflow: 'hidden',
             boxShadow: Number(p.elevation) > 0 ? `0 ${Math.min(6, Number(p.elevation))}px ${Math.min(12, Number(p.elevation) * 2)}px rgba(0,0,0,.25)` : undefined }}>
             <span style={iconStyle}>{icon[String(p.decrementIcon)] ?? String(p.decrementIcon)}</span>
-            <span style={{ color: css(p.textColor) ?? '#1D1B20', fontSize: Number(p.fontSize), fontWeight: Number(String(p.fontWeight).slice(1)) }}>{widget.bindings?.initialValue ? `{${widget.bindings.initialValue.name}}` : String(p.initialValue)}</span>
+            <span style={countTextStyle}>{widget.bindings?.initialValue ? `{${widget.bindings.initialValue.name}}` : String(p.initialValue)}</span>
             <span style={iconStyle}>{icon[String(p.incrementIcon)] ?? String(p.incrementIcon)}</span>
           </div>
         );
@@ -433,8 +472,7 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
           }}>{String(p.text)}</span>
         );
       case 'Icon': {
-        const Icon = iconMap[p.icon as keyof typeof iconMap] ?? Star;
-        return <span {...props} style={{ ...frame, display: 'inline-flex', color: css(p.color) ?? '#49454f' }}><Icon size={Number(p.size)} aria-label={String(p.semanticLabel || p.icon)} /></span>;
+        return <span {...props} style={{ ...frame, display: 'inline-flex', color: css(p.color) ?? '#49454f' }}><IconOf name={String(p.icon)} size={Number(p.size)} label={String(p.semanticLabel || p.icon)} /></span>;
       }
       case 'Image': {
         const url = p.source === 'asset' ? assets?.get(String(p.asset)) : undefined;
@@ -458,6 +496,43 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
         return (
           <div {...props} style={{ ...frame, width: num(p.width) ?? '100%', height: num(p.height) ?? 120, background: '#e7e0ec', display: 'grid', placeItems: 'center', color: '#625b71', fontSize: 11, overflow: 'hidden' }}>
             <span style={{ display: 'grid', placeItems: 'center', gap: 4, padding: 4, textAlign: 'center' }}><ImageIcon size={20} />{p.source === 'asset' ? `Asset ${String(p.asset)} (loading or missing)` : 'Network image (shown in Flutter Web)'}</span>
+          </div>
+        );
+      }
+      case 'MediaDisplay': {
+        const path = String(p.mediaPath ?? '').trim();
+        const looksLikeVideo = /\.(mp4|mov|webm|m3u8|avi|mkv)(\?.*)?$/i.test(path);
+        const unsupported = p.mediaType === 'video' || p.mediaType === 'unsupported' || (p.mediaType === 'auto' && looksLikeVideo);
+        const unsupportedText = p.mediaType === 'video' || looksLikeVideo ? 'Video media needs a player integration' : 'Unsupported media type';
+        if (unsupported || !path) {
+          return <div {...props} style={{ ...frame, width: num(p.width) ?? '100%', height: num(p.height) ?? 120, display: 'grid', placeItems: 'center', padding: 12, boxSizing: 'border-box', background: '#f1f0f4', border: '1px solid #79747e', borderRadius: num(p.borderRadius), color: '#49454f', textAlign: 'center' }}>{path ? unsupportedText : 'No media path'}</div>;
+        }
+        return (
+          <div {...props} style={{ ...frame, width: num(p.width) ?? '100%', height: num(p.height) ?? 120, overflow: 'hidden', borderRadius: num(p.borderRadius), background: '#e7e0ec' }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={path} alt={String(p.semanticLabel || '')} draggable={false} style={{ width: '100%', height: '100%', display: 'block', objectFit: p.fit === 'fitWidth' || p.fit === 'fitHeight' ? 'contain' : p.fit === 'none' ? 'none' : (p.fit as CSSProperties['objectFit']), objectPosition: imagePosition(p.alignment) }} />
+          </div>
+        );
+      }
+      case 'LottieAnimation': {
+        const path = String(p.path ?? '').trim();
+        const source = String(p.source ?? 'network');
+        const mode = String(p.animationType ?? 'loop');
+        const state = p.autoAnimate === false ? 'Paused on first frame' : mode === 'once' ? 'Plays once' : mode === 'boomerang' ? 'Loops forward and backward' : 'Loops continuously';
+        return (
+          <div {...props} data-lottie-source={source} data-lottie-mode={mode} style={{ ...frame, width: num(p.width) ?? '100%', height: num(p.height) ?? 120, display: 'grid', placeItems: 'center', padding: 12, boxSizing: 'border-box', background: '#f1f0f4', border: '1px solid #79747e', borderRadius: 8, color: '#49454f', textAlign: 'center' }}>
+            <div><strong>Lottie animation</strong><br />{path || 'No animation path'}<br /><small>{state} · {source === 'asset' ? 'asset' : 'network'} source</small></div>
+          </div>
+        );
+      }
+      case 'RiveAnimation': {
+        const path = String(p.path ?? '').trim();
+        const source = String(p.source ?? 'network');
+        const stateMachine = String(p.stateMachine ?? '').trim();
+        const state = p.autoAnimate === false ? 'Paused' : 'Auto animating';
+        return (
+          <div {...props} data-rive-source={source} data-rive-state-machine={stateMachine || undefined} style={{ ...frame, width: num(p.width) ?? '100%', height: num(p.height) ?? 120, display: 'grid', placeItems: 'center', padding: 12, boxSizing: 'border-box', background: '#f1f0f4', border: '1px solid #79747e', borderRadius: 8, color: '#49454f', textAlign: 'center' }}>
+            <div><strong>Rive animation</strong><br />{path || 'No animation path'}<br /><small>{state} · {source === 'asset' ? 'asset' : 'network'} source{stateMachine ? ` · ${stateMachine}` : ''}</small></div>
           </div>
         );
       }
@@ -544,11 +619,12 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
         const fill = css(p.progressColor) ?? '#6750A4';
         const track = css(p.backgroundColor) ?? '#E7E0EC';
         const thick = Number(p.thickness);
-        const text = label && <span style={{ position: 'absolute', color: css(p.textColor) ?? '#1D1B20', fontSize: Number(p.fontSize) }}>{label}</span>;
+        const text = label && <span style={{ position: 'absolute', color: css(p.textColor) ?? '#1D1B20', fontSize: Number(p.fontSize), fontWeight: Number(String(p.fontWeight ?? 'w400').slice(1)) || 400, fontFamily: p.fontFamily ? String(p.fontFamily) : undefined, lineHeight: num(p.lineHeight), letterSpacing: Number(p.letterSpacing), textAlign: String(p.textAlign ?? 'center') as CSSProperties['textAlign'] }}>{label}</span>;
         if (p.shape === 'linear') {
           const radius = Number(p.endRadius);
+          const width = p.widthPercent !== null && p.widthPercent !== undefined ? `${Number(p.widthPercent)}%` : num(p.width) ?? '100%';
           return (
-            <div {...props} data-progress={value} style={{ ...frame, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', alignSelf: p.width === null ? 'stretch' : 'flex-start', width: num(p.width), height: thick }}>
+            <div {...props} data-progress={value} style={{ ...frame, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', alignSelf: width === '100%' ? 'stretch' : 'flex-start', width, height: thick }}>
               <div style={{ position: 'absolute', inset: 0, borderRadius: radius, background: track, overflow: 'hidden' }}>
                 <div style={{ width: `${value * 100}%`, height: '100%', borderRadius: radius, background: fill }} />
               </div>
@@ -556,7 +632,7 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
             </div>
           );
         }
-        const size = Number(p.diameter);
+        const size = p.diameterPercent !== null && p.diameterPercent !== undefined ? frameWidth * Number(p.diameterPercent) / 100 : Number(p.diameter);
         const r = (size - thick) / 2;
         const circumference = 2 * Math.PI * r;
         return (
@@ -606,9 +682,11 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
       }
       case 'Tooltip': {
         const message = widget.bindings?.message ? `{${widget.bindings.message.name}}` : String(p.message);
+        const component = p.tooltipType === 'component' ? document.components?.find((candidate) => candidate.id === p.component) : undefined;
         return (
           <div {...props} title={message} data-tooltip-direction={String(p.direction)} style={{ ...frame, display: 'flex', flexDirection: 'column', alignSelf: 'flex-start' }}>
             {kids()}
+            {component && <div data-tooltip-component style={{ marginTop: 4, border: '1px dashed #7c6fd6', borderRadius: 6, padding: 6, color: '#4b3fa8', fontSize: 11 }}>Tooltip component · {component.name}</div>}
           </div>
         );
       }
@@ -645,7 +723,7 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
         const fill = off ? css(p.disabledBackgroundColor) ?? (variant === 'filled' || variant === 'elevated' ? '#1d1b201f' : 'transparent') : css(p.backgroundColor) ?? (filled ? '#3f51b5' : variant === 'elevated' ? '#f7f2fa' : 'transparent');
         const ink = off ? css(p.disabledForegroundColor) ?? '#1d1b2061' : css(p.foregroundColor) ?? (filled ? '#fff' : '#3f51b5');
         const elevation = num(p.elevation) ?? (variant === 'elevated' ? 1 : 0);
-        const IconGlyph = p.icon && p.icon !== 'none' ? iconMap[p.icon as keyof typeof iconMap] ?? Star : undefined;
+        const iconName = p.icon && p.icon !== 'none' ? String(p.icon) : undefined;
         return (
           <span {...props} role="button" aria-disabled={off || undefined} style={{
             ...frame, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxSizing: 'border-box',
@@ -654,7 +732,7 @@ export function LayoutPreview({ document, page, selected, hint, issues, onSelect
             fontSize: num(p.fontSize) ?? 14, fontWeight: Number(String(p.fontWeight).slice(1)), whiteSpace: 'nowrap', background: fill, color: ink,
             border: p.borderColor ? `${Number(p.borderWidth)}px solid ${css(p.borderColor)}` : variant === 'outlined' ? '1px solid #79747e' : undefined,
             boxShadow: frame.boxShadow ?? (elevation > 0 && !off ? `0 ${Math.min(8, elevation)}px ${Math.min(16, elevation * 2)}px rgba(0,0,0,.25)` : undefined),
-          }}>{IconGlyph && <IconGlyph size={18} aria-hidden />}{String(p.label)}</span>
+          }}>{iconName && <IconOf name={iconName} size={18} />}{String(p.label)}</span>
         );
       }
       case 'CustomWidget': {

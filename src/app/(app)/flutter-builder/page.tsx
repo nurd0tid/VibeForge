@@ -19,7 +19,7 @@ import { VersionsDialog } from '@/features/flutter-builder/VersionsDialog';
 import { PlatformSettings } from '@/features/flutter-builder/PlatformSettings';
 import { builderBridge, builderRequest, type BuilderView, type GenerateResult, type MergeResolutions } from '@/features/flutter-builder/client';
 import { LayoutPreview } from '@/features/flutter-builder/LayoutPreview';
-import { ActionBlocksPanel, ActionsEditor, ComponentArgsEditor, QueryEditor, StatePanel } from '@/features/flutter-builder/LogicPanels';
+import { ActionBlocksPanel, ActionsEditor, ComponentArgsEditor, PageImportsPanel, PageParametersPanel, QueryEditor, StatePanel } from '@/features/flutter-builder/LogicPanels';
 import { ComponentCallbacks, ComponentProperties, ComponentSlots, ComponentsPanel, ExtractComponentDialog } from '@/features/flutter-builder/ComponentsPanel';
 import { ApiPanel } from '@/features/flutter-builder/ApiPanel';
 import { instanceTriggers, pageTriggers, repeatableTypes, widgetTriggers } from '@/lib/flutter-builder/logic';
@@ -42,7 +42,7 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { DeviceCanvas } from '@/features/flutter-builder/DeviceCanvas';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { WidgetIcon } from '@/features/flutter-builder/widget-icons';
-import { entryPoint, generate, needsNetwork } from '@/lib/flutter-builder/dart';
+import { entryPoint, generate, needsNetwork, pageIdentifiers } from '@/lib/flutter-builder/dart';
 import { FlutterDevicesPanel } from '@/features/flutter/DevicesPanel';
 import { flutterPlatforms, flutterRequest, type FlutterPlatform } from '@/features/flutter/devices';
 import { ReleaseBuild } from '@/features/flutter-builder/ReleaseBuild';
@@ -87,6 +87,7 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
   const [recording, setRecording] = useState<Recording>();
   const setRail = (id: RailId | 'issues' | 'settings') => { setRailSection(id); showPanel('left', true); setRecording(undefined); };
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('properties');
+  const [pagePropertiesPanel, setPagePropertiesPanel] = useState<'parameters' | 'route' | 'imports'>('route');
   const [propertyFilter, setPropertyFilter] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
   const [sideWidth, setSideWidth] = useSideWidth('flutterBuilder', builderSideLimits);
@@ -167,6 +168,12 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
   const shownDocument = useMemo(() => (document ? localized(document, language) : null), [document, language]);
   // The page or component being edited; a component is shaped like a page with its parameters.
   const page = (document && pageId ? findOwner(document, pageId) : undefined) ?? document?.pages.find((candidate) => candidate.id === document.startPageId);
+  const pageImports = useMemo(() => {
+    if (!document || !page || page.component) return [];
+    const file = pageIdentifiers(document.pages).get(page.id)?.file;
+    const source = file ? generate(document).find((candidate) => candidate.path === `lib/pages/${file}`)?.content : undefined;
+    return source?.split(/\r?\n/).filter((line) => line.trim().startsWith('import ')).map((line) => line.trim()) ?? [];
+  }, [document, page]);
   const busy = save.isPending || create.isPending || view.isFetching || codegen.isPending || review.isPending || undoCodegen.isPending || entry.isPending || dependency.isPending || widgetPreview.isPending;
   const error = view.error || save.error || create.error || codegen.error || review.error || undoCodegen.error || entry.error || dependency.error || widgetPreview.error;
   const selectedId = selected && document?.widgets[selected] ? selected : page?.rootId;
@@ -750,7 +757,18 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
                 </>
               )}
               {pageRoot && !page.component && (
-                <form key={`${page.id}:${document.revision}`} aria-label="Route settings" className="space-y-2 border-b border-border/70 p-3" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                <>
+                <div role="tablist" aria-label="Page properties" className="grid grid-cols-3 gap-1 border-b border-border/70 p-2">
+                  {(['parameters', 'route', 'imports'] as const).map((panel) => (
+                    <button key={panel} type="button" role="tab" aria-selected={pagePropertiesPanel === panel} aria-controls={`page-${panel}`} onClick={() => setPagePropertiesPanel(panel)}
+                      className="rounded-md px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-muted aria-selected:bg-primary/15 aria-selected:text-foreground">
+                      {panel === 'parameters' ? 'Page Parameters' : panel === 'route' ? 'Route Settings' : 'Page Imports'}
+                    </button>
+                  ))}
+                </div>
+                {pagePropertiesPanel === 'parameters' && <div id="page-parameters"><PageParametersPanel document={document} page={page} busy={busy} apply={apply} /></div>}
+                {pagePropertiesPanel === 'imports' && <div id="page-imports"><PageImportsPanel page={page} imports={pageImports} /></div>}
+                {pagePropertiesPanel === 'route' && <form key={`${page.id}:${document.revision}`} id="page-route" aria-label="Route settings" className="space-y-2 border-b border-border/70 p-3" onSubmit={(event: FormEvent<HTMLFormElement>) => {
                   event.preventDefault();
                   const data = new FormData(event.currentTarget);
                   apply([{ type: 'updatePage', id: page.id, name: String(data.get('name')).trim(), route: String(data.get('route')).trim() }]);
@@ -764,7 +782,8 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
                     <Button type="button" size="xs" variant="ghost" disabled={busy || pageCount === 1} aria-label="Delete page"
                       onClick={() => apply([{ type: 'removePage', id: page.id }], () => { setPageId(''); setSelected(undefined); })}><Trash2 className="size-3" />Delete</Button>
                   </div>
-                </form>
+                </form>}
+                </>
               )}
               {pageRoot && !page.component && <NavBarSettings key={`navbar:${page.id}:${document.revision}`} document={document} page={page} busy={busy} apply={(operations) => apply(operations)} />}
               {selectedId && (

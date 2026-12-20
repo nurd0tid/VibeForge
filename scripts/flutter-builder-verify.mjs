@@ -16,12 +16,15 @@ const require = createRequire(import.meta.url);
 const { makeFlutterBuilder, makeDartFormatter } = require('../desktop/flutter-builder.cjs');
 const keep = process.argv.includes('--keep');
 const flutter = process.env.FLUTTER ?? 'flutter';
+const flutterOptions = process.platform === 'win32' && /\.(?:bat|cmd)$/i.test(flutter)
+  ? { shell: true, windowsHide: true }
+  : {};
 const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-verify-'));
 const project = path.join(workspace, 'builder_fixture');
 
 function run(command, args, cwd = project) {
   const started = Date.now();
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' } });
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' }, ...flutterOptions });
   const output = `${result.stdout}\n${result.stderr}`.trim();
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (${result.status})\n${output.slice(-6000)}`);
   console.log(`PASS ${command} ${args.join(' ')} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
@@ -33,6 +36,10 @@ const next = () => `w${++id}`;
 
 try {
   run(flutter, ['create', '--suppress-analytics', '--org', 'dev.vibeforge.fixture', '--platforms', 'web', '--project-name', 'builder_fixture', project], workspace);
+  await fs.mkdir(path.join(project, 'assets', 'animations'), { recursive: true });
+  await fs.writeFile(path.join(project, 'assets', 'animations', 'loading.json'), JSON.stringify({ v: '5.7.0', fr: 30, ip: 0, op: 30, w: 100, h: 100, nm: 'fixture', ddd: 0, assets: [], layers: [] }));
+  const pubspec = await fs.readFile(path.join(project, 'pubspec.yaml'), 'utf8');
+  await fs.writeFile(path.join(project, 'pubspec.yaml'), pubspec.replace('  uses-material-design: true', '  uses-material-design: true\n  assets:\n    - assets/animations/'));
 
   // One page uses every registry widget; a second page proves navigation and back.
   let document = createDocument('Fixture "Shop" $1', next);
@@ -62,6 +69,9 @@ try {
     { type: 'updateProps', id: 'details-root', props: { backgroundColor: '#fff8e1', showAppBar: true, appBarTitle: 'Order details', appBarDefaultButton: false, safeArea: false } },
     { type: 'addWidget', id: 'details-col', widgetType: 'Column', parentId: 'details-root', props: { mainAxisAlignment: 'center' } },
     { type: 'addWidget', id: 'details-text', widgetType: 'Text', parentId: 'details-col', props: { text: 'Order #42' } },
+    { type: 'addWidget', id: 'media-image', widgetType: 'MediaDisplay', parentId: 'details-col', props: { mediaPath: 'https://example.com/fixture.jpg', mediaType: 'image', width: 180, height: 96, fit: 'contain', borderRadius: 8, semanticLabel: 'Fixture image' } },
+    { type: 'addWidget', id: 'media-video', widgetType: 'MediaDisplay', parentId: 'details-col', props: { mediaPath: 'https://example.com/fixture.mp4', mediaType: 'auto', width: 180, height: 96 } },
+    { type: 'addWidget', id: 'lottie', widgetType: 'LottieAnimation', parentId: 'details-col', props: { source: 'asset', path: 'assets/animations/loading.json', animationType: 'boomerang', autoAnimate: false, width: 120, height: 80, fit: 'contain', semanticLabel: 'Fixture loading animation' } },
     { type: 'addWidget', id: 'back', widgetType: 'Button', parentId: 'details-col', props: { label: 'Back', action: 'back', variant: 'outlined' } },
     // Page parameters: the plain On tap setting opens the page with defaults; a Navigate action passes typed values.
     { type: 'addVariable', scope: 'param', pageId: 'details', variable: { name: 'orderId', type: 'int', initial: 42 } },
@@ -129,6 +139,7 @@ try {
     { type: 'addWidget', id: 'email', widgetType: 'TextField', parentId: 'form-col', props: { label: 'Email', hint: 'you@example.com', keyboardType: 'emailAddress' } },
     { type: 'addWidget', id: 'password', widgetType: 'TextField', parentId: 'form-col', props: { label: 'Password', obscureText: true, initialValue: 'secret' } },
     { type: 'addWidget', id: 'notes', widgetType: 'TextField', parentId: 'form-col', props: { label: 'Notes', keyboardType: 'multiline', maxLines: null, enabled: false } },
+    { type: 'addWidget', id: 'credit-card', widgetType: 'CreditCardForm', parentId: 'form-col', props: { obscureCardNumber: true, obscureCvv: true, borderType: 'outline', borderRadius: 8, borderRadiusTopLeft: 12, borderRadiusBottomRight: 2 } },
     { type: 'addWidget', id: 'toggles', widgetType: 'Row', parentId: 'form-col' },
     { type: 'addWidget', id: 'switch', widgetType: 'Switch', parentId: 'toggles', props: { activeTrackColor: '#2e7d32' } },
     { type: 'addWidget', id: 'check', widgetType: 'Checkbox', parentId: 'toggles', props: { initialValue: true, activeColor: '#c62828' } },
@@ -327,6 +338,10 @@ try {
       { type: 'updateState', target: { scope: 'page', name: 'lastLiked' }, operation: 'set', value: { output: 'who' } },
       { type: 'updateState', target: { scope: 'page', name: 'likeTotal' }, operation: 'set', value: { output: 'total' } },
     ] },
+  ]);
+  document = applyOperations(document, [
+    { type: 'setActions', id: 'back', trigger: 'onTap', actions: [{ type: 'generateCurrentPageLink', output: 'currentLink' }, { type: 'snackBar', message: { output: 'currentLink' } }] },
+    { type: 'setActions', id: 'chip-text', trigger: 'onTap', actions: [{ type: 'methodChannel', channel: 'dev.vibeforge/native', method: 'getValue', output: 'nativeValue' }] },
   ]);
   document = applyOperations(document, [
     // Action blocks: App level blocks (a reusable confirm that returns its answer, and a sale recorder), a Page level block
@@ -582,6 +597,9 @@ try {
     { type: 'addWidget', id: 'photo-large', widgetType: 'Container', parentId: 'landing-root', props: { width: 300, height: 300, color: '#FF0000' } },
     { type: 'setHeroTag', id: 'photo-large', tag: 'photo' },
     { type: 'setActions', id: 'photo-small', trigger: 'onTap', actions: [{ type: 'navigate', page: 'landing' }] },
+    { type: 'addPage', id: 'rive', rootId: 'rive-root', name: 'Rive fixture', route: '/rive' },
+    { type: 'addWidget', id: 'rive-col', widgetType: 'Column', parentId: 'rive-root' },
+    { type: 'addWidget', id: 'rive-widget', widgetType: 'RiveAnimation', parentId: 'rive-col', props: { source: 'asset', path: 'assets/animations/loading.riv', stateMachine: 'button', autoAnimate: false, width: 120, height: 80, fit: 'contain', semanticLabel: 'Fixture Rive animation' } },
     // Cards that are swiped away, and headers that stick while their rows scroll.
     { type: 'addPage', id: 'decks', rootId: 'decks-root', name: 'Decks', route: '/decks' },
     { type: 'addWidget', id: 'decks-list', widgetType: 'ListView', parentId: 'decks-root' },
@@ -605,13 +623,31 @@ try {
   const used = new Set(Object.values(document.widgets).map((widget) => widget.type));
   assert.deepEqual(registry.map((def) => def.type).filter((type) => !used.has(type)), [], 'the fixture covers every registry widget');
 
-  const dart = spawnSync('which', ['dart'], { encoding: 'utf8' }).stdout.trim();
+  const flutterBinary = process.platform === 'win32'
+    ? (path.isAbsolute(flutter)
+      ? flutter
+      : (spawnSync('where.exe', [flutter], { encoding: 'utf8' }).stdout ?? '').split(/\r?\n/).find(Boolean) ?? flutter)
+    : flutter;
+  const dart = process.env.DART ?? (process.platform === 'win32'
+    ? path.join(path.dirname(flutterBinary), 'cache', 'dart-sdk', 'bin', 'dart.exe')
+    : spawnSync('which', ['dart'], { encoding: 'utf8' }).stdout.trim());
   const builder = makeFlutterBuilder({ formatter: makeDartFormatter(async () => dart) });
-  // The API client uses http, which is added from the local package cache.
+  // The API client and animation widgets use packages added explicitly to the disposable fixture.
   run(flutter, ['pub', 'add', 'http', '--offline', '--suppress-analytics']);
+  run(flutter, ['pub', 'add', 'lottie', '--suppress-analytics']);
+  run(flutter, ['pub', 'add', 'rive', '--suppress-analytics']);
+  if (process.platform === 'win32') {
+    // rive 0.14 uses a native Windows runtime; install it in the disposable fixture
+    // so the behavioral test exercises the real asset path instead of a missing DLL.
+    run(dart, ['run', 'rive_native:setup', '--verbose', '--clean', '--platform', 'windows']);
+  }
+  const riveCache = path.join(process.env.LOCALAPPDATA ?? '', 'Pub', 'Cache', 'hosted', 'pub.dev');
+  const riveFolder = (await fs.readdir(riveCache)).filter((name) => name.startsWith('rive-0.14.')).sort().at(-1);
+  assert.ok(riveFolder, 'the rive package cache is available for the local fixture');
+  await fs.copyFile(path.join(riveCache, riveFolder, 'example', 'assets', 'button.riv'), path.join(project, 'assets', 'animations', 'loading.riv'));
   const result = await builder.handle({ action: 'generate', projectPath: project, files: generate(document) });
   assert.ok('data' in result, result.error);
-  assert.equal(result.data.written.length, 50, JSON.stringify({ ...result.data, conflicts: result.data.conflicts?.map((entry) => entry.path) }));
+  assert.equal(result.data.written.length, 55, JSON.stringify({ ...result.data, conflicts: result.data.conflicts?.map((entry) => entry.path) }));
   assert.equal(result.data.formatted, true);
   const entry = await builder.handle({ action: 'useEntry', projectPath: project, content: entryPoint() });
   assert.ok(entry.data?.backup, 'the template main.dart was backed up');
@@ -850,6 +886,15 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('vf:split-box'))).width, closeTo((row.width - end.width) * 2 / 3, 0.5));
     final ratio = tester.getSize(find.byKey(const ValueKey('vf:ratio')));
     expect(ratio.width / ratio.height, closeTo(4, 0.01));
+    await tester.pumpWidget(MaterialApp(home: VibeForgeApp.pageFor('/orders')!));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vf:media-image')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vf:media-video')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vf:lottie')), findsOneWidget);
+    // The Rive page is generated and analyzed, but is kept off the VM test
+    // routes because rive_native's Windows flutter_tester runtime is native.
+    expect(VibeForgeApp.pageFor('/rive'), isNotNull);
+    expect(find.text('Unsupported media type: video'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1027,7 +1072,7 @@ void main() {
     expect(count('qty'), '4');
     expect(tester.getSize(key('qty')), const Size(160, 50));
     final box = tester.widget<CountControl>(key('qty'));
-    expect([box.fillColor, box.borderRadius, box.elevation, box.fontWeight, box.circle], [const Color(0xFFFFF3E0), 25, 1, FontWeight.w700, false]);
+    expect([box.fillColor, box.borderRadius, box.elevation, box.fontWeight, box.circle], [const Color(0xFFFFF3E0), BorderRadius.circular(25), 1, FontWeight.w700, false]);
     await tap(inside('qty', find.byTooltip('Increase')));
     expect(count('qty'), '5');
     expect(tester.widget<Text>(key('qty-seen')).data, '5');
@@ -1154,7 +1199,10 @@ void main() {
   });
 
   testWidgets('flippable cards turn over and expandables toggle by icon, header and body', (tester) async {
-    tester.view.physicalSize = const Size(400, 3000);
+    // Keep the whole catalog in the test viewport. On Windows Flutter's test
+    // binding reserves more scaffold space than the nominal view height,
+    // which otherwise leaves the flippable cards outside the hit-test area.
+    tester.view.physicalSize = const Size(400, 6000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: VibeForgeApp.pageFor('/catalog')!));
@@ -1162,7 +1210,7 @@ void main() {
     Finder key(String id) => find.byKey(ValueKey('vf:\$id'));
     int side(String id) => tester.widget<IndexedStack>(find.descendant(of: key(id), matching: find.byType(IndexedStack))).index!;
     Future<void> tap(Finder finder) async {
-      await tester.ensureVisible(finder);
+      await tester.scrollUntilVisible(finder.first, 200, maxScrolls: 50, scrollable: find.descendant(of: key('catalog-scroll'), matching: find.byType(Scrollable)).first);
       await tester.pumpAndSettle();
       await tester.tap(finder);
     }
@@ -1171,7 +1219,7 @@ void main() {
     expect(tester.getSize(key('flip')), const Size(80, 70));
     expect(find.text('flip front').hitTestable(), findsOneWidget);
     expect(tester.widget<FlipCard>(key('flip')).duration, const Duration(milliseconds: 300));
-    await tap(key('flip'));
+    await tap(find.text('flip front'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(side('flip'), 0, reason: 'still turning the front away');
@@ -1180,12 +1228,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('flip back').hitTestable(), findsOneWidget);
     expect(tester.getSize(key('flip')), const Size(80, 70));
-    await tap(key('flip'));
+    await tap(find.text('flip back'));
     await tester.pumpAndSettle();
     expect(side('flip'), 0);
     // Flip on tap off: a tap does nothing, but the card still turns from code, vertically. Edit back of card is canvas only.
     expect(side('flip-v'), 0);
-    await tap(key('flip-v'));
+    await tap(find.text('flip-v front'));
     await tester.pumpAndSettle();
     expect(side('flip-v'), 0);
     tester.state<FlipCardState>(key('flip-v')).flip();
@@ -1232,6 +1280,10 @@ void main() {
     expect(field('password').controller!.text, 'secret');
     expect(field('notes').maxLines, isNull);
     expect(field('notes').enabled, isFalse);
+    expect(find.byKey(const ValueKey('vf:credit-card')), findsOneWidget);
+    expect(find.text('Card number'), findsOneWidget);
+    expect(find.text('Expiration date'), findsOneWidget);
+    expect(find.text('CVV'), findsOneWidget);
 
     expect(tester.widget<Switch>(find.byKey(const ValueKey('vf:switch'))).value, isFalse);
     await tester.tap(find.byKey(const ValueKey('vf:switch')));
@@ -1891,7 +1943,7 @@ void main() {
   // Regeneration with no change is a no-op; the managed files stayed byte-stable through tooling.
   const again = await builder.handle({ action: 'generate', projectPath: project, files: generate(document) });
   assert.deepEqual(again.data.written, []);
-  assert.equal(again.data.unchanged.length, 50);
+  assert.equal(again.data.unchanged.length, 55);
 
   // Languages: the same project regenerated from an app with translations, a switch and the languages' own text direction.
   run(flutter, ['pub', 'add', 'shared_preferences', '--offline', '--suppress-analytics']);

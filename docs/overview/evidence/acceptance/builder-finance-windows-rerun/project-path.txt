@@ -1,1 +1,1 @@
-C:\Users\mnur2\AppData\Local\Temp\vibeforge-finance-app-g56Snj\finance_app
+<temporary Flutter project path>/finance_app

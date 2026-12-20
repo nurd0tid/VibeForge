@@ -2,14 +2,14 @@
   "generatedBy": "scripts/license-audit.mjs",
   "project": {
     "name": "VibeForge",
-    "version": "0.1.20",
+    "version": "0.1.21",
     "license": "MIT",
     "copyright": "Copyright (c) 2026 nurd0tid"
   },
   "counts": {
-    "npm": 578,
+    "npm": 580,
     "byClassification": {
-      "permissive": 575,
+      "permissive": 577,
       "weak-copyleft": 3
     },
     "byScope": {
@@ -4492,8 +4492,24 @@
       ],
       "repository": "https://github.com/isaacs/node-graceful-fs",
       "scopes": [
-        "desktop-main",
         "web-server"
+      ],
+      "direct": false,
+      "note": null,
+      "hasLicenseText": true
+    },
+    {
+      "name": "graceful-fs",
+      "version": "4.2.12",
+      "license": "BlueOak-1.0.0",
+      "classification": "permissive",
+      "licenseSource": "package.json",
+      "licenseFiles": [
+        "LICENSE.md"
+      ],
+      "repository": "https://github.com/isaacs/node-graceful-fs",
+      "scopes": [
+        "desktop-main"
       ],
       "direct": false,
       "note": null,
@@ -5343,8 +5359,24 @@
       ],
       "repository": "https://github.com/nodeca/js-yaml",
       "scopes": [
-        "desktop-main",
         "web-server"
+      ],
+      "direct": false,
+      "note": null,
+      "hasLicenseText": true
+    },
+    {
+      "name": "js-yaml",
+      "version": "4.3.3",
+      "license": "MIT",
+      "classification": "permissive",
+      "licenseSource": "package.json",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "repository": "https://github.com/nodeca/js-yaml",
+      "scopes": [
+        "desktop-main"
       ],
       "direct": false,
       "note": null,

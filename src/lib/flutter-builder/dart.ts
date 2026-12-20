@@ -132,12 +132,21 @@ type PageState = {
   /** A Tab bar uses the generated tabs.dart. */
   usesTabs: boolean;
   usesHaptics: boolean;
+  usesMethodChannels: boolean;
   /** A Tooltip uses the generated tooltips.dart. */
   usesTooltips: boolean;
   /** A Progress bar uses the generated progress_bars.dart. */
   usesProgress: boolean;
   /** A Count controller uses the generated count_controls.dart. */
   usesCounts: boolean;
+  /** A Credit card form uses the generated credit_card_form.dart. */
+  usesCreditCard: boolean;
+  /** A Media display uses the generated media_display.dart. */
+  usesMediaDisplay: boolean;
+  /** A Lottie animation uses the generated lottie_animation.dart and the lottie package. */
+  usesLottie: boolean;
+  /** A Rive animation uses the generated rive_animation.dart and the rive package. */
+  usesRive: boolean;
   /** A Rating bar uses the generated rating_bars.dart. */
   usesRatings: boolean;
   /** Count limits with only one bound use dart:math. */
@@ -167,7 +176,7 @@ type Context = {
   /** Where the code being generated runs, for errors that name it: the page and widget. */
   place: string;
 };
-const freshState = (): PageState => (themeColorReads = 0, { fields: [], disposals: [], starts: [], counters: new Map(), supportFiles: new Set(), mutates: false, listensToApp: false, listensToAuth: false, usesAuth: false, usesEnvironment: false, usesApp: false, usesTypes: false, usesApi: false, names: new Map(), effects: new Map(), outputs: new Map(), itemsRead: new Set(), components: new Set(), usesKeepAlive: false, usesResponsive: false, usesBlocks: false, usesDividers: false, usesVectors: false, usesImageFilter: false, usesBadges: false, usesCharts: false, usesTooltips: false, usesProgress: false, usesCounts: false, usesRatings: false, usesMath: false, usesTimers: false, usesFlipCards: false, usesExpandables: false, usesNavBar: false, usesTabs: false, usesHaptics: false, customFiles: new Set() });
+const freshState = (): PageState => (themeColorReads = 0, { fields: [], disposals: [], starts: [], counters: new Map(), supportFiles: new Set(), mutates: false, listensToApp: false, listensToAuth: false, usesAuth: false, usesEnvironment: false, usesApp: false, usesTypes: false, usesApi: false, names: new Map(), effects: new Map(), outputs: new Map(), itemsRead: new Set(), components: new Set(), usesKeepAlive: false, usesResponsive: false, usesBlocks: false, usesDividers: false, usesVectors: false, usesImageFilter: false, usesBadges: false, usesCharts: false, usesTooltips: false, usesProgress: false, usesCounts: false, usesCreditCard: false, usesMediaDisplay: false, usesLottie: false, usesRive: false, usesRatings: false, usesMath: false, usesTimers: false, usesFlipCards: false, usesExpandables: false, usesNavBar: false, usesTabs: false, usesHaptics: false, usesMethodChannels: false, customFiles: new Set() });
 
 /** State field prefixes, named by type like the reference (`_switchValue1`). */
 const fieldPrefixes: Record<string, string> = {
@@ -563,6 +572,33 @@ function actionStatements(context: Context, actions: Action[], used = outputsRea
         // Without back navigation the target becomes the only route, so Back cannot return to where the user was.
         if (action.allowBack === false) return [`Navigator.of(context).pushNamedAndRemoveUntil(${route}, (route) => false${passed});`];
         return [`Navigator.of(context).pushNamed(${route}${passed});`];
+      }
+      case 'generateCurrentPageLink': {
+        const route = dartString(context.routes.get(context.page.id) ?? '');
+        const params = (context.page.params ?? []).map((param) => {
+          const value = `${context.params}${param.name}`;
+          return `${dartString(param.name)}: ${value}.toString()`;
+        });
+        const link = `Uri.base.resolve(${route}).replace(queryParameters: <String, String>{${params.join(', ')}}).toString()`;
+        context.state.outputs.set(action.output, 'String');
+        return [used.has(action.output) ? `final ${action.output} = ${link};` : `${link};`];
+      }
+      case 'methodChannel': {
+        // MethodChannel is asynchronous; a missing plugin (including Flutter web) becomes a visible, non-throwing status.
+        awaits = true;
+        context.state.usesMethodChannels = true;
+        const invoke = `(const MethodChannel(${dartString(action.channel)})).invokeMethod<Object?>(${dartString(action.method)})`;
+        if (!used.has(action.output)) return [`try {`, `  await ${invoke};`, '} on MissingPluginException {', '  // This target has no native plugin handler.', '} on PlatformException {', '  // The native handler reported an error.', '}'];
+        return [
+          `String ${action.output};`,
+          'try {',
+          `  ${action.output} = (await ${invoke})?.toString() ?? '';`,
+          '} on MissingPluginException {',
+          `  ${action.output} = 'Unsupported on this target';`,
+          '} on PlatformException catch (error) {',
+          `  ${action.output} = 'Native method failed: ' + error.code;`,
+          '}',
+        ];
       }
       case 'back': return ['Navigator.of(context).maybePop();'];
       // Page parts build in a Builder, so this context is below the page's Scaffold; inside a component it is below the placing page's.
@@ -1523,6 +1559,31 @@ function buildWidget(context: Context, id: string): string {
         validated && `validator: ${validator(widget)}`,
       ]);
     }
+    case 'CreditCardForm': {
+      context.state.usesCreditCard = true;
+      const fontFamily = v('fontFamily') !== '' && `fontFamily: ${dartString(v('fontFamily') as string)}`;
+      return 'CreditCardForm' + args([
+        key,
+        v('obscureCardNumber') !== true && 'obscureCardNumber: false',
+        v('obscureCvv') !== true && 'obscureCvv: false',
+        !isDefault('lineSpacing') && `lineSpacing: ${number(v('lineSpacing') as number)}`,
+        `textColor: ${dartColor(v('textColor') as string)}`,
+        `fontSize: ${number(v('fontSize') as number)}`,
+        `fontWeight: FontWeight.${v('fontWeight')}`,
+        fontFamily,
+        !isDefault('lineHeight') && `lineHeight: ${number(v('lineHeight') as number)}`,
+        !isDefault('letterSpacing') && `letterSpacing: ${number(v('letterSpacing') as number)}`,
+        !isDefault('textAlign') && `textAlign: TextAlign.${v('textAlign')}`,
+        !isDefault('borderType') && `borderType: CreditCardBorderType.${v('borderType')}`,
+        v('filled') === true && 'filled: true',
+        `borderColor: ${dartColor(v('borderColor') as string)}`,
+        `fillColor: ${dartColor(v('fillColor') as string)}`,
+        !isDefault('borderWidth') && `borderWidth: ${number(v('borderWidth') as number)}`,
+        `borderRadius: ${radius('borderRadius') ?? 'BorderRadius.zero'}`,
+        `padding: const EdgeInsets.symmetric(horizontal: ${number(v('paddingX') as number)}, vertical: ${number(v('paddingY') as number)})`,
+        v('dense') === true && 'dense: true',
+      ]);
+    }
     case 'Form': {
       // Form takes the GlobalKey, so the source-map key moves to a KeyedSubtree around it.
       const formKey = stateField(context, id, (name) => `final ${name} = GlobalKey<FormState>();`);
@@ -1612,6 +1673,8 @@ function buildWidget(context: Context, id: string): string {
       const field = stateField(context, id, (name) => `${start.late}int ${name} = ${start.code};`);
       const color = (name: string, param = name) => !isDefault(name) && v(name) !== null && `${param}: ${dartColor(v(name) as string)}`;
       const num = (name: string, param = name) => !isDefault(name) && `${param}: ${number(v(name) as number)}`;
+      const gradient = gradientCode(v);
+      const corners = radius('borderRadius');
       return 'CountControl' + args([
         key,
         `count: ${field}`,
@@ -1632,9 +1695,14 @@ function buildWidget(context: Context, id: string): string {
         num('height'),
         color('fillColor'),
         color('borderColor'),
-        v('shape') !== 'circle' && num('borderRadius'),
+        corners && `borderRadius: ${corners}`,
         num('borderWidth'),
         num('elevation'),
+        gradient && `gradient: ${gradient}`,
+        v('fontFamily') !== '' && `fontFamily: ${dartString(v('fontFamily') as string)}`,
+        v('lineHeight') !== null && `lineHeight: ${number(v('lineHeight') as number)}`,
+        !isDefault('letterSpacing') && `letterSpacing: ${number(v('letterSpacing') as number)}`,
+        !isDefault('textAlign') && `textAlign: TextAlign.${v('textAlign')}`,
       ]);
     }
     case 'RatingBar': {
@@ -1899,6 +1967,54 @@ function buildWidget(context: Context, id: string): string {
       const zoomed = zoom > 1 ? 'Transform.scale' + args([`scale: ${number(zoom)}`, !centered && `alignment: ${focus.startsWith('Alignment(') ? 'const ' : ''}${focus}`, `child: ${image}`]) : image;
       return corner > 0 ? 'ClipRRect' + args([`borderRadius: BorderRadius.circular(${number(corner)})`, `child: ${zoomed}`]) : zoom > 1 ? 'ClipRect' + args([`child: ${zoomed}`]) : image;
     }
+    case 'MediaDisplay': {
+      context.state.usesMediaDisplay = true;
+      const width = v('width') !== null && `width: ${number(v('width') as number)}`;
+      const height = v('height') !== null && `height: ${number(v('height') as number)}`;
+      return 'MediaDisplayView' + args([
+        key,
+        `mediaPath: ${str('mediaPath')}`,
+        `mediaType: MediaDisplayType.${v('mediaType')}`,
+        width,
+        height,
+        `fit: BoxFit.${v('fit')}`,
+        `alignment: Alignment.${v('alignment')}`,
+        !isDefault('borderRadius') && `borderRadius: ${number(v('borderRadius') as number)}`,
+        v('semanticLabel') !== '' && `semanticLabel: ${dartString(v('semanticLabel') as string)}`,
+        v('showUnsupportedMessage') === false && 'showUnsupportedMessage: false',
+      ]);
+    }
+    case 'LottieAnimation': {
+      context.state.usesLottie = true;
+      const path = bound('path', 'String') ?? dartString(v('path') as string);
+      return 'VibeForgeLottie' + args([
+        key,
+        `path: ${path}`,
+        `source: LottieSource.${v('source')}`,
+        `animationType: LottieAnimationType.${v('animationType')}`,
+        v('autoAnimate') === false && 'autoAnimate: false',
+        v('width') !== null && `width: ${number(v('width') as number)}`,
+        v('height') !== null && `height: ${number(v('height') as number)}`,
+        `fit: BoxFit.${v('fit')}`,
+        v('semanticLabel') !== '' && `semanticLabel: ${dartString(v('semanticLabel') as string)}`,
+      ]);
+    }
+    case 'RiveAnimation': {
+      context.state.usesRive = true;
+      const path = bound('path', 'String') ?? dartString(v('path') as string);
+      return 'VibeForgeRive' + args([
+        key,
+        `path: ${path}`,
+        `source: RiveSource.${v('source')}`,
+        v('artboard') !== '' && `artboard: ${dartString(v('artboard') as string)}`,
+        v('stateMachine') !== '' && `stateMachine: ${dartString(v('stateMachine') as string)}`,
+        v('autoAnimate') === false && 'autoAnimate: false',
+        v('width') !== null && `width: ${number(v('width') as number)}`,
+        v('height') !== null && `height: ${number(v('height') as number)}`,
+        `fit: RiveFit.${v('fit')}`,
+        v('semanticLabel') !== '' && `semanticLabel: ${dartString(v('semanticLabel') as string)}`,
+      ]);
+    }
     case 'VectorPath': {
       context.state.usesVectors = true;
       const path = (parsePath(v('pathData')) ?? []).map((command) => {
@@ -1994,11 +2110,18 @@ function buildWidget(context: Context, id: string): string {
         text !== undefined && !isDefault('textColor') && v('textColor') !== null && `textColor: ${dartColor(v('textColor') as string)}`,
         text !== undefined && num('fontSize'),
         !linear && num('diameter'),
+        !linear && v('diameterPercent') !== null && `diameterPercent: ${number(v('diameterPercent') as number)}`,
         !linear && num('startAngle'),
         !linear && v('strokeCap') !== 'butt' && `strokeCap: StrokeCap.${v('strokeCap')}`,
         linear && v('width') !== null && `width: ${number(v('width') as number)}`,
+        linear && v('widthPercent') !== null && `widthPercent: ${number(v('widthPercent') as number)}`,
         linear && num('endRadius'),
         num('thickness'),
+        !isDefault('fontWeight') && `fontWeight: FontWeight.${v('fontWeight')}`,
+        v('fontFamily') !== '' && `fontFamily: ${dartString(v('fontFamily') as string)}`,
+        v('lineHeight') !== null && `lineHeight: ${number(v('lineHeight') as number)}`,
+        !isDefault('letterSpacing') && `letterSpacing: ${number(v('letterSpacing') as number)}`,
+        !isDefault('textAlign') && `textAlign: TextAlign.${v('textAlign')}`,
       ]);
     }
     case 'CardFront': case 'CardBack': case 'ExpandableHeader': case 'ExpandableCollapsed': case 'ExpandableExpanded':
@@ -2066,9 +2189,13 @@ function buildWidget(context: Context, id: string): string {
       context.state.usesTooltips = true;
       const message = bound('message', 'String') ?? dartString(v('message') as string);
       const num = (name: string, param = name) => !isDefault(name) && `${param}: ${number(v(name) as number)}`;
+      const tooltipComponent = v('tooltipType') === 'component' ? context.document.components?.find((component) => component.id === v('component')) : undefined;
+      if (tooltipComponent) context.state.components.add(tooltipComponent.id);
+      const customShadows = (shadowList(v('customShadows')) ?? []).map((extra) => `BoxShadow(color: ${dartColor(extra.color)}, blurRadius: ${number(extra.blur)}, spreadRadius: ${number(extra.spread)}, offset: Offset(${number(extra.x)}, ${number(extra.y)}))`);
       return 'TailTooltip' + args([
         key,
         `message: ${message}`,
+        tooltipComponent && `content: ${context.componentNames.get(tooltipComponent.id)!.className}()`,
         !isDefault('textColor') && v('textColor') !== null && `textColor: ${dartColor(v('textColor') as string)}`,
         num('fontSize'),
         v('triggerMode') === 'tap' && 'tapTrigger: true',
@@ -2084,6 +2211,7 @@ function buildWidget(context: Context, id: string): string {
         num('paddingY'),
         !isDefault('waitDuration') && `waitDuration: const Duration(milliseconds: ${v('waitDuration')})`,
         !isDefault('showDuration') && `showDuration: const Duration(milliseconds: ${v('showDuration')})`,
+        customShadows.length > 0 && `shadows: const [${customShadows.join(', ')}]`,
         child(context, widget),
       ]);
     }
@@ -2365,6 +2493,22 @@ class DashedBorderPainter extends CustomPainter {
 }
 `;
 
+// CountControl predates the richer Count Controller properties. Keep its generated source in one
+// readable fixture while applying the additive constructor/style surface here.
+function countControlsFileEnhanced() {
+  return countControlsFile
+  .replace('    this.borderRadius = 8.0,', '    this.borderRadius = const BorderRadius.all(Radius.circular(8.0)),')
+  .replace('    this.elevation = 0.0,\n  });', '    this.elevation = 0.0,\n    this.gradient,\n    this.fontFamily,\n    this.lineHeight,\n    this.letterSpacing = 0.0,\n    this.textAlign = TextAlign.center,\n  });')
+  .replace('  final double borderRadius;\n  final double borderWidth;', '  final BorderRadius borderRadius;\n  final double borderWidth;')
+  .replace('  final double elevation;\n\n  @override', '  final double elevation;\n  final Gradient? gradient;\n  final String? fontFamily;\n  final double? lineHeight;\n  final double letterSpacing;\n  final TextAlign textAlign;\n\n  @override')
+  .replace('      color: fillColor,', '      color: gradient == null ? fillColor : Colors.transparent,')
+  .replace('RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius), side: side)', 'RoundedRectangleBorder(borderRadius: borderRadius, side: side)')
+  .replace('      child: SizedBox(\n        width: width,', '      child: DecoratedBox(\n        decoration: BoxDecoration(gradient: gradient, borderRadius: circle ? null : borderRadius),\n        child: SizedBox(\n          width: width,')
+  .replace('                style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: fontWeight),', '                style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: fontWeight, fontFamily: fontFamily, height: lineHeight, letterSpacing: letterSpacing),\n                textAlign: textAlign,')
+  .replace('          ],\n        ),\n      ),\n    );\n  }\n}', '          ],\n        ),\n        ),\n      ),\n    );\n  }\n}');
+
+}
+
 function gradientCode(v: (name: string) => PropValue): string | undefined {
   if (v('gradient') === 'none') return undefined;
   const stops = gradientStops(v('gradientStops'));
@@ -2539,7 +2683,7 @@ function gated(document: BuilderDocument, names: Map<string, { className: string
 /** Imports for a page or component file: Flutter, then the API client, app state and placed components. */
 function imports(context: Context, componentDir: string): string[] {
   context.state.supportFiles.forEach((file) => context.supportFiles.add(file));
-  const { usesApi, usesApp, usesAuth, usesKeepAlive, usesResponsive, usesBlocks, usesDividers, usesVectors, usesImageFilter, usesBadges, usesCharts, usesTooltips, usesProgress, usesCounts, usesRatings, usesMath, usesTimers, usesFlipCards, usesExpandables, usesNavBar, usesTabs, usesHaptics, customFiles, components } = context.state;
+  const { usesApi, usesApp, usesAuth, usesKeepAlive, usesResponsive, usesBlocks, usesDividers, usesVectors, usesImageFilter, usesBadges, usesCharts, usesTooltips, usesProgress, usesCounts, usesCreditCard, usesMediaDisplay, usesLottie, usesRive, usesRatings, usesMath, usesTimers, usesFlipCards, usesExpandables, usesNavBar, usesTabs, usesHaptics, usesMethodChannels, customFiles, components } = context.state;
   const { page } = context;
   const component = page.component ? context.document.components?.find((entry) => entry.id === page.id) : undefined;
   const usesTypes = context.state.usesTypes || [...(page.state ?? []), ...(page.params ?? []), ...[...(component?.callbacks ?? []), ...(component?.builders ?? [])].flatMap((entry) => entry.params ?? [])].some((variable) => isCustomType(variable.type));
@@ -2550,6 +2694,10 @@ function imports(context: Context, componentDir: string): string[] {
     ...(usesBadges ? ["import '../badges.dart';"] : []),
     ...(usesCharts ? ["import '../charts.dart';"] : []),
     ...(usesCounts ? ["import '../count_controls.dart';"] : []),
+    ...(usesCreditCard ? ["import '../credit_card_form.dart';"] : []),
+    ...(usesMediaDisplay ? ["import '../media_display.dart';"] : []),
+    ...(usesLottie ? ["import '../lottie_animation.dart';"] : []),
+    ...(usesRive ? ["import '../rive_animation.dart';"] : []),
     ...(usesTypes ? [TYPES_IMPORT] : []),
     ...(usesDividers ? ["import '../dividers.dart';"] : []),
     ...(usesVectors ? ["import '../vectors.dart';"] : []),
@@ -2572,7 +2720,8 @@ function imports(context: Context, componentDir: string): string[] {
     ...[...customFiles].map((file) => `import '../../${file}';`).sort(),
   ];
   const dart = [...(usesMath ? ["import 'dart:math' as math;"] : []), ...(usesImageFilter ? ["import 'dart:ui' show ImageFilter;"] : [])];
-  return [...(dart.length ? [...dart, ''] : []), "import 'package:flutter/material.dart';", ...(usesHaptics ? ["import 'package:flutter/services.dart';"] : []), '', ...(own.length ? [...own, ''] : [])];
+  const services = usesHaptics ? "import 'package:flutter/services.dart';" : usesMethodChannels ? "import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;" : undefined;
+  return [...(dart.length ? [...dart, ''] : []), "import 'package:flutter/material.dart';", ...(services ? [services] : []), '', ...(own.length ? [...own, ''] : [])];
 }
 
 /**
@@ -2860,8 +3009,435 @@ function appColorsFile(colors: { name: string; light: string; dark: string }[]):
 const chartsFile = "import 'package:flutter/foundation.dart' show listEquals;\nimport 'package:flutter/material.dart';\n\n/// A line chart of evenly spaced [values], scaled to their own lowest and highest value. [areaColor] fills the\n/// area under the line, fading to transparent. With [tooltip], a tap or a horizontal drag marks the nearest\n/// point and shows its value above it.\nclass LineChartView extends StatefulWidget {\n  const LineChartView({\n    super.key,\n    required this.values,\n    this.height = 200.0,\n    this.lineColor = const Color(0xFF16A34A),\n    this.lineWidth = 2.0,\n    this.curved = true,\n    this.areaColor,\n    this.showDots = false,\n    this.tooltip = true,\n    this.valuePrefix = '',\n    this.decimals = 2,\n    this.semanticLabel,\n  });\n\n  final List<double> values;\n  final double height;\n  final Color lineColor;\n  final double lineWidth;\n  final bool curved;\n  final Color? areaColor;\n  final bool showDots;\n  final bool tooltip;\n  final String valuePrefix;\n  final int decimals;\n  final String? semanticLabel;\n\n  /// Where each value is drawn in a chart of [size]; [inset] keeps the line and its marker inside the box.\n  static List<Offset> pointsFor(List<double> values, Size size, double inset) {\n    if (values.isEmpty) return const [];\n    var low = values.first;\n    var high = values.first;\n    for (final value in values) {\n      if (value < low) low = value;\n      if (value > high) high = value;\n    }\n    final span = high - low == 0 ? 1.0 : high - low;\n    final top = inset;\n    final bottom = size.height - inset;\n    final last = values.length - 1;\n    return [\n      for (var index = 0; index < values.length; index++)\n        Offset(\n          last == 0 ? size.width / 2 : size.width * index / last,\n          bottom - (values[index] - low) / span * (bottom - top),\n        ),\n    ];\n  }\n\n  @override\n  State<LineChartView> createState() => _LineChartViewState();\n}\n\nclass _LineChartViewState extends State<LineChartView> {\n  int? _touched;\n\n  double get _inset => widget.lineWidth + 6;\n\n  @override\n  void didUpdateWidget(LineChartView oldWidget) {\n    super.didUpdateWidget(oldWidget);\n    // A new series (another period, say) clears the marker of the old one.\n    if (!listEquals(oldWidget.values, widget.values)) _touched = null;\n  }\n\n  void _touch(Offset position, double width) {\n    final count = widget.values.length;\n    if (count < 2 || width <= 0) return;\n    final index = (position.dx / width * (count - 1)).round().clamp(\n      0,\n      count - 1,\n    );\n    if (index != _touched) setState(() => _touched = index);\n  }\n\n  @override\n  Widget build(BuildContext context) {\n    return LayoutBuilder(\n      builder: (context, constraints) {\n        final size = Size(constraints.maxWidth, widget.height);\n        final touched = _touched;\n        final points = LineChartView.pointsFor(widget.values, size, _inset);\n        final chart = CustomPaint(\n          size: size,\n          painter: _LineChartPainter(\n            values: widget.values,\n            lineColor: widget.lineColor,\n            lineWidth: widget.lineWidth,\n            curved: widget.curved,\n            areaColor: widget.areaColor,\n            showDots: widget.showDots,\n            inset: _inset,\n            touched: touched,\n          ),\n        );\n        Widget result = chart;\n        if (widget.tooltip) {\n          final value = touched == null ? null : widget.values[touched];\n          result = GestureDetector(\n            behavior: HitTestBehavior.opaque,\n            onTapDown: (details) => _touch(details.localPosition, size.width),\n            onHorizontalDragStart: (details) =>\n                _touch(details.localPosition, size.width),\n            onHorizontalDragUpdate: (details) =>\n                _touch(details.localPosition, size.width),\n            child: Stack(\n              clipBehavior: Clip.none,\n              children: [\n                chart,\n                if (touched != null && value != null)\n                  Positioned(\n                    left: (points[touched].dx - 48).clamp(\n                      0.0,\n                      size.width < 96 ? 0.0 : size.width - 96,\n                    ),\n                    top: points[touched].dy - 40,\n                    width: 96,\n                    child: Center(\n                      child: DecoratedBox(\n                        decoration: BoxDecoration(\n                          color: const Color(0xFF1F2024),\n                          borderRadius: BorderRadius.circular(6),\n                        ),\n                        child: Padding(\n                          padding: const EdgeInsets.symmetric(\n                            horizontal: 8,\n                            vertical: 4,\n                          ),\n                          child: Text(\n                            '${widget.valuePrefix}${value.toStringAsFixed(widget.decimals)}',\n                            key: const ValueKey('vf-chart-value'),\n                            style: const TextStyle(\n                              color: Color(0xFFFFFFFF),\n                              fontSize: 12,\n                              fontWeight: FontWeight.w600,\n                            ),\n                          ),\n                        ),\n                      ),\n                    ),\n                  ),\n              ],\n            ),\n          );\n        }\n        return Semantics(\n          label: widget.semanticLabel,\n          value: touched == null\n              ? null\n              : '${widget.valuePrefix}${widget.values[touched].toStringAsFixed(widget.decimals)}',\n          child: SizedBox(\n            width: size.width,\n            height: size.height,\n            child: result,\n          ),\n        );\n      },\n    );\n  }\n}\n\nclass _LineChartPainter extends CustomPainter {\n  _LineChartPainter({\n    required this.values,\n    required this.lineColor,\n    required this.lineWidth,\n    required this.curved,\n    required this.areaColor,\n    required this.showDots,\n    required this.inset,\n    required this.touched,\n  });\n\n  final List<double> values;\n  final Color lineColor;\n  final double lineWidth;\n  final bool curved;\n  final Color? areaColor;\n  final bool showDots;\n  final double inset;\n  final int? touched;\n\n  @override\n  void paint(Canvas canvas, Size size) {\n    if (values.length < 2 || size.isEmpty) return;\n    final points = LineChartView.pointsFor(values, size, inset);\n    final line = Path()..moveTo(points.first.dx, points.first.dy);\n    for (var index = 1; index < points.length; index++) {\n      final from = points[index - 1];\n      final to = points[index];\n      if (curved) {\n        // Control points at the horizontal midpoint keep the curve within each pair of values.\n        final middle = (from.dx + to.dx) / 2;\n        line.cubicTo(middle, from.dy, middle, to.dy, to.dx, to.dy);\n      } else {\n        line.lineTo(to.dx, to.dy);\n      }\n    }\n    final area = areaColor;\n    if (area != null) {\n      final fill = Path.from(line)\n        ..lineTo(points.last.dx, size.height)\n        ..lineTo(points.first.dx, size.height)\n        ..close();\n      final bounds = Offset.zero & size;\n      canvas.drawPath(\n        fill,\n        Paint()\n          ..shader = LinearGradient(\n            begin: Alignment.topCenter,\n            end: Alignment.bottomCenter,\n            colors: [area, area.withValues(alpha: 0)],\n          ).createShader(bounds),\n      );\n    }\n    canvas.drawPath(\n      line,\n      Paint()\n        ..color = lineColor\n        ..style = PaintingStyle.stroke\n        ..strokeWidth = lineWidth\n        ..strokeJoin = StrokeJoin.round\n        ..strokeCap = StrokeCap.round,\n    );\n    if (showDots) {\n      for (final point in points) {\n        canvas.drawCircle(point, lineWidth * 1.5, Paint()..color = lineColor);\n      }\n    }\n    final index = touched;\n    if (index != null && index < points.length) {\n      final point = points[index];\n      canvas.drawLine(\n        Offset(point.dx, point.dy),\n        Offset(point.dx, size.height),\n        Paint()\n          ..color = lineColor.withValues(alpha: 0.4)\n          ..strokeWidth = 1,\n      );\n      canvas.drawCircle(point, 6, Paint()..color = const Color(0xFFFFFFFF));\n      canvas.drawCircle(point, 4, Paint()..color = lineColor);\n    }\n  }\n\n  @override\n  bool shouldRepaint(_LineChartPainter oldDelegate) =>\n      !listEquals(oldDelegate.values, values) ||\n      oldDelegate.lineColor != lineColor ||\n      oldDelegate.lineWidth != lineWidth ||\n      oldDelegate.curved != curved ||\n      oldDelegate.areaColor != areaColor ||\n      oldDelegate.showDots != showDots ||\n      oldDelegate.inset != inset ||\n      oldDelegate.touched != touched;\n}\n";
 const progressBarsFile = "import 'dart:math' as math;\n\nimport 'package:flutter/material.dart';\n\n/// A progress value from 0 to 1 drawn as a circle or a bar, with optional center text. Values outside\n/// 0 to 1 are clamped. With [animate] it fills from empty when it appears and moves to each new value.\nclass ValueProgressBar extends StatelessWidget {\n  const ValueProgressBar({\n    super.key,\n    required this.progress,\n    this.linear = false,\n    this.animate = false,\n    this.progressColor = const Color(0xFF6750A4),\n    this.backgroundColor = const Color(0xFFE7E0EC),\n    this.text,\n    this.textColor = const Color(0xFF1D1B20),\n    this.fontSize = 14.0,\n    this.diameter = 100.0,\n    this.startAngle = 0.0,\n    this.strokeCap = StrokeCap.butt,\n    this.width,\n    this.endRadius = 0.0,\n    this.thickness = 8.0,\n  });\n\n  final double progress;\n  final bool linear;\n  final bool animate;\n  final Color progressColor;\n  final Color backgroundColor;\n  final String? text;\n  final Color textColor;\n  final double fontSize;\n  final double diameter;\n\n  /// Where a circular bar starts, in degrees clockwise from the top.\n  final double startAngle;\n  final StrokeCap strokeCap;\n\n  /// The length of a linear bar; null fills the available width.\n  final double? width;\n  final double endRadius;\n  final double thickness;\n\n  static const duration = Duration(milliseconds: 800);\n\n  @override\n  Widget build(BuildContext context) {\n    final value = progress.isNaN ? 0.0 : progress.clamp(0.0, 1.0);\n    final label = text;\n    return Semantics(\n      value: '${(value * 100).round()}%',\n      child: TweenAnimationBuilder<double>(\n        tween: Tween(begin: animate ? 0.0 : value, end: value),\n        duration: animate ? duration : Duration.zero,\n        builder: (context, shown, _) {\n          final painter = _ProgressPainter(\n            value: shown,\n            linear: linear,\n            progressColor: progressColor,\n            backgroundColor: backgroundColor,\n            startAngle: startAngle,\n            strokeCap: strokeCap,\n            endRadius: endRadius,\n            thickness: thickness,\n          );\n          final center = label == null ? null : Text(label, style: TextStyle(color: textColor, fontSize: fontSize));\n          if (linear) {\n            final bar = CustomPaint(painter: painter, child: SizedBox(height: thickness, width: width ?? double.infinity));\n            if (center == null) return bar;\n            // The bar sets the size; the text is centered on it and may extend past its thickness.\n            return Stack(\n              clipBehavior: Clip.none,\n              children: [\n                bar,\n                Positioned.fill(child: OverflowBox(maxHeight: double.infinity, child: Center(child: center))),\n              ],\n            );\n          }\n          return SizedBox.square(dimension: diameter, child: CustomPaint(painter: painter, child: Center(child: center)));\n        },\n      ),\n    );\n  }\n}\n\nclass _ProgressPainter extends CustomPainter {\n  _ProgressPainter({\n    required this.value,\n    required this.linear,\n    required this.progressColor,\n    required this.backgroundColor,\n    required this.startAngle,\n    required this.strokeCap,\n    required this.endRadius,\n    required this.thickness,\n  });\n\n  final double value;\n  final bool linear;\n  final Color progressColor;\n  final Color backgroundColor;\n  final double startAngle;\n  final StrokeCap strokeCap;\n  final double endRadius;\n  final double thickness;\n\n  @override\n  void paint(Canvas canvas, Size size) {\n    if (linear) {\n      final radius = Radius.circular(endRadius);\n      final track = RRect.fromRectAndRadius(Offset.zero & size, radius);\n      canvas.drawRRect(track, Paint()..color = backgroundColor);\n      if (value > 0) {\n        canvas.save();\n        canvas.clipRRect(track);\n        canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & Size(size.width * value, size.height), radius), Paint()..color = progressColor);\n        canvas.restore();\n      }\n      return;\n    }\n    final rect = (Offset.zero & size).deflate(thickness / 2);\n    Paint stroke(Color color) => Paint()\n      ..color = color\n      ..style = PaintingStyle.stroke\n      ..strokeWidth = thickness;\n    canvas.drawArc(rect, 0, 2 * math.pi, false, stroke(backgroundColor));\n    if (value > 0) {\n      final start = (startAngle - 90) * math.pi / 180;\n      canvas.drawArc(rect, start, 2 * math.pi * value, false, stroke(progressColor)..strokeCap = strokeCap);\n    }\n  }\n\n  @override\n  bool shouldRepaint(_ProgressPainter old) =>\n      old.value != value ||\n      old.linear != linear ||\n      old.progressColor != progressColor ||\n      old.backgroundColor != backgroundColor ||\n      old.startAngle != startAngle ||\n      old.strokeCap != strokeCap ||\n      old.endRadius != endRadius ||\n      old.thickness != thickness;\n}\n";
 
+// Progress bars historically accepted only pixel dimensions and a small text style. Keep the
+// generated fixture readable while extending it with the reference percent sizing and text fields.
+function progressBarsFileEnhanced() {
+  return progressBarsFile
+    .replace('    this.diameter = 100.0,', '    this.diameter = 100.0,\n    this.diameterPercent,')
+    .replace('    this.width,', '    this.width,\n    this.widthPercent,')
+    .replace('    this.thickness = 8.0,', '    this.thickness = 8.0,\n    this.fontWeight = FontWeight.w400,\n    this.fontFamily,\n    this.lineHeight,\n    this.letterSpacing = 0.0,\n    this.textAlign = TextAlign.center,')
+    .replace('  final double diameter;\n', '  final double diameter;\n  final double? diameterPercent;\n')
+    .replace('  final double? width;\n', '  final double? width;\n  final double? widthPercent;\n')
+    .replace('  final double thickness;\n', '  final double thickness;\n  final FontWeight fontWeight;\n  final String? fontFamily;\n  final double? lineHeight;\n  final double letterSpacing;\n  final TextAlign textAlign;\n')
+    .replace(
+      '          final center = label == null ? null : Text(label, style: TextStyle(color: textColor, fontSize: fontSize));',
+      '          final center = label == null ? null : Text(label, textAlign: textAlign, style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: fontWeight, fontFamily: fontFamily, height: lineHeight, letterSpacing: letterSpacing));',
+    )
+    .replace(
+      '            final bar = CustomPaint(painter: painter, child: SizedBox(height: thickness, width: width ?? double.infinity));',
+      '            return LayoutBuilder(builder: (context, constraints) {\n              final available = constraints.maxWidth.isFinite ? constraints.maxWidth : MediaQuery.sizeOf(context).width;\n              final resolvedWidth = widthPercent == null ? (width ?? double.infinity) : available * widthPercent! / 100;\n              final bar = CustomPaint(painter: painter, child: SizedBox(height: thickness, width: resolvedWidth));',
+    )
+    .replace(
+      '            if (center == null) return bar;\n            // The bar sets the size; the text is centered on it and may extend past its thickness.\n            return Stack(\n              clipBehavior: Clip.none,\n              children: [\n                bar,\n                Positioned.fill(child: OverflowBox(maxHeight: double.infinity, child: Center(child: center))),\n              ],\n            );\n          }\n          return SizedBox.square(dimension: diameter, child: CustomPaint(painter: painter, child: Center(child: center)));',
+      '              if (center == null) return bar;\n              // The bar sets the size; the text is centered on it and may extend past its thickness.\n              return Stack(\n                clipBehavior: Clip.none,\n                children: [\n                  bar,\n                  Positioned.fill(child: OverflowBox(maxHeight: double.infinity, child: Center(child: center))),\n                ],\n              );\n            });\n          }\n          return LayoutBuilder(builder: (context, constraints) {\n            final available = constraints.maxWidth.isFinite ? constraints.maxWidth : MediaQuery.sizeOf(context).width;\n            final resolvedDiameter = diameterPercent == null ? diameter : available * diameterPercent! / 100;\n            return SizedBox.square(dimension: resolvedDiameter, child: CustomPaint(painter: painter, child: Center(child: center)));\n          });',
+    );
+}
+
+/** A local-only card form. It validates shape in memory and deliberately has no payment, network or persistence behavior. */
+const creditCardFormFile = String.raw`import 'package:flutter/material.dart';
+
+enum CreditCardBorderType { outline, underline, none }
+
+/// Card number, expiration date and CVV inputs for a local checkout preview.
+/// This widget never stores, transmits or charges card data.
+class CreditCardForm extends StatefulWidget {
+  const CreditCardForm({
+    super.key,
+    this.obscureCardNumber = true,
+    this.obscureCvv = true,
+    this.lineSpacing = 16.0,
+    this.textColor = const Color(0xFF1D1B20),
+    this.fontSize = 16.0,
+    this.fontWeight = FontWeight.w400,
+    this.fontFamily,
+    this.lineHeight = 1.3,
+    this.letterSpacing = 0.0,
+    this.textAlign = TextAlign.start,
+    this.borderType = CreditCardBorderType.outline,
+    this.filled = false,
+    this.borderColor = const Color(0xFF79747E),
+    this.fillColor = const Color(0xFFFFFFFF),
+    this.borderWidth = 1.0,
+    this.borderRadius = const BorderRadius.all(Radius.circular(4.0)),
+    this.padding = const EdgeInsets.symmetric(horizontal: 12.0, vertical: 14.0),
+    this.dense = false,
+  });
+
+  final bool obscureCardNumber;
+  final bool obscureCvv;
+  final double lineSpacing;
+  final Color textColor;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final String? fontFamily;
+  final double lineHeight;
+  final double letterSpacing;
+  final TextAlign textAlign;
+  final CreditCardBorderType borderType;
+  final bool filled;
+  final Color borderColor;
+  final Color fillColor;
+  final double borderWidth;
+  final BorderRadius borderRadius;
+  final EdgeInsetsGeometry padding;
+  final bool dense;
+
+  @override
+  State<CreditCardForm> createState() => _CreditCardFormState();
+
+  /// Luhn validation is only a local format check; it does not authorize a payment.
+  static bool isValidCardNumber(String input) {
+    final digits = input.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 12 || digits.length > 19) {
+      return false;
+    }
+    var sum = 0;
+    var alternate = false;
+    for (var index = digits.length - 1; index >= 0; index--) {
+      var digit = int.parse(digits[index]);
+      if (alternate) {
+        digit *= 2;
+        if (digit > 9) {
+          digit -= 9;
+        }
+      }
+      sum += digit;
+      alternate = !alternate;
+    }
+    return sum % 10 == 0;
+  }
+}
+
+class _CreditCardFormState extends State<CreditCardForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _cardNumber = TextEditingController();
+  final _expiration = TextEditingController();
+  final _cvv = TextEditingController();
+
+  TextStyle get _textStyle => TextStyle(
+        color: widget.textColor,
+        fontSize: widget.fontSize,
+        fontWeight: widget.fontWeight,
+        fontFamily: widget.fontFamily,
+        height: widget.lineHeight,
+        letterSpacing: widget.letterSpacing,
+      );
+
+  InputBorder _border() {
+    final side = BorderSide(color: widget.borderColor, width: widget.borderWidth);
+    return switch (widget.borderType) {
+      CreditCardBorderType.none => InputBorder.none,
+      CreditCardBorderType.underline => UnderlineInputBorder(borderSide: side),
+      CreditCardBorderType.outline => OutlineInputBorder(borderRadius: widget.borderRadius, borderSide: side),
+    };
+  }
+
+  InputDecoration _decoration(String label) {
+    final border = _border();
+    return InputDecoration(
+      labelText: label,
+      labelStyle: _textStyle,
+      hintStyle: _textStyle,
+      border: border,
+      enabledBorder: border,
+      focusedBorder: border,
+      filled: widget.filled,
+      fillColor: widget.fillColor,
+      contentPadding: widget.padding,
+      isDense: widget.dense,
+    );
+  }
+
+  String? _cardValidator(String? value) => CreditCardForm.isValidCardNumber(value ?? '') ? null : 'Enter a valid card number';
+
+  String? _expirationValidator(String? value) {
+    final match = RegExp(r'^(0[1-9]|1[0-2])/(\d{2})$').firstMatch((value ?? '').trim());
+    if (match == null) {
+      return 'Use MM/YY';
+    }
+    final now = DateTime.now();
+    final year = 2000 + int.parse(match.group(2)!);
+    final month = int.parse(match.group(1)!);
+    if (year < now.year || (year == now.year && month < now.month)) {
+      return 'Card has expired';
+    }
+    return null;
+  }
+
+  String? _cvvValidator(String? value) => RegExp(r'^\d{3,4}$').hasMatch((value ?? '').trim()) ? null : 'Enter a valid CVV';
+
+  @override
+  void dispose() {
+    _cardNumber.dispose();
+    _expiration.dispose();
+    _cvv.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: _cardNumber,
+              obscureText: widget.obscureCardNumber,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.next,
+              style: _textStyle,
+              textAlign: widget.textAlign,
+              decoration: _decoration('Card number'),
+              validator: _cardValidator,
+            ),
+            SizedBox(height: widget.lineSpacing),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _expiration,
+                    keyboardType: TextInputType.datetime,
+                    textInputAction: TextInputAction.next,
+                    style: _textStyle,
+                    textAlign: widget.textAlign,
+                    decoration: _decoration('Expiration date'),
+                    validator: _expirationValidator,
+                  ),
+                ),
+                SizedBox(width: widget.lineSpacing),
+                Expanded(
+                  child: TextFormField(
+                    controller: _cvv,
+                    obscureText: widget.obscureCvv,
+                    keyboardType: TextInputType.number,
+                    style: _textStyle,
+                    textAlign: widget.textAlign,
+                    decoration: _decoration('CVV'),
+                    validator: _cvvValidator,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+`;
+
+/** MediaDisplay's image path is fully supported; video and unknown media are explicit, visible unsupported states. */
+const mediaDisplayFile = String.raw`import 'package:flutter/material.dart';
+
+enum MediaDisplayType { auto, image, video, unsupported }
+
+/// Shows a network image, or a visible explanation when a media type needs a player integration.
+/// The path remains a normal widget input and is not persisted or uploaded by this widget.
+class MediaDisplayView extends StatelessWidget {
+  const MediaDisplayView({
+    super.key,
+    required this.mediaPath,
+    this.mediaType = MediaDisplayType.auto,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+    this.borderRadius = 0.0,
+    this.semanticLabel = '',
+    this.showUnsupportedMessage = true,
+  });
+
+  final String mediaPath;
+  final MediaDisplayType mediaType;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final Alignment alignment;
+  final double borderRadius;
+  final String semanticLabel;
+  final bool showUnsupportedMessage;
+
+  bool get _looksLikeVideo {
+    final path = mediaPath.toLowerCase().split('?').first;
+    return RegExp(r'\.(?:mp4|mov|webm|m3u8|avi|mkv)$').hasMatch(path);
+  }
+
+  Widget _unsupported(String message) => Container(
+        width: width,
+        height: height,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F0F4),
+          borderRadius: BorderRadius.circular(borderRadius),
+          border: Border.all(color: const Color(0xFF79747E)),
+        ),
+        padding: const EdgeInsets.all(12),
+        child: Text(message, textAlign: TextAlign.center),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = mediaType == MediaDisplayType.auto
+        ? (_looksLikeVideo ? MediaDisplayType.video : MediaDisplayType.image)
+        : mediaType;
+    if (mediaPath.trim().isEmpty) {
+      return _unsupported('No media path');
+    }
+    if (kind != MediaDisplayType.image) {
+      return _unsupported(showUnsupportedMessage ? 'Unsupported media type: ${'${'}kind.name}' : '');
+    }
+    Widget image = Image.network(
+      mediaPath,
+      width: width,
+      height: height,
+      fit: fit,
+      alignment: alignment,
+      semanticLabel: semanticLabel.isEmpty ? null : semanticLabel,
+      errorBuilder: (context, error, stackTrace) => _unsupported('Unable to load media'),
+    );
+    if (borderRadius > 0) {
+      image = ClipRRect(borderRadius: BorderRadius.circular(borderRadius), child: image);
+    }
+    return Semantics(label: semanticLabel.isEmpty ? null : semanticLabel, child: image);
+  }
+}
+`;
+
+const lottieAnimationFile = String.raw`import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
+
+enum LottieSource { network, asset }
+enum LottieAnimationType { once, loop, boomerang }
+
+/// A Lottie JSON animation with an explicit source, play mode and auto-start setting.
+/// The generated widget does not upload, persist or log the animation path.
+class VibeForgeLottie extends StatelessWidget {
+  const VibeForgeLottie({
+    super.key,
+    required this.path,
+    this.source = LottieSource.network,
+    this.animationType = LottieAnimationType.loop,
+    this.autoAnimate = true,
+    this.width,
+    this.height,
+    this.fit = BoxFit.contain,
+    this.semanticLabel = '',
+  });
+
+  final String path;
+  final LottieSource source;
+  final LottieAnimationType animationType;
+  final bool autoAnimate;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final String semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final repeat = animationType != LottieAnimationType.once;
+    final reverse = animationType == LottieAnimationType.boomerang;
+    final animation = source == LottieSource.asset
+        ? Lottie.asset(path, width: width, height: height, fit: fit, animate: autoAnimate, repeat: repeat, reverse: reverse)
+        : Lottie.network(path, width: width, height: height, fit: fit, animate: autoAnimate, repeat: repeat, reverse: reverse);
+    return Semantics(label: semanticLabel.isEmpty ? null : semanticLabel, image: true, child: animation);
+  }
+}
+`;
+
+const riveAnimationFile = String.raw`import 'package:flutter/material.dart';
+import 'package:rive/rive.dart';
+
+enum RiveSource { network, asset }
+enum RiveFit { cover, contain, fill, fitWidth, fitHeight, none, scaleDown, layout }
+
+/// A Rive file loader with explicit asset/network source, artboard and state-machine selection.
+/// The generated widget does not upload, persist or log the Rive path.
+class VibeForgeRive extends StatelessWidget {
+  const VibeForgeRive({
+    super.key,
+    required this.path,
+    this.source = RiveSource.network,
+    this.artboard = '',
+    this.stateMachine = '',
+    this.autoAnimate = true,
+    this.width,
+    this.height,
+    this.fit = RiveFit.contain,
+    this.semanticLabel = '',
+  });
+
+  final String path;
+  final RiveSource source;
+  final String artboard;
+  final String stateMachine;
+  final bool autoAnimate;
+  final double? width;
+  final double? height;
+  final RiveFit fit;
+  final String semanticLabel;
+
+  Fit _fit() => switch (fit) {
+    RiveFit.cover => Fit.cover,
+    RiveFit.contain => Fit.contain,
+    RiveFit.fill => Fit.fill,
+    RiveFit.fitWidth => Fit.fitWidth,
+    RiveFit.fitHeight => Fit.fitHeight,
+    RiveFit.none => Fit.none,
+    RiveFit.scaleDown => Fit.scaleDown,
+    RiveFit.layout => Fit.layout,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final loader = source == RiveSource.asset
+        ? FileLoader.fromAsset(path, riveFactory: Factory.rive)
+        : FileLoader.fromUrl(path, riveFactory: Factory.rive);
+    final rive = RiveWidgetBuilder(
+      fileLoader: loader,
+      artboardSelector: artboard.isEmpty ? const ArtboardDefault() : ArtboardSelector.byName(artboard),
+      stateMachineSelector: stateMachine.isEmpty ? const StateMachineDefault() : StateMachineSelector.byName(stateMachine),
+      controller: (file) {
+        final controller = RiveWidgetController(
+          file,
+          artboardSelector: artboard.isEmpty ? const ArtboardDefault() : ArtboardSelector.byName(artboard),
+          stateMachineSelector: stateMachine.isEmpty ? const StateMachineDefault() : StateMachineSelector.byName(stateMachine),
+        );
+        controller.active = autoAnimate;
+        return controller;
+      },
+      builder: (context, state) => switch (state) {
+        RiveLoaded(:final controller) => RiveWidget(controller: controller, fit: _fit()),
+        RiveFailed() => const Center(child: Text('Unable to load Rive animation')),
+        RiveLoading() => const SizedBox.shrink(),
+      },
+    );
+    final view = SizedBox(width: width, height: height, child: rive);
+    return Semantics(label: semanticLabel.isEmpty ? null : semanticLabel, image: true, child: view);
+  }
+}
+`;
+
 /** The reference Tooltip: four directions, a tail, offset, elevation and the trigger and timing settings, which Material Tooltip lacks. */
 const tooltipsFile = "import 'dart:async';\n\nimport 'package:flutter/material.dart';\n\n/// The side of the child a [TailTooltip] prefers.\nenum TooltipDirection { above, below, left, right }\n\n/// A message bubble with a tail pointing at its child. A long press shows it until the show duration after\n/// release, a tap for the show duration; hovering for the wait duration or focus shows it until the pointer\n/// leaves or focus moves. A tap elsewhere hides it.\nclass TailTooltip extends StatefulWidget {\n  const TailTooltip({\n    super.key,\n    required this.message,\n    this.textColor = const Color(0xFFFFFFFF),\n    this.fontSize = 14.0,\n    this.tapTrigger = false,\n    this.showOnFocus = false,\n    this.direction = TooltipDirection.above,\n    this.tailWidth = 16.0,\n    this.tailLength = 8.0,\n    this.offset = 4.0,\n    this.color = const Color(0xFF616161),\n    this.borderRadius = 4.0,\n    this.elevation = 0.0,\n    this.paddingX = 8.0,\n    this.paddingY = 4.0,\n    this.waitDuration = const Duration(milliseconds: 100),\n    this.showDuration = const Duration(milliseconds: 1500),\n    this.child,\n  });\n\n  final String message;\n  final Color textColor;\n  final double fontSize;\n\n  /// Show on tap instead of long press.\n  final bool tapTrigger;\n  final bool showOnFocus;\n  final TooltipDirection direction;\n  final double tailWidth;\n  final double tailLength;\n\n  /// The gap between the child and the tip of the tail.\n  final double offset;\n  final Color color;\n  final double borderRadius;\n  final double elevation;\n  final double paddingX;\n  final double paddingY;\n\n  /// How long the pointer hovers before the tooltip shows.\n  final Duration waitDuration;\n\n  /// How long the tooltip stays after a tap, or after a long press is released.\n  final Duration showDuration;\n  final Widget? child;\n\n  @override\n  State<TailTooltip> createState() => _TailTooltipState();\n}\n\nclass _TailTooltipState extends State<TailTooltip> {\n  final _controller = OverlayPortalController();\n  final _link = LayerLink();\n  Timer? _wait;\n  Timer? _hide;\n\n  @override\n  void dispose() {\n    _wait?.cancel();\n    _hide?.cancel();\n    super.dispose();\n  }\n\n  void _hover() {\n    _wait?.cancel();\n    _wait = Timer(widget.waitDuration, _open);\n  }\n\n  /// Shows the tooltip; it stays while hovered, held or focused.\n  void _open() {\n    _wait?.cancel();\n    _hide?.cancel();\n    if (mounted) _controller.show();\n  }\n\n  /// Hides the tooltip once the show duration has passed.\n  void _hideLater() {\n    _hide?.cancel();\n    _hide = Timer(widget.showDuration, _close);\n  }\n\n  void _tap() {\n    _open();\n    _hideLater();\n  }\n\n  void _close() {\n    _wait?.cancel();\n    _hide?.cancel();\n    if (mounted && _controller.isShowing) _controller.hide();\n  }\n\n  @override\n  Widget build(BuildContext context) {\n    final (target, follower, shift) = switch (widget.direction) {\n      TooltipDirection.above => (Alignment.topCenter, Alignment.bottomCenter, Offset(0, -widget.offset)),\n      TooltipDirection.below => (Alignment.bottomCenter, Alignment.topCenter, Offset(0, widget.offset)),\n      TooltipDirection.left => (Alignment.centerLeft, Alignment.centerRight, Offset(-widget.offset, 0)),\n      TooltipDirection.right => (Alignment.centerRight, Alignment.centerLeft, Offset(widget.offset, 0)),\n    };\n    final tail = widget.tailLength;\n    final bubble = Material(\n      color: widget.color,\n      elevation: widget.elevation,\n      shape: TailShape(direction: widget.direction, radius: widget.borderRadius, tailWidth: widget.tailWidth, tailLength: tail),\n      child: Padding(\n        padding: EdgeInsets.fromLTRB(\n          widget.paddingX + (widget.direction == TooltipDirection.right ? tail : 0),\n          widget.paddingY + (widget.direction == TooltipDirection.below ? tail : 0),\n          widget.paddingX + (widget.direction == TooltipDirection.left ? tail : 0),\n          widget.paddingY + (widget.direction == TooltipDirection.above ? tail : 0),\n        ),\n        child: Text(widget.message, style: TextStyle(color: widget.textColor, fontSize: widget.fontSize)),\n      ),\n    );\n    Widget result = OverlayPortal(\n      controller: _controller,\n      overlayChildBuilder: (context) => Align(\n        alignment: Alignment.topLeft,\n        child: CompositedTransformFollower(\n          link: _link,\n          targetAnchor: target,\n          followerAnchor: follower,\n          offset: shift,\n          child: TapRegion(onTapOutside: (_) => _close(), child: bubble),\n        ),\n      ),\n      child: CompositedTransformTarget(link: _link, child: widget.child ?? const SizedBox.shrink()),\n    );\n    result = GestureDetector(\n      behavior: HitTestBehavior.translucent,\n      onTap: widget.tapTrigger ? _tap : null,\n      onLongPress: widget.tapTrigger ? null : _open,\n      onLongPressUp: widget.tapTrigger ? null : _hideLater,\n      child: MouseRegion(onEnter: (_) => _hover(), onExit: (_) => _close(), child: result),\n    );\n    if (widget.showOnFocus) {\n      result = Focus(\n        canRequestFocus: false,\n        skipTraversal: true,\n        onFocusChange: (focused) => focused ? _open() : _close(),\n        child: result,\n      );\n    }\n    return Semantics(tooltip: widget.message, child: result);\n  }\n}\n\n/// A rounded rectangle with a triangular tail on the side facing the child.\nclass TailShape extends ShapeBorder {\n  const TailShape({required this.direction, this.radius = 4.0, this.tailWidth = 16.0, this.tailLength = 8.0});\n\n  final TooltipDirection direction;\n  final double radius;\n  final double tailWidth;\n  final double tailLength;\n\n  @override\n  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;\n\n  @override\n  ShapeBorder scale(double t) =>\n      TailShape(direction: direction, radius: radius * t, tailWidth: tailWidth * t, tailLength: tailLength * t);\n\n  @override\n  Path getInnerPath(Rect rect, {TextDirection? textDirection}) => getOuterPath(rect, textDirection: textDirection);\n\n  @override\n  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {\n    final body = switch (direction) {\n      TooltipDirection.above => Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom - tailLength),\n      TooltipDirection.below => Rect.fromLTRB(rect.left, rect.top + tailLength, rect.right, rect.bottom),\n      TooltipDirection.left => Rect.fromLTRB(rect.left, rect.top, rect.right - tailLength, rect.bottom),\n      TooltipDirection.right => Rect.fromLTRB(rect.left + tailLength, rect.top, rect.right, rect.bottom),\n    };\n    final half = tailWidth / 2;\n    final center = body.center;\n    final tail = switch (direction) {\n      TooltipDirection.above => [Offset(center.dx - half, body.bottom), Offset(center.dx, rect.bottom), Offset(center.dx + half, body.bottom)],\n      TooltipDirection.below => [Offset(center.dx - half, body.top), Offset(center.dx, rect.top), Offset(center.dx + half, body.top)],\n      TooltipDirection.left => [Offset(body.right, center.dy - half), Offset(rect.right, center.dy), Offset(body.right, center.dy + half)],\n      TooltipDirection.right => [Offset(body.left, center.dy - half), Offset(rect.left, center.dy), Offset(body.left, center.dy + half)],\n    };\n    final path = Path()..addRRect(RRect.fromRectAndRadius(body, Radius.circular(radius)));\n    if (tailLength > 0 && tailWidth > 0) path.addPolygon(tail, true);\n    return path;\n  }\n\n  @override\n  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {}\n}\n";
+
+// Tooltip's optional component body and extra shadows are added by small source replacements so the
+// original helper remains the readable baseline for text-only generated apps.
+const richTooltipsFile = tooltipsFile
+  .replace(
+    '    this.showDuration = const Duration(milliseconds: 1500),\n    this.child,',
+    '    this.showDuration = const Duration(milliseconds: 1500),\n    this.shadows = const [],\n    this.content,\n    this.child,',
+  )
+  .replace(
+    '  final Duration showDuration;\n  final Widget? child;',
+    '  final Duration showDuration;\n  final List<BoxShadow> shadows;\n  final Widget? content;\n  final Widget? child;',
+  )
+  .replace(
+    '    final bubble = Material(',
+    '    final bubble = DecoratedBox(\n      decoration: BoxDecoration(boxShadow: widget.shadows),\n      child: Material(',
+  )
+  .replace(
+    '        child: Text(widget.message, style: TextStyle(color: widget.textColor, fontSize: widget.fontSize)),\n      ),\n    );\n    Widget result = OverlayPortal(',
+    '        child: widget.content ?? Text(widget.message, style: TextStyle(color: widget.textColor, fontSize: widget.fontSize)),\n      ),\n      ),\n    );\n    Widget result = OverlayPortal(',
+  );
 
 /** The reference Badge: elevation, a start or end corner with padding, and animated show and change, which Material Badge lacks. */
 const badgesFile = [
@@ -3097,10 +3673,14 @@ export function generate(document: BuilderDocument): GeneratedFile[] {
   if (Object.values(document.widgets).some((widget) => widget.type === 'FlippableCard')) files.push({ path: `${GENERATED_ROOT}/flip_cards.dart`, content: flipCardsFile });
   if (Object.values(document.widgets).some((widget) => widget.type === 'Expandable')) files.push({ path: `${GENERATED_ROOT}/expandables.dart`, content: expandablesFile });
   if (Object.values(document.widgets).some((widget) => widget.type === 'Timer')) files.push({ path: `${GENERATED_ROOT}/timers.dart`, content: timersFile });
-  if (Object.values(document.widgets).some((widget) => widget.type === 'CountController')) files.push({ path: `${GENERATED_ROOT}/count_controls.dart`, content: countControlsFile });
+  if (Object.values(document.widgets).some((widget) => widget.type === 'CountController')) files.push({ path: `${GENERATED_ROOT}/count_controls.dart`, content: countControlsFileEnhanced() });
   if (Object.values(document.widgets).some((widget) => widget.type === 'RatingBar')) files.push({ path: `${GENERATED_ROOT}/rating_bars.dart`, content: ratingBarsFile });
-  if (Object.values(document.widgets).some((widget) => widget.type === 'ProgressBar')) files.push({ path: `${GENERATED_ROOT}/progress_bars.dart`, content: progressBarsFile });
-  if (Object.values(document.widgets).some((widget) => widget.type === 'Tooltip')) files.push({ path: `${GENERATED_ROOT}/tooltips.dart`, content: tooltipsFile });
+  if (Object.values(document.widgets).some((widget) => widget.type === 'ProgressBar')) files.push({ path: `${GENERATED_ROOT}/progress_bars.dart`, content: progressBarsFileEnhanced() });
+  if (Object.values(document.widgets).some((widget) => widget.type === 'CreditCardForm')) files.push({ path: `${GENERATED_ROOT}/credit_card_form.dart`, content: creditCardFormFile });
+  if (Object.values(document.widgets).some((widget) => widget.type === 'MediaDisplay')) files.push({ path: `${GENERATED_ROOT}/media_display.dart`, content: mediaDisplayFile });
+  if (Object.values(document.widgets).some((widget) => widget.type === 'LottieAnimation')) files.push({ path: `${GENERATED_ROOT}/lottie_animation.dart`, content: lottieAnimationFile });
+  if (Object.values(document.widgets).some((widget) => widget.type === 'RiveAnimation')) files.push({ path: `${GENERATED_ROOT}/rive_animation.dart`, content: riveAnimationFile });
+  if (Object.values(document.widgets).some((widget) => widget.type === 'Tooltip')) files.push({ path: `${GENERATED_ROOT}/tooltips.dart`, content: richTooltipsFile });
   if (Object.values(document.widgets).some((widget) => widget.type === 'Badge')) files.push({ path: `${GENERATED_ROOT}/badges.dart`, content: badgesFile });
   if (Object.values(document.widgets).some((widget) => widget.type === 'LineChart')) files.push({ path: `${GENERATED_ROOT}/charts.dart`, content: chartsFile });
   if (Object.values(document.widgets).some((widget) => widget.type === 'TabBar')) files.push({ path: `${GENERATED_ROOT}/tabs.dart`, content: tabsFile });

@@ -289,6 +289,21 @@ test('polygons and stars become closed vector paths through the corners Design S
   assert.match(dart, /VectorPainter/);
 });
 
+test('rounded polygons and stars keep their rounded vertices in the Flutter path', () => {
+  const screen = layer('screen', { kind: 'frame', name: 'Rounded shapes', x: 0, y: 0, width: 375, height: 812 });
+  const roundedStar = layer('rounded-star', { kind: 'star', name: 'Rounded star', x: 20, y: 40, width: 80, height: 80, fill: '#f5b301', pointCount: 5, innerRadius: 0.45, cornerRadius: 5 }, screen);
+  const roundedPolygon = layer('rounded-polygon', { kind: 'polygon', name: 'Rounded polygon', x: 120, y: 40, width: 90, height: 70, stroke: '#0038ff', strokeWidth: 2, cornerRadius: 4 }, screen);
+  const result = convertFrame({ nodes: [screen, roundedStar, roundedPolygon], frameId: 'screen' }, { route: '/rounded-shapes', assets: new Map(), newId: ids() });
+  const document = applyOperations(createDocument('Rounded shapes', (() => { let n = 0; return () => `doc${++n}`; })()), result.operations);
+  const widgets = Object.values(document.widgets);
+  const starData = String(widgets.find((widget) => widget.name === 'RoundedStar')!.props.pathData);
+  const polygonData = String(widgets.find((widget) => widget.name === 'RoundedPolygon')!.props.pathData);
+  assert.ok((starData.match(/C/g) ?? []).length >= 5, starData);
+  assert.ok((polygonData.match(/C/g) ?? []).length >= 3, polygonData);
+  assert.match(starData, /Z$/);
+  assert.match(polygonData, /Z$/);
+});
+
 test('every design shadow is converted, in order', () => {
   const screen = layer('screen', { kind: 'frame', name: 'Cards', x: 0, y: 0, width: 375, height: 812 });
   const card = layer('card', { kind: 'rectangle', name: 'Card', x: 20, y: 40, width: 335, height: 80, fill: '#ffffff', cornerRadius: 12,

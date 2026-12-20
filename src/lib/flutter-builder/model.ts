@@ -6,6 +6,7 @@ import { checkEnvironments, type Environment, type Environments, type Environmen
 import { findVariable, refsIn, allBlocks, blockHolder, functionCallsIn, type LogicHolder, checkActionBlocks, checkBlockCycles, type ActionBlock, apiCallUsed, checkCallbacks, checkSlots, checkPageLogic, checkVariables, scalarFits, eachAction, renameOutput, type ComponentCallback, checkWidgetLogic, remapWidgetSources, renameApiFields, renameRefs, statefulTypes, usersOf, type Action, type Condition, type ItemBinding, type StateVariable, type ValueSource, type VarRef, type VarScope, type VarType, type WidgetQuery, varTypes } from './logic.ts';
 import { applyDataType, applyEnum, checkTypes, typeLabel, typeUsers, type DataTypeDef, type EnumDef } from './data-types.ts';
 import { extraWidgets } from './extra-widgets.ts';
+import { materialIconNames } from './material-icon-catalog.ts';
 import { authProvider, checkBackend, type BackendSettings } from './backend.ts';
 import { checkApi, type ApiCall, type ApiDefinitions, type ApiGroup } from './api.ts';
 
@@ -60,9 +61,7 @@ const alignCross = ['start', 'center', 'end', 'stretch'] as const;
 /** A Row can also line texts up by their baseline; a Column has none to share. */
 const alignCrossRow = [...alignCross, 'baseline'] as const;
 const weights = ['w100', 'w200', 'w300', 'w400', 'w500', 'w600', 'w700', 'w800', 'w900'] as const;
-export const icons = ['home', 'star', 'favorite', 'settings', 'person', 'search', 'add', 'check', 'close', 'arrow_back', 'arrow_forward', 'menu', 'info', 'mail', 'phone', 'shopping_cart', 'remove', 'star_rounded', 'star_border', 'star_half', 'favorite_border', 'thumb_up', 'add_circle_outline', 'remove_circle_outline',
-  'show_chart', 'bar_chart', 'account_balance_wallet', 'notifications', 'dashboard', 'list', 'explore', 'chat', 'calendar_today',
-  'notifications_none', 'arrow_back_ios_new', 'chevron_right', 'trending_up', 'trending_down', 'account_balance', 'bolt', 'attach_money'] as const;
+export const icons = materialIconNames;
 const alignments = ['none', 'topLeft', 'topCenter', 'topRight', 'centerLeft', 'center', 'centerRight', 'bottomLeft', 'bottomCenter', 'bottomRight'] as const;
 const directional = ['topStart', 'topCenter', 'topEnd', 'centerStart', 'center', 'centerEnd', 'bottomStart', 'bottomCenter', 'bottomEnd'] as const;
 const gap = (name: string, label: string, fallback = 0): PropDef => ({ name, label, type: 'number', default: fallback, min: 0, max: 10_000 });
@@ -452,6 +451,43 @@ export const registry: readonly WidgetDef[] = [
     },
   },
   {
+    type: 'LottieAnimation', label: 'Lottie animation', category: 'Base', children: 'none', description: 'Lottie JSON animation from a network URL or app asset.',
+    props: [
+      { name: 'source', label: 'Animation source', type: 'enum', default: 'network', options: ['network', 'asset'] },
+      { name: 'path', label: 'Lottie JSON path', type: 'string', default: 'https://assets10.lottiefiles.com/packages/lf20_touohxv0.json', bindable: true },
+      { name: 'animationType', label: 'Animation type', type: 'enum', default: 'loop', options: ['once', 'loop', 'boomerang'] },
+      { name: 'autoAnimate', label: 'Auto animate', type: 'boolean', default: true },
+      size('width', 'Width'), size('height', 'Height'),
+      { name: 'fit', label: 'Fit', type: 'enum', default: 'contain', options: ['cover', 'contain', 'fill', 'fitWidth', 'fitHeight', 'none', 'scaleDown'] },
+      { name: 'semanticLabel', label: 'Accessibility label', type: 'string', default: '' },
+    ],
+    check: (props) => {
+      if (props.source !== 'asset') return undefined;
+      const asset = String(props.path);
+      return /^assets\/[A-Za-z0-9_\-./]{1,200}\.json$/.test(asset) && !asset.includes('..')
+        ? undefined : 'An asset path is a Lottie JSON file under assets/, such as assets/animations/loading.json.';
+    },
+  },
+  {
+    type: 'RiveAnimation', label: 'Rive animation', category: 'Base', children: 'none', description: 'Rive animation from a network URL or app asset with an optional state machine.',
+    props: [
+      { name: 'source', label: 'Animation source', type: 'enum', default: 'network', options: ['network', 'asset'] },
+      { name: 'path', label: 'Rive file path', type: 'string', default: 'https://public.rive.app/community/runtime-files/1199-2317-jack-olantern.riv', bindable: true },
+      { name: 'artboard', label: 'Artboard', type: 'string', default: '' },
+      { name: 'stateMachine', label: 'State machine', type: 'string', default: '' },
+      { name: 'autoAnimate', label: 'Auto animate', type: 'boolean', default: true },
+      size('width', 'Width'), size('height', 'Height'),
+      { name: 'fit', label: 'Fit', type: 'enum', default: 'contain', options: ['cover', 'contain', 'fill', 'fitWidth', 'fitHeight', 'none', 'scaleDown', 'layout'] },
+      { name: 'semanticLabel', label: 'Accessibility label', type: 'string', default: '' },
+    ],
+    check: (props) => {
+      if (props.source !== 'asset') return undefined;
+      const asset = String(props.path);
+      return /^assets\/[A-Za-z0-9_\-./]{1,200}\.riv$/.test(asset) && !asset.includes('..')
+        ? undefined : 'An asset path is a Rive .riv file under assets/, such as assets/animations/loading.riv.';
+    },
+  },
+  {
     // A vector shape from Design Studio: path commands in its own box, painted with CustomPaint.
     type: 'VectorPath', label: 'Vector', category: 'Base', children: 'none', description: 'Vector path with fill, gradient and stroke.',
     props: [
@@ -543,11 +579,18 @@ export const registry: readonly WidgetDef[] = [
       color('textColor', 'Text color', '#1D1B20'),
       { name: 'fontSize', label: 'Font size', type: 'number', default: 14, min: 1, max: 1000 },
       { name: 'diameter', label: 'Diameter', type: 'number', default: 100, min: 1, max: 10_000, when: { name: 'shape', value: 'circular' } },
+      { name: 'diameterPercent', label: 'Diameter (% of available width)', type: 'number', default: null, nullable: true, min: 1, max: 1000, when: { name: 'shape', value: 'circular' } },
       { name: 'startAngle', label: 'Start angle (degree)', type: 'number', default: 0, min: -360, max: 360, when: { name: 'shape', value: 'circular' } },
       { name: 'strokeCap', label: 'Stroke cap', type: 'enum', default: 'butt', options: ['butt', 'round', 'square'], when: { name: 'shape', value: 'circular' } },
       { name: 'width', label: 'Width', type: 'number', default: null, nullable: true, min: 1, max: 10_000, when: { name: 'shape', value: 'linear' } },
+      { name: 'widthPercent', label: 'Width (% of available width)', type: 'number', default: null, nullable: true, min: 1, max: 1000, when: { name: 'shape', value: 'linear' } },
       { name: 'endRadius', label: 'End radius', type: 'number', default: 0, min: 0, max: 10_000, when: { name: 'shape', value: 'linear' } },
       { name: 'thickness', label: 'Thickness', type: 'number', default: 8, min: 0.1, max: 10_000 },
+      { name: 'fontWeight', label: 'Text font weight', type: 'enum', default: 'w400', options: ['w100', 'w200', 'w300', 'w400', 'w500', 'w600', 'w700', 'w800', 'w900'] },
+      { name: 'fontFamily', label: 'Text font family', type: 'string', default: '' },
+      { name: 'lineHeight', label: 'Text line height (x font size)', type: 'number', default: null, nullable: true, min: 0.1, max: 100 },
+      { name: 'letterSpacing', label: 'Text letter spacing', type: 'number', default: 0, min: -1000, max: 1000 },
+      { name: 'textAlign', label: 'Text alignment', type: 'enum', default: 'center', options: ['start', 'center', 'end', 'justify'] },
     ],
   },
   {
@@ -605,7 +648,9 @@ export const registry: readonly WidgetDef[] = [
   {
     type: 'Tooltip', label: 'Tooltip', category: 'Base', children: 'one', description: 'Shows a message bubble with a tail next to its child on long press, tap, hover or focus.',
     props: [
+      { name: 'tooltipType', label: 'Tooltip content', type: 'enum', default: 'text', options: ['text', 'component'] },
       { name: 'message', label: 'Message', type: 'string', default: 'Tooltip', bindable: true },
+      { name: 'component', label: 'Custom component', type: 'component', default: null, nullable: true, when: { name: 'tooltipType', value: 'component' } },
       color('textColor', 'Text color', '#FFFFFF'),
       { name: 'fontSize', label: 'Font size', type: 'number', default: 14, min: 1, max: 1000 },
       { name: 'triggerMode', label: 'Trigger mode', type: 'enum', default: 'longPress', options: ['longPress', 'tap'] },
@@ -621,7 +666,13 @@ export const registry: readonly WidgetDef[] = [
       { name: 'paddingY', label: 'Padding (vertical)', type: 'number', default: 4, min: 0, max: 10_000 },
       { name: 'waitDuration', label: 'Wait duration (ms)', type: 'number', default: 100, min: 0, max: 600_000, integer: true },
       { name: 'showDuration', label: 'Show duration (ms)', type: 'number', default: 1500, min: 0, max: 600_000, integer: true },
+      { name: 'customShadows', label: 'Custom shadows (color blur spread x y, one per line)', type: 'text', default: '' },
     ],
+    check: (props) => props.tooltipType === 'component' && !props.component
+      ? 'Choose a custom component for a component tooltip.'
+      : shadowList(props.customShadows)
+        ? undefined
+        : `Custom shadows takes up to ${MAX_MORE_SHADOWS} lines of a #RRGGBB or #RRGGBBAA color, a blur from 0 to 1000, then spread, x and y from -1000 to 1000, such as #0000001A 8 0 0 2.`,
   },
   {
     type: 'Blur', label: 'Blur', category: 'Layout', children: 'one', description: 'Blurs its child, or with Backdrop the content behind it.',
@@ -668,6 +719,45 @@ export const registry: readonly WidgetDef[] = [
       }
       return undefined;
     },
+  },
+  {
+    type: 'MediaDisplay', label: 'Media display', category: 'Base', children: 'none',
+    description: 'Displays an image URL and explicitly explains video or unsupported media without silently failing.', excludedParents: unbounded,
+    props: [
+      { name: 'mediaPath', label: 'Media path', type: 'string', default: 'https://picsum.photos/400/300', bindable: true },
+      { name: 'mediaType', label: 'Media type', type: 'enum', default: 'auto', options: ['auto', 'image', 'video', 'unsupported'] },
+      size('width', 'Width'), size('height', 'Height'),
+      { name: 'fit', label: 'Fit', type: 'enum', default: 'cover', options: ['cover', 'contain', 'fill', 'fitWidth', 'fitHeight', 'none', 'scaleDown'] },
+      { name: 'alignment', label: 'Media alignment', type: 'enum', default: 'center', options: alignments.slice(1) },
+      { name: 'borderRadius', label: 'Corner radius', type: 'number', default: 0, min: 0, max: 10_000 },
+      { name: 'semanticLabel', label: 'Accessibility label', type: 'string', default: '' },
+      { name: 'showUnsupportedMessage', label: 'Show unsupported message', type: 'boolean', default: true },
+    ],
+  },
+  {
+    type: 'CreditCardForm', label: 'Credit card form', category: 'Form', children: 'none',
+    description: 'A local card-number, expiration and CVV form with client-side format checks. It never processes or stores payment data.', excludedParents: unbounded,
+    props: [
+      { name: 'obscureCardNumber', label: 'Obscure card number', type: 'boolean', default: true },
+      { name: 'obscureCvv', label: 'Obscure CVV', type: 'boolean', default: true },
+      { name: 'lineSpacing', label: 'Line spacing', type: 'number', default: 16, min: 0, max: 10_000 },
+      color('textColor', 'Text color', '#1D1B20'),
+      { name: 'fontSize', label: 'Font size', type: 'number', default: 16, min: 1, max: 1000 },
+      { name: 'fontWeight', label: 'Font weight', type: 'enum', default: 'w400', options: weights },
+      { name: 'fontFamily', label: 'Font family', type: 'string', default: '' },
+      { name: 'lineHeight', label: 'Line height', type: 'number', default: 1.3, min: 0.5, max: 10 },
+      { name: 'letterSpacing', label: 'Letter spacing', type: 'number', default: 0, min: -100, max: 100 },
+      { name: 'textAlign', label: 'Text alignment', type: 'enum', default: 'start', options: ['start', 'center', 'end'] },
+      { name: 'borderType', label: 'Border type', type: 'enum', default: 'outline', options: ['outline', 'underline', 'none'] },
+      { name: 'filled', label: 'Filled', type: 'boolean', default: false },
+      color('borderColor', 'Border color', '#79747E'),
+      color('fillColor', 'Fill color', '#FFFFFF'),
+      { name: 'borderWidth', label: 'Border width', type: 'number', default: 1, min: 0, max: 100 },
+      ...edges('borderRadius', 'Border radius', 4, cornerNames),
+      { name: 'paddingX', label: 'Content padding (horizontal)', type: 'number', default: 12, min: 0, max: 10_000 },
+      { name: 'paddingY', label: 'Content padding (vertical)', type: 'number', default: 14, min: 0, max: 10_000 },
+      { name: 'dense', label: 'Dense fields', type: 'boolean', default: false },
+    ],
   },
   {
     type: 'Form', label: 'Form', category: 'Form', children: 'one', description: 'Groups inputs so a Validate form action checks them together.', props: [],
@@ -739,15 +829,24 @@ export const registry: readonly WidgetDef[] = [
       { name: 'height', label: 'Height', type: 'number', default: 50, min: 1, max: 10_000 },
       color('fillColor', 'Fill color', '#FFFFFF'),
       color('borderColor', 'Border color', '#79747E'),
-      { name: 'borderRadius', label: 'Border radius', type: 'number', default: 8, min: 0, max: 10_000, when: { name: 'shape', value: 'rectangle' } },
+      ...edges('borderRadius', 'Border radius', 8, cornerNames),
       { name: 'borderWidth', label: 'Border width', type: 'number', default: 1, min: 0, max: 1000 },
       { name: 'elevation', label: 'Elevation', type: 'number', default: 0, min: 0, max: 100 },
+      { name: 'gradient', label: 'Gradient', type: 'enum', default: 'none', options: ['none', 'linear', 'radial'] },
+      { name: 'gradientStops', label: 'Gradient colors', type: 'text', default: '#3F51B5 0\n#00BCD4 1', when: { name: 'gradient', value: '*' } },
+      { name: 'gradientAngle', label: 'Gradient angle (degrees)', type: 'number', default: 90, min: -360, max: 360, when: { name: 'gradient', value: 'linear' } },
+      { name: 'gradientCenter', label: 'Gradient center', type: 'enum', default: 'center', options: alignments.filter((entry) => entry !== 'none'), when: { name: 'gradient', value: 'radial' } },
+      { name: 'gradientRadius', label: 'Gradient radius', type: 'number', default: 0.5, min: 0.01, max: 10, when: { name: 'gradient', value: 'radial' } },
+      { name: 'fontFamily', label: 'Count font family', type: 'string', default: '' },
+      { name: 'lineHeight', label: 'Count line height (x font size)', type: 'number', default: null, nullable: true, min: 0.1, max: 100 },
+      { name: 'letterSpacing', label: 'Count letter spacing', type: 'number', default: 0, min: -1000, max: 1000 },
+      { name: 'textAlign', label: 'Count text alignment', type: 'enum', default: 'center', options: ['start', 'center', 'end', 'justify'] },
     ],
     check: (props) => {
       const [value, min, max] = [props.initialValue, props.min, props.max] as (number | null)[];
       if (min !== null && max !== null && min >= max) return 'Count controller Minimum must be less than Maximum.';
       if ((min !== null && value! < min) || (max !== null && value! > max)) return 'Count controller Initial count must be between Minimum and Maximum.';
-      return undefined;
+      return props.gradient === 'none' ? undefined : gradientProblem(props.gradientStops);
     },
   },
   {
@@ -1054,7 +1153,9 @@ export type NavBarStyle = (typeof navBarStyles)[number];
 /** The tab pages in navigation bar order (page order); the shell is generated only with two or more. */
 export const navBarPages = (document: BuilderDocument): Page[] => document.pages.filter((page) => page.navBar);
 /** A reusable widget tree with typed parameters and its own state, placed on pages through ComponentInstance widgets. */
-export type Component = { id: string; name: string; rootId: string; params?: StateVariable[]; state?: StateVariable[]; callbacks?: ComponentCallback[]; slots?: string[];
+export type LibraryReference = { libraryId: string; version: string; componentId: string };
+export type LibraryDependency = { id: string; name: string; version: string };
+export type Component = { id: string; name: string; rootId: string; library?: LibraryReference; params?: StateVariable[]; state?: StateVariable[]; callbacks?: ComponentCallback[]; slots?: string[];
   /** Widget builders: each instance chooses a component, built with the values the component's placeholders pass. */
   builders?: ComponentCallback[];
   /** Component level action blocks. */
@@ -1093,6 +1194,8 @@ export type BuilderDocument = {
   backend?: BackendSettings;
   /** Reusable components. */
   components?: Component[];
+  /** Version-pinned local library dependencies used by imported components. */
+  libraries?: LibraryDependency[];
   /** Theme breakpoints, the screen widths where Tablet, Tablet landscape and Desktop start; left out for the defaults. */
   breakpoints?: Breakpoints;
   /** App theme: seed color, light/dark mode, app font and the font files bundled with the project; left out for the defaults. */
@@ -1355,6 +1458,17 @@ export function validate(document: BuilderDocument): BuilderDocument {
     if (entries.length > MAX_DESIGN_MAPPINGS) fail(`An app remembers at most ${MAX_DESIGN_MAPPINGS} design layer choices.`);
     if (designs.some(([id]) => !id || id.length > 128) || !entries.every(([id, role]) => id && id.length <= 256 && (designRoles as readonly string[]).includes(role))) fail('A design layer choice is invalid.');
   }
+  if (document.libraries !== undefined) {
+    if (!Array.isArray(document.libraries) || !document.libraries.length || document.libraries.length > 200) fail('Libraries must contain 1–200 dependencies; leave the list out when it has none.');
+    const libraryIds = new Set<string>();
+    for (const library of document.libraries) {
+      if (!library || typeof library !== 'object' || Object.keys(library).some((key) => !['id', 'name', 'version'].includes(key))) fail('A library dependency is invalid.');
+      if (!idPattern.test(library.id) || libraryIds.has(library.id)) fail('Library IDs must be unique and use letters, numbers, - or _.');
+      if (typeof library.name !== 'string' || !library.name.trim() || library.name.length > 128) fail('Library names must have 1–128 characters.');
+      if (typeof library.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(library.version)) fail('Library versions must use semantic versioning.');
+      libraryIds.add(library.id);
+    }
+  }
   for (const page of document.pages) {
     const state = checkVariables(page.state, `Page ${page.name}`, fail, false, false, document);
     if (page.component !== undefined) fail('A page cannot be marked as a component.');
@@ -1376,13 +1490,19 @@ export function validate(document: BuilderDocument): BuilderDocument {
   if (document.components && !components.length) fail('An empty component list must be left out.');
   const componentNames = new Set<string>();
   for (const component of components) {
-    if (!component || typeof component !== 'object' || Object.keys(component).some((key) => !['id', 'name', 'rootId', 'params', 'state', 'callbacks', 'slots', 'builders', 'actionBlocks'].includes(key))) fail('A component is invalid.');
+    if (!component || typeof component !== 'object' || Object.keys(component).some((key) => !['id', 'name', 'rootId', 'library', 'params', 'state', 'callbacks', 'slots', 'builders', 'actionBlocks'].includes(key))) fail('A component is invalid.');
     if (!idPattern.test(component.id) || pageIds.has(component.id)) fail('Page and component IDs must be unique and use letters, numbers, - or _.');
     pageIds.add(component.id);
     if (typeof component.name !== 'string' || !componentNamePattern.test(component.name)) fail(`Component names start with a capital letter and use only letters and digits (${String(component.name)}).`);
     if (reservedComponentNames.has(component.name)) fail(`${component.name} would clash with a Flutter class. Choose another component name.`);
     if (componentNames.has(component.name)) fail(`There is already a component named ${component.name}.`);
     componentNames.add(component.name);
+    if (component.library !== undefined) {
+      const ref = component.library;
+      if (!ref || typeof ref !== 'object' || Object.keys(ref).some((key) => !['libraryId', 'version', 'componentId'].includes(key)) || !idPattern.test(ref.libraryId) || !idPattern.test(ref.componentId) || typeof ref.version !== 'string') fail(`Library reference for ${component.name} is invalid.`);
+      const dependency = document.libraries?.find((library) => library.id === ref.libraryId) ?? fail(`${component.name} references a library that is not installed.`);
+      if (dependency.version !== ref.version) fail(`${component.name} references library ${dependency.name} at ${ref.version}, but ${dependency.version} is installed.`);
+    }
     const params = checkVariables(component.params, `Component ${component.name} parameters`, fail, false, false, document);
     const state = checkVariables(component.state, `Component ${component.name} state`, fail, false, false, document);
     const clash = params.find((param) => state.some((variable) => variable.name === param.name));
@@ -1482,6 +1602,10 @@ export function validate(document: BuilderDocument): BuilderDocument {
         const rootDef = widgetDef(document.widgets[placedComponent.rootId]?.type);
         if (rootDef && needsBoundedWidth(rootDef, document.widgets[placedComponent.rootId].props) && parentType !== null && rootDef.excludedParents!.includes(parentType)) fail(`${placedComponent.name} starts with a ${rootDef.label}, which needs a bounded width. Wrap the component in Expanded or Flexible inside a ${parentType}.`);
       } else if (widget.type === 'ComponentInstance' && widget.children.length) fail('A missing component holds no content.');
+      if (widget.type === 'Tooltip' && widget.props.tooltipType === 'component') {
+        const tooltipComponent = components.find((component) => component.id === widget.props.component) ?? fail('A component tooltip places a component that does not exist.');
+        placed.add(tooltipComponent.id);
+      }
       if (items.length && statefulTypes.includes(widget.type)) fail(`${def.label} keeps its own value, so it cannot be inside a widget that repeats for a list yet. Move it out of the repeated child.`);
       if (widget.visibleWhen && def.type === 'Scaffold') fail('A page cannot be hidden by a condition.');
       if (widget.visibleWhen && def.parents) fail(`${def.label} must stay directly inside ${parentLabels(def.parents)}, so it cannot be hidden by a condition. Set the condition on its child.`);

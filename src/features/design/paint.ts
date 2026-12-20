@@ -1,5 +1,5 @@
 // The Design Studio painter, shared by the canvas and image export so both render the same pixels.
-import { defaultPointCount, shapePoints } from '@/lib/design-shapes';
+import { defaultPointCount, shapePath } from '@/lib/design-shapes';
 import { traceBox } from '@/lib/design-corners';
 import { applyCase, caseChar } from '@/lib/design-text-case';
 import { branchPaths, networkOf } from '@/lib/design-network';
@@ -96,10 +96,13 @@ function traceOutline(context: Context, node: DesignNode, spread = 0) {
     context.translate(-width / 2, -height / 2);
   }
   if (node.kind === 'polygon' || node.kind === 'star') {
-    shapePoints(node.kind, width, height, node.pointCount ?? defaultPointCount(node.kind), node.innerRadius).forEach((corner, index) => {
-      if (index) context.lineTo(corner.x, corner.y); else context.moveTo(corner.x, corner.y);
-    });
-    context.closePath();
+    const commands = shapePath(node.kind, width, height, node.pointCount ?? defaultPointCount(node.kind), node.innerRadius, node.cornerRadius);
+    for (const command of commands) {
+      if (command.kind === 'move') context.moveTo(command.x, command.y);
+      else if (command.kind === 'line') context.lineTo(command.x, command.y);
+      else if (command.kind === 'cubic') context.bezierCurveTo(command.x1, command.y1, command.x2, command.y2, command.x, command.y);
+      else context.closePath();
+    }
   } else if (node.kind === 'vector' || node.kind === 'boolean') traceCompound(context, node);
   if (scaled) context.restore();
 }

@@ -96,7 +96,6 @@ export function TaskDrawer() {
     setValue,
     control,
     reset,
-    getValues,
     formState: { errors },
   } = useForm<TaskFormValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

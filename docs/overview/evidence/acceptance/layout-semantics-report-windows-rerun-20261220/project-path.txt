@@ -1,0 +1,1 @@
+<temporary Flutter project path>/finance_app

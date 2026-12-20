@@ -32,7 +32,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm exec eslint . --quiet
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
       - run: pnpm test
       - run: pnpm build
       - name: Prepare native visual engine toolchains

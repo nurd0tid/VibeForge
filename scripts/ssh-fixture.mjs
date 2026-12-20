@@ -87,25 +87,26 @@ export async function startSshFixture({ passphrase = 'vf-fixture-passphrase' } =
   const gitBash = process.platform === 'win32'
     ? [path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'), path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin', 'bash.exe')].find((file) => existsSync(file))
     : null;
-  const shellWrapper = gitBash ? path.join(dir, 'vibeforge-shell.cmd') : null;
+  const shellWrapper = gitBash ? path.join(dir, 'vibeforge-shell.ps1') : null;
   if (shellWrapper) {
+    const psLiteral = (value) => `'${String(value).replaceAll("'", "''")}'`;
+    const gitBashLiteral = psLiteral(gitBash);
+    const sftpServerLiteral = psLiteral(path.join(openSshDir, 'sftp-server.exe'));
     await fs.writeFile(shellWrapper, [
-      '@echo off',
-      'setlocal EnableDelayedExpansion',
-      'echo(!SSH_ORIGINAL_COMMAND!| findstr /I /C:"sftp-server" >nul && goto :subsystem',
-      'if defined SSH_ORIGINAL_COMMAND goto :command',
-      `"${gitBash}" -i`,
-      'exit /b',
-      ':subsystem',
-      `"${path.join(openSshDir, 'sftp-server.exe')}"`,
-      'exit /b %ERRORLEVEL%',
-      ':command',
-      // Feed the complete command over stdin so embedded single quotes and newlines
-      // survive the cmd.exe -> PowerShell -> Git Bash boundary unchanged.
-      `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$command = $env:SSH_ORIGINAL_COMMAND; $command | & '${gitBash}' -s"`,
-      'exit /b %ERRORLEVEL%',
+      '$ErrorActionPreference = "Stop"',
+      '$command = [Environment]::GetEnvironmentVariable("SSH_ORIGINAL_COMMAND")',
+      'if ($command -and $command -match "sftp-server") {',
+      `  & ${sftpServerLiteral}`,
+      '  exit $LASTEXITCODE',
+      '}',
+      'if ($command) {',
+      `  $command | & ${gitBashLiteral} -s`,
+      '  exit $LASTEXITCODE',
+      '}',
+      `& ${gitBashLiteral} -i`,
+      'exit $LASTEXITCODE',
       '',
-    ].join('\r\n'));
+    ].join('\r\n'), { mode: 0o600 });
   }
   const sftpServer = process.platform === 'win32'
     ? `"${path.join(openSshDir, 'sftp-server.exe')}"`
@@ -114,7 +115,7 @@ export async function startSshFixture({ passphrase = 'vf-fixture-passphrase' } =
     `Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${hostKey}`, `AuthorizedKeysFile ${authorized}`,
     `PidFile ${path.join(dir, 'sshd.pid')}`, 'UsePAM no', 'StrictModes no', 'PasswordAuthentication no',
     'KbdInteractiveAuthentication no', 'PubkeyAuthentication yes', 'PermitRootLogin no', 'AllowTcpForwarding local',
-    'GatewayPorts no', 'X11Forwarding no', ...(shellWrapper ? [`ForceCommand ${shellWrapper}`] : []), 'PermitTTY yes', `Subsystem sftp ${sftpServer}`,
+    'GatewayPorts no', 'X11Forwarding no', ...(shellWrapper ? [`ForceCommand powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${shellWrapper}"`] : []), 'PermitTTY yes', `Subsystem sftp ${sftpServer}`,
     'LogLevel VERBOSE', '',
   ].join('\n'), { mode: 0o600 });
   run(sshdBinary, ['-t', '-f', config]);

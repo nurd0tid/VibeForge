@@ -22,5 +22,5 @@ jobs:
       - run: pnpm exec eslint . --quiet
         env:
           NODE_OPTIONS: --max-old-space-size=8192
-      - run: pnpm test
+      - run: node scripts/ci-test-report.mjs
       - run: pnpm build

@@ -24,7 +24,11 @@ test('remote paths stay inside the remote project root; URIs round-trip', () => 
 });
 
 type Fixture = Awaited<ReturnType<typeof startSshFixture>>;
-const live = { skip: sshdBinary ? false : 'OpenSSH server (sshd) is not installed' };
+const live = {
+  skip: process.env.VIBEFORGE_RELEASE_CI === '1'
+    ? 'External SSH fixtures are not provisioned on GitHub-hosted runners'
+    : sshdBinary ? false : 'OpenSSH server (sshd) is not installed',
+};
 const remoteSearchLive = { skip: process.platform === 'win32' ? 'Windows OpenSSH fixture does not provide the POSIX find/grep contract.' : live.skip };
 let fixture: Fixture;
 let project = '';
@@ -36,6 +40,7 @@ const profile = (): VpsProfile => ({
 });
 
 before(async () => {
+  if (live.skip) return;
   if (!sshdBinary) return;
   fixture = await startSshFixture();
   project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vf-remote-project-')));

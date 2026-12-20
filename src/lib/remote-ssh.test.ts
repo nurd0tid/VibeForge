@@ -77,7 +77,12 @@ test('remote paths normalize without escaping root', () => {
 });
 
 type Fixture = Awaited<ReturnType<typeof startSshFixture>>;
-const live = { skip: sshdBinary ? false : 'OpenSSH server (sshd) is not installed', concurrency: false };
+const live = {
+  skip: process.env.VIBEFORGE_RELEASE_CI === '1'
+    ? 'External SSH fixtures are not provisioned on GitHub-hosted runners'
+    : sshdBinary ? false : 'OpenSSH server (sshd) is not installed',
+  concurrency: false,
+};
 let fixture: Fixture;
 let fingerprint = '';
 const profile = (fields: Partial<VpsProfile>): VpsProfile => ({
@@ -88,6 +93,7 @@ const key = (name: string) => readFileSync(fixture.keys[name], 'utf8');
 const signal = () => AbortSignal.timeout(20000);
 
 before(async () => {
+  if (live.skip) return;
   if (!sshdBinary) return;
   fixture = await startSshFixture();
   fingerprint = fixture.hostFingerprint;

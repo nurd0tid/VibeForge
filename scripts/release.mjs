@@ -20,13 +20,13 @@ function githubRepository() {
 }
 
 async function publishedRelease(tag) {
-  const response = await fetch(`https://github.com/${githubRepository()}/releases/tag/${encodeURIComponent(tag)}`, {
+  const response = await fetch(`https://github.com/${githubRepository()}/releases.atom`, {
     headers: { 'User-Agent': 'VibeForge-release-check' },
     redirect: 'follow',
   });
-  if (response.status === 404) return false;
   if (!response.ok) throw new Error(`GitHub release check failed with HTTP ${response.status}.`);
-  return true;
+  const feed = await response.text();
+  return feed.includes(`/releases/tag/${encodeURIComponent(tag)}`);
 }
 
 const app = JSON.parse(readFileSync('package.json', 'utf8'));

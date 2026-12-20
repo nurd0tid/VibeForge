@@ -131,7 +131,8 @@ export async function startSshFixture({ passphrase = 'vf-fixture-passphrase' } =
   const stopServer = async () => {
     if (!server || server.exitCode !== null) return;
     if (process.platform !== 'win32') {
-      for (const pid of spawnSync('pgrep', ['-P', String(server.pid)], { encoding: 'utf8' }).stdout.split(/\s+/).filter(Boolean)) sessions.add(Number(pid));
+      const children = spawnSync('pgrep', ['-P', String(server.pid)], { encoding: 'utf8' });
+      for (const pid of String(children.stdout ?? '').split(/\s+/).filter(Boolean)) sessions.add(Number(pid));
     }
     const exited = new Promise((resolve) => server.once('exit', resolve));
     server.kill('SIGTERM');

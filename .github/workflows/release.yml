@@ -33,7 +33,11 @@ jobs:
       - run: pnpm exec eslint . --quiet
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+      - name: Refresh platform-specific license notices
+        run: node scripts/license-audit.mjs
       - run: node scripts/ci-test-report.mjs
+        env:
+          VIBEFORGE_RELEASE_CI: ${{ runner.os == 'Windows' && '1' || '0' }}
       - run: pnpm build
       - name: Prepare native visual engine toolchains
         if: runner.os == 'macOS'

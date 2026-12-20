@@ -11,7 +11,9 @@ import path from 'node:path';
 import { sshdBinary, startSshFixture } from '../../scripts/ssh-fixture.mjs';
 import { startWslDockerSshFixture } from '../../scripts/wsl-docker-ssh-fixture.mjs';
 
-const skip = process.platform === 'win32' ? false : (sshdBinary ? false : 'no sshd binary');
+const skip = process.env.VIBEFORGE_RELEASE_CI === '1'
+  ? 'External SSH/WSL fixtures are not provisioned on GitHub-hosted runners'
+  : process.platform === 'win32' ? false : (sshdBinary ? false : 'no sshd binary');
 const work = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'vf-deploy-test-')));
 process.env.VIBEFORGE_CONNECTIONS_FILE = path.join(work, 'connections.json');
 process.env.VIBEFORGE_DEPLOYMENTS_FILE = path.join(work, 'deployments.json');

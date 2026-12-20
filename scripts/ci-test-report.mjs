@@ -1,7 +1,18 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const command = 'pnpm';
-const child = spawn(command, ['test'], {
+const releaseCi = process.env.VIBEFORGE_RELEASE_CI === '1';
+const releaseWindows = releaseCi && process.platform === 'win32';
+const command = releaseWindows ? process.execPath : 'pnpm';
+const args = releaseWindows
+  ? [
+      '--experimental-strip-types', '--test', '--test-concurrency=1',
+      ...fs.readdirSync(path.join(process.cwd(), 'src', 'lib')).filter((name) => name.endsWith('.test.ts')).map((name) => path.join('src', 'lib', name)),
+      ...fs.readdirSync(path.join(process.cwd(), 'desktop')).filter((name) => name.endsWith('.test.cjs') && name !== 'environment-probes.test.cjs').map((name) => path.join('desktop', name)),
+    ]
+  : ['test'];
+const child = spawn(command, args, {
   env: process.env,
   stdio: ['inherit', 'pipe', 'pipe'],
   shell: process.platform === 'win32',

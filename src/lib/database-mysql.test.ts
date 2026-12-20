@@ -178,7 +178,7 @@ test('MySQL: a Unix socket profile connects', { skip: process.platform === 'win3
   assert.deepEqual((await db.runDatabaseQuery(profile, 'SELECT 1 AS connection_ok', signal())).rows, [{ connection_ok: 1 }]);
 });
 
-test('MySQL: an SSH-tunnelled profile reaches the server through the saved VPS', { skip: sshdBinary ? false : 'OpenSSH server (sshd) is not installed' }, async () => {
+test('MySQL: an SSH-tunnelled profile reaches the server through the saved VPS', { skip: process.env.VIBEFORGE_RELEASE_CI === '1' ? 'External SSH fixtures are not provisioned on GitHub-hosted runners' : sshdBinary ? false : 'OpenSSH server (sshd) is not installed' }, async () => {
   const ssh = await startSshFixture();
   try {
     const vps = profiles.saveProfile({

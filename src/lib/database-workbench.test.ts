@@ -245,7 +245,7 @@ test('TLS rejects an untrusted certificate authority and accepts the matching on
   assert.match(trusted.version, /protocol fixture/);
 });
 
-test('an SSH-tunnelled profile reaches the database through the saved VPS', { skip: sshdBinary ? false : 'OpenSSH server (sshd) is not installed' }, async () => {
+test('an SSH-tunnelled profile reaches the database through the saved VPS', { skip: process.env.VIBEFORGE_RELEASE_CI === '1' ? 'External SSH fixtures are not provisioned on GitHub-hosted runners' : sshdBinary ? false : 'OpenSSH server (sshd) is not installed' }, async () => {
   const ssh = await startSshFixture();
   try {
     const vps = profiles.saveProfile({

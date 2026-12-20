@@ -12,17 +12,21 @@ const releaseEnvironment = {
     .join(' '),
 };
 
-function publishedRelease(tag) {
-  try {
-    const raw = execSync(`gh release view ${tag} --json isDraft`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    return !JSON.parse(raw).isDraft;
-  } catch (error) {
-    const message = String(error.stderr || '');
-    if (/release not found/i.test(message)) return false;
-    console.error('Could not check whether this version was already published.');
-    if (message.trim()) console.error(message.trim());
-    process.exit(1);
-  }
+function githubRepository() {
+  const remote = run('git config --get remote.origin.url');
+  const match = remote.match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?$/i);
+  if (!match) throw new Error(`The origin remote is not a GitHub repository: ${remote}`);
+  return `${match[1]}/${match[2]}`;
+}
+
+async function publishedRelease(tag) {
+  const response = await fetch(`https://github.com/${githubRepository()}/releases/tag/${encodeURIComponent(tag)}`, {
+    headers: { 'User-Agent': 'VibeForge-release-check' },
+    redirect: 'follow',
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error(`GitHub release check failed with HTTP ${response.status}.`);
+  return true;
 }
 
 const app = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -62,7 +66,7 @@ const hasLocalTag = () => {
 };
 const hasRemoteTag = () => Boolean(run(`git ls-remote --tags origin refs/tags/${tag}`));
 if (hasLocalTag() || hasRemoteTag()) {
-  if (publishedRelease(tag)) {
+  if (await publishedRelease(tag)) {
     console.error(`${tag} is already published.`);
     console.error('Raise the version in package.json and desktop/package.json, commit, push, then run pnpm release again.');
     process.exit(1);

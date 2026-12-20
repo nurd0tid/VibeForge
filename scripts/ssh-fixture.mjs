@@ -23,7 +23,7 @@ const sshAgentBinary = binary('ssh-agent', ['/usr/bin/ssh-agent', '/usr/local/bi
 const sshAddBinary = binary('ssh-add', ['/usr/bin/ssh-add', '/usr/local/bin/ssh-add']);
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { encoding: 'utf8', ...options });
+  const result = spawnSync(command, args, { encoding: 'utf8', windowsHide: process.platform === 'win32', ...options });
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed: ${result.stderr || result.stdout}`);
   return result.stdout;
 }
@@ -122,7 +122,7 @@ export async function startSshFixture({ passphrase = 'vf-fixture-passphrase' } =
   let server;
   let log = '';
   const start = async () => {
-    server = spawn(sshdBinary, ['-D', '-e', '-f', config], { stdio: ['ignore', 'ignore', 'pipe'] });
+    server = spawn(sshdBinary, ['-D', '-e', '-f', config], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: process.platform === 'win32' });
     server.stderr.on('data', (chunk) => { log = (log + chunk).slice(-8388608); });
     await waitForPort(port);
   };

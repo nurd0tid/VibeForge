@@ -77,9 +77,12 @@ Subsystem sftp internal-sftp
 LogLevel VERBOSE
 EOF
 `);
-  const engineProcess = spawn('wsl.exe', ['-d', distro, '--', 'env', `VF_ENGINE_SOCKET=${socket}`, 'python3', script], { stdio: 'ignore', windowsHide: true, detached: true });
+  // Keep the WSL children attached to the hidden test host. `detached: true`
+  // can make wsl.exe create its own console window on Windows even when
+  // `windowsHide` is set, which causes a visible popup during E2E runs.
+  const engineProcess = spawn('wsl.exe', ['-d', distro, '--', 'env', `VF_ENGINE_SOCKET=${socket}`, 'python3', script], { stdio: 'ignore', windowsHide: true });
   wsl(`/usr/sbin/sshd -t -f ${quote(config)}`);
-  const sshdProcess = spawn('wsl.exe', ['-d', distro, '--', '/usr/sbin/sshd', '-D', '-e', '-E', `${root}/sshd.log`, '-f', config], { stdio: 'ignore', windowsHide: true, detached: true });
+  const sshdProcess = spawn('wsl.exe', ['-d', distro, '--', '/usr/sbin/sshd', '-D', '-e', '-E', `${root}/sshd.log`, '-f', config], { stdio: 'ignore', windowsHide: true });
   for (let attempt = 0; attempt < 50; attempt++) {
     const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Test-NetConnection 127.0.0.1 -Port ${port} -WarningAction SilentlyContinue).TcpTestSucceeded`], { encoding: 'utf8', windowsHide: true });
     if (/True/i.test(result.stdout)) break;

@@ -31,6 +31,7 @@ const localRemoteRoot = process.platform === 'win32'
 const serverPath = remoteRoot;
 
 before(async () => {
+  if (skip) return;
   if (!sshdBinary) return;
   ssh = process.platform === 'win32' ? await startWslDockerSshFixture() : await startSshFixture();
   const saved = (await profiles).saveProfile({
@@ -41,7 +42,11 @@ before(async () => {
   mkdirSync(path.join(project, 'src'), { recursive: true });
   writeFileSync(path.join(project, 'src', 'index.html'), '<h1>v1</h1>');
 });
-after(async () => { await new Promise((resolve) => setTimeout(resolve, 3000)); await ssh?.stop(); rmSync(work, { recursive: true, force: true }); });
+after(async () => {
+  if (ssh) await new Promise((resolve) => setTimeout(resolve, 3000));
+  await ssh?.stop();
+  rmSync(work, { recursive: true, force: true });
+});
 
 async function finish(id: string) {
   const { jobStatus } = await deployModule;

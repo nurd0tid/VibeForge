@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
 
-const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+const command = 'pnpm';
 const child = spawn(command, ['test'], {
   env: process.env,
   stdio: ['inherit', 'pipe', 'pipe'],
+  shell: process.platform === 'win32',
+  windowsHide: process.platform === 'win32',
 });
 
 let output = '';

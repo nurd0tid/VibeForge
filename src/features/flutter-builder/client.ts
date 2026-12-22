@@ -1,7 +1,9 @@
 import type { BuilderDocument } from '@/lib/flutter-builder/model';
 import type { GeneratedFile } from '@/lib/flutter-builder/dart';
+import type { StateManagement } from '@/lib/flutter-builder/state-management';
 
-export type BuilderView = { document: BuilderDocument | null; history: { canUndo: boolean; canRedo: boolean } };
+export type StateManagementDetection = { detected?: StateManagement; candidates?: StateManagement[]; conflict?: { document: StateManagement; detected: StateManagement } };
+export type BuilderView = { document: BuilderDocument | null; history: { canUndo: boolean; canRedo: boolean }; stateManagement?: StateManagementDetection };
 /** A settled run of lines (`skipped` of them left out in the middle), or a place a person and the Builder both changed. */
 export type MergePiece = { lines: string[]; skipped?: number } | { lines?: undefined; base: string[]; mine: string[]; next: string[] };
 export type MergeChoice = 'mine' | 'next' | 'both';

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { builderRequest, type BuilderView, type GenerateResult } from '@/features/flutter-builder/client';
+import { designRequest, type DesignView, type RecentDesign } from '@/features/design/client';
 import {
   applyOperations, BuilderError, insertionTarget, parentOf, registry, starterOperations, widgetDef,
   type BuilderDocument, type BuilderOperation, type Page, type PropValue,
@@ -10,6 +11,7 @@ import {
 import { widgetTriggers } from '@/lib/flutter-builder/logic';
 import { diagnose } from '@/lib/flutter-builder/diagnostics';
 import { generate } from '@/lib/flutter-builder/dart';
+import { convertFrame, importableFrames, routeFor } from '@/lib/flutter-builder/from-design';
 import { useAgentWorkbench, type AgentTool, type ToolOutcome } from '../registry';
 
 /** Agent tools for the Flutter Builder. Changes run through `applyOperations` and the Builder's save / undo history. */
@@ -18,6 +20,7 @@ type BuilderAgentState = {
   page: Page | undefined;
   selectedId: string | undefined;
   setSelected: (id: string | undefined) => void;
+  runPreview?: () => void;
 };
 
 const propValue = z.union([z.string().max(4000), z.number(), z.boolean(), z.null()]);
@@ -77,6 +80,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
     };
   }
   const widgetOrFail = (document: BuilderDocument, id: string) => document.widgets[id] ?? (() => { throw new Error(`No widget with id ${id}.`); })();
+  const sameProjectPath = (left: string, right: string) => left.replace(/[\\/]+$/, '').toLowerCase() === right.replace(/[\\/]+$/, '').toLowerCase();
 
   const readPage: AgentTool<{ pageId?: string }> = {
     name: 'builder_read_page', risk: 'read',
@@ -213,7 +217,69 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
     },
   };
 
-  return [readPage, listTypes, analyze, addWidget, setProperty, setAction, generateCode, removeWidget];
+  const importDesign: AgentTool<{ design_id?: string; frame_ids?: string[] }> = {
+    name: 'builder_import_design', risk: 'write',
+    description: 'Import selected frames from a Design Studio document in this project as editable Builder pages using the same conversion engine as Add pages from Design Studio. Without ids, the first project/recent design that contains importable frames is used; empty documents are skipped.',
+    input: z.object({ design_id: z.string().max(120).optional(), frame_ids: z.array(z.string().max(120)).max(20).optional() }),
+    preview: (input) => `Import ${input.frame_ids?.length ? `${input.frame_ids.length} Design Studio frame(s)` : 'Design Studio frames'} into Flutter Builder`,
+    run: async ({ design_id, frame_ids }) => {
+      const document = documentOrFail();
+      const location = { kind: 'project', path: state.projectPath } as const;
+      const listed = await designRequest<{ id: string; name: string }[]>({ action: 'list', location });
+      // A recently opened project design is a useful fallback when the renderer and desktop
+      // process briefly disagree about the spelling/casing of the project path.
+      const recent = listed.length ? [] : (await designRequest<RecentDesign[]>({ action: 'recent' }))
+        .filter((entry) => entry.location.kind === 'project' && sameProjectPath(entry.location.path, state.projectPath))
+        .map(({ id, name }) => ({ id, name }));
+      const designs = [...listed, ...recent.filter((entry) => !listed.some((known) => known.id === entry.id))];
+      const selectedDesign = design_id ? designs.find((entry) => entry.id === design_id || entry.name === design_id) : undefined;
+      if (design_id && !selectedDesign) throw new Error(`Design Studio document ${design_id} was not found in this project.`);
+      const candidates = selectedDesign ? [selectedDesign] : designs;
+      let importedDesign: { id: string; name: string } | undefined;
+      let view: DesignView | undefined;
+      let chosen: ReturnType<typeof importableFrames> = [];
+      for (const candidate of candidates) {
+        const candidateView = await designRequest<DesignView>({ action: 'open', location, id: candidate.id });
+        const available = importableFrames(candidateView);
+        const matching = frame_ids?.length ? available.filter(({ node }) => frame_ids.includes(node.id) || frame_ids.includes(node.name)) : available;
+        if (matching.length) {
+          importedDesign = candidate;
+          view = candidateView;
+          chosen = matching;
+          break;
+        }
+      }
+      if (!designs.length) throw new Error(`This project has no Design Studio document to import (${state.projectPath}).`);
+      if (!chosen.length) throw new Error('No matching importable Design Studio frames were found.');
+      const selected = importedDesign!;
+      const routes = new Set(document.pages.map((page) => page.route));
+      const operations: BuilderOperation[] = [];
+      const pages: { name: string; widgets: number }[] = [];
+      for (const { node } of chosen) {
+        const result = convertFrame(
+          { nodes: view!.scene.nodes, frameId: node.id, pageBackground: view!.document.pages.find((page) => page.id === node.pageId)?.background },
+          { route: routeFor(node.name, routes), assets: new Map(), newId: () => crypto.randomUUID(), choices: { layout: 'responsive', statusBar: 'device' } },
+        );
+        operations.push(...result.operations);
+        pages.push({ name: node.name, widgets: result.widgetCount });
+      }
+      const { document: next, undo } = await apply(operations, `import ${selected.name} from Design Studio`);
+      return { output: { design: selected.name, pages, totalWidgets: Object.keys(next.widgets).length }, undo };
+    },
+  };
+
+  const runPreview: AgentTool<Record<string, never>> = {
+    name: 'builder_run_web_preview', risk: 'write',
+    description: 'Open the Flutter Web preview for the current Builder project using the same run path as the Builder Run button.',
+    input: z.object({}),
+    run: async () => {
+      if (!state.runPreview) throw new Error('The Flutter Web preview control is not mounted.');
+      state.runPreview();
+      return { output: { started: true, target: 'flutter-web-preview' } };
+    },
+  };
+
+  return [readPage, listTypes, analyze, addWidget, setProperty, setAction, generateCode, importDesign, runPreview, removeWidget];
 }
 
 export function useBuilderAgent(state: BuilderAgentState) {

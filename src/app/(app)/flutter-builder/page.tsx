@@ -54,6 +54,7 @@ import { GitExportDialog } from '@/features/flutter-builder/GitExportDialog';
 import { TestsPanel, type Recording } from '@/features/flutter-builder/TestsPanel';
 import { pageAfter, recordStep } from '@/lib/flutter-builder/app-tests';
 import { useBuilderAgent } from '@/features/agent/tools/builder';
+import { stateManagementLabels } from '@/lib/flutter-builder/state-management';
 
 const subscribe = () => () => {};
 const available = () => Boolean(builderBridge());
@@ -162,6 +163,7 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
   });
 
   const document = view.data?.document ?? null;
+  const stateManagementDetection = view.data?.stateManagement;
   const history = view.data?.history;
   // The canvas shows the app in the language chosen in Project settings.
   const [language, setLanguage] = useState<string>();
@@ -177,7 +179,7 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
   const busy = save.isPending || create.isPending || view.isFetching || codegen.isPending || review.isPending || undoCodegen.isPending || entry.isPending || dependency.isPending || widgetPreview.isPending;
   const error = view.error || save.error || create.error || codegen.error || review.error || undoCodegen.error || entry.error || dependency.error || widgetPreview.error;
   const selectedId = selected && document?.widgets[selected] ? selected : page?.rootId;
-  useBuilderAgent({ projectPath, page, selectedId, setSelected }); // Track E: agent tools
+  useBuilderAgent({ projectPath, page, selectedId, setSelected, runPreview: onRun }); // Track E: agent tools
   // The project's own font files, so the canvas draws text in the app font.
   useProjectFonts(projectPath, document?.theme);
   // Layout problems Flutter would report at runtime, recomputed on every saved revision.
@@ -526,6 +528,16 @@ function ProjectBuilder({ projectPath, headerSlot, widgetRequest, onRun, onPrevi
         <div role="alert" className={`border-b border-border px-3 py-2 text-sm ${error ? 'text-destructive' : 'text-foreground'}`}>
           {error?.message ?? notice}
           {error && <Button size="sm" variant="outline" type="button" className="ml-3" onClick={() => { save.reset(); codegen.reset(); entry.reset(); dependency.reset(); void view.refetch(); }}>Reload</Button>}
+        </div>
+      )}
+      {stateManagementDetection?.conflict && (
+        <div role="alert" className="border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100">
+          Existing Flutter source uses {stateManagementLabels[stateManagementDetection.conflict.detected]}, but this Builder document selects {stateManagementLabels[stateManagementDetection.conflict.document]}. No migration was applied; choose explicitly in the State panel and review the generated diff.
+        </div>
+      )}
+      {!stateManagementDetection?.conflict && stateManagementDetection?.candidates?.length && !stateManagementDetection.detected && (
+        <div role="status" className="border-b border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          Existing pubspec.yaml declares possible state-management packages: {stateManagementDetection.candidates.map((manager) => stateManagementLabels[manager]).join(', ')}. Source was not changed; select the intended adapter explicitly in the State panel.
         </div>
       )}
       <div ref={panelRow} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">

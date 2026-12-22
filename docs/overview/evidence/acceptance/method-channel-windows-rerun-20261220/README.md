@@ -14,8 +14,9 @@ Flutter Builder now exposes a validated Call native method channel action with a
 - Focused MethodChannel generator test: passed, including invalid channel/method rejection and generated fallback handling.
 - Focused Builder suite: **88/88 passed**; typecheck passed (`pnpm run typecheck`).
 - Real Flutter Windows fixture: passed `flutter analyze`, Dart formatting and widget tests across **83 widget types, 15 routes and 4 components**, including the shared-preferences/localizations rerun. The fixture includes a generated MethodChannel action and confirms the web-target source compiles.
+- Android emulator acceptance: a disposable Flutter Android fixture used the generated Builder action plus a project-owned Kotlin `MethodChannel` handler. The app built, installed and ran on the Pixel 9 emulator; tapping the generated `Read native value` button returned `native-ok`, which was verified from the Android UI hierarchy. The scoped channel and method therefore have a real native result, while the web fallback remains explicitly covered.
 - No private paths, credentials, device identifiers or binary fixtures were added to the repository.
 
-## Remaining blocker
+## Remaining platform note
 
-The generated bridge has no project-owned Android/iOS native handler yet. The acceptance requirement for a real native result therefore remains open until a lawful native SDK/plugin fixture is attached to an Android/iOS target and the channel is exercised there. Web/unsupported behavior is explicitly represented and verified; it is not claimed as native parity.
+Android native acceptance is complete on the available emulator. iOS native acceptance remains a macOS-only platform check and is not claimed from Windows; web/unsupported behavior remains explicitly represented and verified.

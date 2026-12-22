@@ -40,7 +40,7 @@ const collections: Record<string, string> = {
 const maps = new Set(['props', 'bindings', 'actions', 'args', 'itemBindings', 'builders', 'conditional', 'responsive', 'translations', 'semantics', 'theme', 'designMappings', 'values']);
 const lists = new Set(['appState', 'environmentVariables', 'state', 'params', 'callbacks', 'slots', 'builders', 'actionBlocks', 'variables', 'headers', 'paths', 'fields', 'colors', 'fonts']);
 const labels: Record<string, string> = {
-  props: '', rootId: 'Root widget', startPageId: 'Start page', appName: 'App name', visibleWhen: 'Visible when', hiddenOn: 'Hidden on', bindings: 'Binding', actions: 'Actions',
+  props: '', rootId: 'Root widget', startPageId: 'Start page', appName: 'App name', stateManagement: 'Flutter state management', visibleWhen: 'Visible when', hiddenOn: 'Hidden on', bindings: 'Binding', actions: 'Actions',
   args: 'Value', itemBindings: 'Item binding', navBar: 'Navigation bar', requiresSignIn: 'Requires sign-in', securePersisted: 'Secure persisted fields', navBarStyle: 'Navigation bar style', heroTag: 'Hero tag',
 };
 const words = (name: string) => { const text = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase(); return text[0].toUpperCase() + text.slice(1); };

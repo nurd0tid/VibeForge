@@ -14,7 +14,11 @@ This section overrides the continuous-execution rules in other documents.
 
 ## State, 19 December 2026 — Windows continuation (verified after restart)
 
-Ledger `2026-12-20.149`: 651 rows: 595 implemented, 22 in progress, 10 discovered, 18 unknown, 7 deferred by the owner. No row is marked verified. The macOS results below are from one Intel Mac (macOS 15.8); the new Windows evidence is recorded below.
+### Current owner acceptance slice
+
+For the next AI capability test, keep the workflow deliberately narrow: ask the agent to use the Design Studio/Figma tools to create a concrete layout, then verify the tool calls and the resulting nodes, properties and canvas output. Do not combine this first tool-use test with Flutter generation, API Workbench, Docker, emulator or deployment work; those are separate acceptance slices after Figma layout creation is proven.
+
+Ledger `2026-12-20.149`: 651 rows: 596 implemented, 20 in progress, 10 discovered, 18 unknown, 7 deferred by the owner. No row is marked verified. The macOS results below are from one Intel Mac (macOS 15.8); the new Windows evidence is recorded below.
 
 | Check on macOS | Result |
 |---|---|
@@ -73,8 +77,8 @@ Known loose ends:
 3. **GUI scripts on Windows:** workspace regression, offline, side effects, file links, then Design Studio and Flutter Builder.
 4. **Windows package:** NSIS installer as in `.github/workflows/release.yml` with `--publish never`: install to a test folder, start, terminal (ConPTY), Git, database drivers, uninstall. Rows P0-PKG-0007, P0-PKG-0003, P0-REG-0001, P0-BASE-0002/0004, P0-SEC-0002 (Windows credential storage).
 5. **Flutter on Windows:** SDK and device detection, Windows desktop and web runs, hot reload, Android emulator start (FL-DEV-0005), then a real phone when the owner connects one (FL-DEV-0006, FF-RUN-0001). The current host has no authorized physical device.
-6. **Docker Desktop and WSL 2** (DK-CTX-0003) and the agent scenario on real Docker (AGENT-WB-0002), only after the owner says Docker may be used.
-7. **Remaining Builder rows:** FF-CODE-0006.
+6. **Docker Desktop and WSL 2** (DK-CTX-0003) and the agent scenario on real Docker (AGENT-WB-0002). Windows Docker permission was granted and the disposable agent scenario, direct UI edit, and agent retest have now passed; only non-Windows platform gates remain.
+7. **Remaining Builder rows:** none currently gated on implementation; FF-CODE-0006 now has Android emulator evidence, while iOS remains macOS-only.
 8. **Other open rows:** UI-AUD-0001, P0-A11Y-0001 (screen reader), CORE-REN-0001/0002, FIG-IMP-0014, formal ACC-0001/0002 verification gates, P0-PKG-0006/0009, XWB-0011.
 
 macOS-only work stays for the Mac: iOS simulator (FL-DEV-0007), Apple Silicon (P0-PKG-0002), first start after a reboot.
@@ -106,6 +110,8 @@ Owner-deferred scope is intentionally unchanged: Google Maps widgets, push notif
 Set a row to `implemented` only with a passing test, name the platform in `platformEvidence` (for example `Windows 11 x64`), and keep macOS evidence. Apply changes with `node scripts/ledger-patch.mjs <patch.json>` (`{ "revision": "...", "rows": { "ID": { ... } } }`; the patch file stays outside the repository).
 
 ## Session log (newest first, at most ten lines each)
+
+- **20 Dec 2026, Codex, Windows:** Closed the Android side of FF-CODE-0006. A disposable Flutter fixture generated the Builder MethodChannel action, added a project-owned Kotlin handler, passed `flutter analyze`, built and installed on the Pixel 9 emulator, and returned `native-ok` after tapping the generated button; the result was verified from the Android UI hierarchy. iOS remains a macOS-only check. Updated the existing evidence and ledger; no commit made.
 
 - **20 Dec 2026, Codex, Windows:** Cleaned five trivial lint warnings (unused catch binding/imports/variables) without changing behavior. Typecheck passed and ESLint now reports 0 errors and 5 remaining React effect/dependency warnings; no commit made.
 

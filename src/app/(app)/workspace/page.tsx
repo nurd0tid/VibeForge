@@ -54,6 +54,8 @@ import { loadSessionsFromIDB } from '@/lib/session-storage';
 import Link from 'next/link';
 import {
   Files,
+  FolderOpen,
+  FolderX,
   Search,
   GitBranch,
   ListTodo,
@@ -232,7 +234,7 @@ let loadedDebug: typeof import('@/features/debug/debug.store') | undefined;
 
 export default function WorkspacePage() {
   const { resolvedTheme } = useTheme();
-  const { activeProjectId, openedFolder, openFolder, recentFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
+  const { activeProjectId, openedFolder, openFolder, closeFolder, recentFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
   const { data: project, isError: projectMissing } = useProject(activeProjectId);
   const storage = describeStorage(useNocoDBStatus());
   const savedPath = projectMissing ? '' : project?.local_path || (project as unknown as Record<string, string> | undefined)?.['Local Path'] || '';
@@ -416,6 +418,27 @@ export default function WorkspacePage() {
     store.saveChatSession();
     return true;
   }, []);
+
+  const openLocalFolder = useCallback((folder: Parameters<typeof openFolder>[0]) => {
+    // A manually selected folder is independent from a NocoDB project record. Clear the
+    // record as well, otherwise Close Project would immediately fall back to its path.
+    setActiveProjectId(null);
+    openFolder(folder);
+    setPickerOpen(false);
+  }, [openFolder, setActiveProjectId]);
+  const openProjectPicker = useCallback(() => {
+    cancelAgentRun();
+    setPickerOpen(true);
+  }, [cancelAgentRun]);
+  const closeProject = useCallback(() => {
+    cancelAgentRun();
+    setPickerOpen(false);
+    setActiveProjectId(null);
+    closeFolder();
+    setBrowserOpen(false);
+    setTerminalOpen(false);
+    setGitComparison(undefined);
+  }, [cancelAgentRun, closeFolder, setActiveProjectId, setBrowserOpen, setGitComparison, setTerminalOpen]);
 
   useEffect(() => () => { cancelAgentRun(); }, [cancelAgentRun, projectPath]);
 
@@ -1618,7 +1641,24 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                 {projectPath ? (projectPath.split(/[/\\]/).pop() || 'Explorer') : 'Explorer'}
               </span>
               {projectPath && (
-                <div className="flex items-center opacity-0 group-hover:opacity-100">
+                <div className="flex items-center">
+                  <button
+                    title="Switch Project"
+                    aria-label="Switch Project"
+                    className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
+                    onClick={openProjectPicker}
+                  >
+                    <FolderOpen className="size-3.5" />
+                  </button>
+                  <button
+                    title="Close Project"
+                    aria-label="Close Project"
+                    className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
+                    onClick={closeProject}
+                  >
+                    <FolderX className="size-3.5" />
+                  </button>
+                  <div className="ml-0.5 flex items-center opacity-0 group-hover:opacity-100">
                   <button
                     title="New File"
                     className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
@@ -1639,6 +1679,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                   <button title="Collapse Folders in Explorer" onClick={triggerCollapseAll} className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]">
                     <ChevronsDownUp className="size-3.5" />
                   </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1646,7 +1687,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
             {!projectPath ? (
               <div className="px-3 py-3 text-[13px] leading-5 text-[var(--ws-9a9a9a)]">
                 <p>No folder is open.</p>
-                <button type="button" onClick={() => setPickerOpen(true)} className="mt-2 text-[var(--ws-d0d0d0)] underline decoration-ws-ink/20 underline-offset-2 hover:text-ws-ink">Open a folder</button>
+                <button type="button" onClick={openProjectPicker} className="mt-2 text-[var(--ws-d0d0d0)] underline decoration-ws-ink/20 underline-offset-2 hover:text-ws-ink">Open a folder</button>
               </div>
             ) : (
               <>
@@ -1901,14 +1942,12 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
       const action = command?.action;
       if (action === 'new-agent') startNewAgent();
       if (action === 'open-folder') {
-        cancelAgentRun();
-        setPickerOpen(true);
+        openProjectPicker();
       }
       if (action === 'open-path' && command.path) {
-        cancelAgentRun();
-        openFolder({ path: command.path, name: command.name || command.path.split(/[/\\]/).filter(Boolean).pop() || command.path });
-        setPickerOpen(false);
+        openLocalFolder({ path: command.path, name: command.name || command.path.split(/[/\\]/).filter(Boolean).pop() || command.path });
       }
+      if (action === 'close-project') closeProject();
       if (action === 'save') void handleSave();
       if (action === 'close-editor') setEditorOpen(false);
       if (action === 'show-files') {
@@ -2117,7 +2156,7 @@ const composer = (
       <div className="relative h-full w-full">
         <ProjectHome
           onOpenRemote={(project) => { openRemoteProject(project); setPickerOpen(false); }}
-          onOpened={(folder) => { openFolder(folder); setPickerOpen(false); }}
+          onOpened={openLocalFolder}
           onClose={projectPath ? () => setPickerOpen(false) : undefined}
         />
       </div>

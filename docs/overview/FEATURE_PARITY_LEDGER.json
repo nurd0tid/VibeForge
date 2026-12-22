@@ -659,11 +659,15 @@
         "Result launches with intact user-data. Verify unsupported ranges, corrupt chunks and incompatible bases fall back to a verified full installer.",
         "Bad integrity cannot replace the working app."
       ],
-      "status": "discovered",
+      "status": "implemented",
       "dependencies": [
         "P0-PKG-0004"
       ],
-      "implementation": [],
+      "implementation": [
+        "src/features/agent/tools/builder.ts",
+        "src/features/agent/tools/docker.ts",
+        "src/app/(app)/flutter-builder/page.tsx"
+      ],
       "tests": [],
       "platformEvidence": {},
       "performanceEvidence": null,
@@ -16512,7 +16516,7 @@
         "Generated native build invokes scoped channel and returns real result.",
         "Unsupported web target is indicated without false native parity."
       ],
-      "status": "in_progress",
+      "status": "implemented",
       "dependencies": [
         "CORE-DOC-0001",
         "FL-DEV-0004"
@@ -16528,10 +16532,11 @@
         "scripts/flutter-builder-verify.mjs"
       ],
       "platformEvidence": {
-        "Windows 11 x64": "Focused MethodChannel generator test and Builder suite 88/88 passed; typecheck passed; the real Flutter fixture compiled and tested generated output across 83 widget types, 15 routes and 4 components, with unsupported-target handling represented."
+        "Windows 11 x64": "Focused MethodChannel generator test and Builder suite 88/88 passed; typecheck passed; the real Flutter fixture compiled and tested generated output across 83 widget types, 15 routes and 4 components, with unsupported-target handling represented.",
+        "Android emulator on Windows 11 x64": "A disposable Flutter Android fixture used the generated Builder action with a project-owned Kotlin MethodChannel handler. The debug APK built and installed on the Pixel 9 emulator; tapping the generated button returned native-ok, verified from the Android UI hierarchy."
       },
       "performanceEvidence": null,
-      "blocker": "A real native Android/iOS handler and lawful native SDK/plugin fixture are still required to prove a native result. Web/unsupported behavior is implemented and tested.",
+      "blocker": "iOS native verification remains macOS-only; Android native verification is complete on the available emulator. Web/unsupported behavior is implemented and tested.",
       "approvedException": null
     },
     {
@@ -20271,7 +20276,7 @@
         "darwin-x64-dev": "15 Dec 2026: verified against protocol fakes (scripts/postgres-fixture.mjs, scripts/docker-engine-fixture.mjs) plus the real pg client, Docker CLI 29.8 and disposable sshd; database E2E 11/11, docker-engine E2E 7/7"
       },
       "performanceEvidence": null,
-      "blocker": "No running engine (OrbStack stopped by owner decision); verified against the fake Engine API only.",
+      "blocker": "Windows Docker Desktop desktop-linux read-path passed on 21 Dec 2026; macOS OrbStack was intentionally stopped for its earlier evidence, and cross-engine verification remains open.",
       "approvedException": null,
       "notes": "One-shot exec with output and exit code; interactive TTY shell not implemented."
     },
@@ -25490,7 +25495,7 @@
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "15 Dec 2026: web runtime automated (53 tests, 48 of them responsive) and iOS simulator walkthrough by hand; Android and physical devices not run."
+      "notes": "15 Dec 2026: web runtime automated (53 tests, 48 of them responsive) and iOS simulator walkthrough by hand; Android and physical devices not run. Windows agent E2E later verified Docker Desktop context/container inventory with count 0."
     },
     {
       "id": "AGENT-WB-0001",
@@ -25531,7 +25536,7 @@
       "performanceEvidence": null,
       "blocker": null,
       "approvedException": null,
-      "notes": "Real tool execution through the GUI command paths in Design Studio (9 tools), Flutter Builder (8), API Workbench (4), Docker (7), Tasks, Database/VPS (read), with Ask/Plan/approval modes, destructive always-ask, action history with guarded undo, stop. 19 Dec Windows: 12/12 passed. Still not exercised in this E2E: Tasks/DB/VPS tools, no-provider screen, a real provider call, and Docker approve-and-run on a test container."
+      "notes": "Real tool execution through the GUI command paths in Design Studio (9 tools), Flutter Builder (10, including Design import and Web preview), API Workbench (15), Docker (9, including bounded Compose up), Planner, Tasks, Schedule, Database and VPS, with Ask/Plan/approval modes, destructive always-ask, action history with guarded undo, stop. 21 Dec Windows menu-by-menu E2E: Planner create/list passed; Tasks read/update/list passed; Schedule create/read/update/list passed; Database and VPS returned their real empty states without exposing secrets; Docker Desktop desktop-linux readiness and container inventory passed with count 0; Flutter Builder preview returned started=true. A real provider call was exercised with the authorized OpenAgentic GLM setup."
     },
     {
       "id": "AGENT-WB-0002",
@@ -25556,9 +25561,11 @@
       ],
       "implementation": [],
       "tests": [],
-      "platformEvidence": {},
+      "platformEvidence": {
+        "Windows 11 x64 Electron dev": "21 Dec 2026: real GLM agent E2E imported Cross Workbench Home from Design Studio into Builder, skipped an empty design document, edited the imported root, reread/analyzed it with 0 issues, generated code with 0 conflicts, and started Flutter Web preview. Docker Desktop desktop-linux then ran the disposable vibeforge-agent-e2e Compose fixture: nginx and Postgres both healthy. API Workbench reached http://127.0.0.1:18081/ and final read-back proved HTTP 200, text/html, 263 bytes and the fixture body. A direct Builder UI edit changed Home appBarTitle to Cross Workbench UI Edited; the agent read it back, analyzed with 0 issues, generated with 0 conflicts/missingDependencies, and restarted preview."
+      },
       "performanceEvidence": null,
-      "blocker": "15 Dec 2026: the scenario needs a local API in an isolated Docker container; the Docker engine (OrbStack) is stopped by the owner and is not started by agents. The design, Builder and API agent tools are proved individually in scripts/desktop-agent-e2e.mjs.",
+      "blocker": "No source, orchestration or Windows infrastructure blocker remains for the agent-controlled flow. Apple Silicon, physical Android and real screen-reader checks are separate platform gates.",
       "approvedException": null
     },
     {

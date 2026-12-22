@@ -13,6 +13,7 @@ import { builderMismatch, componentOf, MAX_CONDITIONAL_CASES, widgetDef, type Bu
 import { operationDef } from '@/lib/flutter-builder/backend';
 import { responseFieldLabels, type ApiCall } from '@/lib/flutter-builder/api';
 import { fieldOf, fieldPaths, isCustomType, isDataType, isEnumType, isListType, itemTypeOf, typeDefault, typeLabel } from '@/lib/flutter-builder/data-types';
+import { stateManagementLabels, stateManagements, type StateManagement } from '@/lib/flutter-builder/state-management';
 import { Select } from './Select';
 import { TypedValue, TypeOptions, TypesPanel } from './TypesPanel';
 
@@ -154,6 +155,14 @@ export function StatePanel({ document, page, busy, apply }: {
   return (
     <section aria-label="State" className="space-y-2">
       <h2 className="px-1 text-xs font-semibold">State</h2>
+      <label className="block space-y-1 px-1 text-[11px] text-muted-foreground">
+        <span className="font-medium text-foreground">Flutter state management</span>
+        <Select aria-label="Flutter state management" className={inputStyle} value={document.stateManagement ?? 'native'} disabled={busy}
+          onChange={(event) => apply([{ type: 'setStateManagement', manager: event.currentTarget.value as StateManagement }])}>
+          {stateManagements.map((manager) => <option key={manager} value={manager}>{stateManagementLabels[manager]}</option>)}
+        </Select>
+        <span className="block">The choice is saved in this project and changes generated Dart. External package choices are surfaced as missing dependencies before writing.</span>
+      </label>
       <VariableList document={document} title={page.component ? `Parameters · ${page.name} (default values)` : `Page parameters · ${page.name} (passed by Navigate)`} label="Parameter" variables={page.params ?? []} busy={busy} requirable={!page.component}
         onAdd={(variable) => apply([{ type: 'addVariable', scope: 'param', pageId: page.id, variable }])}
         onChange={(name, variable) => apply([variable

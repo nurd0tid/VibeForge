@@ -44,6 +44,31 @@ export function collectLogs(context: string, id: string, tail: number, signal: A
   });
 }
 
+/** Run a bounded Docker stream and return its output to the agent without leaving a live subscription behind. */
+function collectStream(request: Extract<import('@/features/docker/client').StreamRequest, { kind: 'compose-up' }>, signal: AbortSignal, timeoutMs = 180000) {
+  return new Promise<{ output: string; code: number | null }>((resolve, reject) => {
+    let text = '';
+    let stop: (() => void) | undefined;
+    let settled = false;
+    const finish = (error?: Error, code: number | null = null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      stop?.();
+      if (error) reject(error); else resolve({ output: text.slice(-24000), code });
+    };
+    const abort = () => finish(new DOMException('Stopped by the user.', 'AbortError') as unknown as Error);
+    const timer = setTimeout(() => finish(new Error('Docker Compose did not finish within the allowed time.')), timeoutMs);
+    signal.addEventListener('abort', abort, { once: true });
+    startStream(request, (event) => {
+      if (event.type === 'data') text = (text + event.text).slice(-24000);
+      else if (event.code && event.code !== 0) finish(new Error(event.error || `Docker Compose exited with code ${event.code}.`), event.code);
+      else finish(undefined, event.code);
+    }).then((stopper) => { stop = stopper; }, (error: Error) => finish(error));
+  });
+}
+
 const contextName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/, 'Use a Docker context name.');
 const containerRef = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/, 'Use a container id or name.');
 
@@ -114,9 +139,20 @@ function dockerTools(selectedContext: string | null): AgentTool[] {
       return { output: { context, container: row.name, logs: text || '(no log output)' } };
     },
   };
+  const composeUp: AgentTool<{ context?: string; file: string; project?: string; profiles?: string[]; services?: string[] }> = {
+    name: 'docker_compose_up', risk: 'write',
+    description: 'Start an isolated Docker Compose project and return its bounded command output. The exact context and compose file are shown and the user must approve the write.',
+    input: z.object({ context: contextName.optional(), file: z.string().trim().min(1).max(4096), project: z.string().max(128).optional(), profiles: z.array(z.string().max(128)).max(20).optional(), services: z.array(z.string().max(128)).max(50).optional() }),
+    preview: (input) => `Run Docker Compose up for ${input.file} in context ${input.context ?? selectedContext ?? '(current)'}`,
+    run: async (input, { signal }) => {
+      const context = await contextOf(input.context);
+      const result = await collectStream({ kind: 'compose-up', context, file: input.file, project: input.project, profiles: input.profiles, services: input.services }, signal);
+      return { output: { context, file: input.file, project: input.project ?? null, exitCode: result.code, output: result.output } };
+    },
+  };
 
   return [
-    listContexts, listContainers, inspect, logs,
+    listContexts, listContainers, inspect, logs, composeUp,
     lifecycle('start', 'write', 'Start a stopped container.'),
     lifecycle('restart', 'destructive', 'Restart a container. Always asks the user first.'),
     lifecycle('stop', 'destructive', 'Stop a running container. Always asks the user first.'),

@@ -41,15 +41,23 @@ Docker, Tasks, Database, VPS pages were not edited; their tools are mounted by t
 - `eslint` on all Track E files → 0 errors, 0 warnings.
 
 ## Ledger proposal
-- AGENT-WB-0001 → **implemented**, partially verified: verified (GUI E2E + tests) for Design Studio, Flutter Builder, API Workbench, Docker (approval denial path), Stop, permission modes, per-workbench sessions. Implemented, not E2E-verified: Tasks, Database, VPS, Settings/Projects/Planner (navigation tool only), no-provider state, real-provider run.
-- AGENT-WB-0002 (cross-workbench design → Builder → API on isolated Docker → run → fix) → stays **discovered/in progress**: the building blocks exist per workbench, but there is no tool yet for Design-to-Builder conversion, Compose up, or Flutter run, and no single multi-workbench scenario was run.
+- AGENT-WB-0001 → **implemented**, partially verified: verified (GUI E2E + tests) for Design Studio, Flutter Builder, API Workbench, Docker, Planner, Tasks, Schedule, Database, VPS, Stop, permission modes, per-workbench sessions and a real provider run. Remaining verification is limited to no-provider state and the workbenches whose non-agent product rows still require separate platform/acceptance evidence.
+- AGENT-WB-0002 (cross-workbench design → Builder → API on isolated Docker → run → fix) → **implemented and evidenced on Windows**. The agent adapters, cross-workbench slice, direct UI edit, and agent retest are all proven.
 
 ## Open items (next steps)
 1. Integrator: ledger/SESSION/NEXT_ACTION updates; no dependency or nav entry needed.
-2. Cross-workbench E2E (AGENT-WB-0002): add tools for Builder "import from design" (from-design.ts), Docker compose-up through `startStream({kind:'compose-up'})` (destructive), Flutter web run; then script one multi-route run.
+2. Cross-workbench E2E (AGENT-WB-0002): implementation, Windows agent slice, direct UI edit and agent retest are complete. Keep the disposable fixture available for inspection until the owner requests teardown.
 3. Docker mutation success path (allow → container start/stop on a `vibeforge-test-` container) not yet exercised; only denial.
 4. Code Workspace: the dock is hidden there by design; selected-visual-widget → code cross-reference is not built.
 5. Database read-only query tool through the Database workbench's read-only enforcement (`database-read-only.ts`) and VPS read-only diagnostics.
-6. Design: a tool to create/open a design document (today the user opens one; tools report "no design open").
+6. Design: create/open is already available through `design_create_design`; no agent adapter blocker remains for opening a new Design Studio document.
 7. Real-provider smoke (one cheap call) when the owner wants it; token/cost display per turn (usage is streamed but not shown).
 8. Agent run records in NocoDB `agent_runs` (Code Workspace logs them; the dock keeps local history only).
+
+## Windows menu-by-menu follow-up — 2026-12-21
+
+The requested Windows agent E2E was rerun with a real OpenAgentic GLM provider and a separate prompt per menu. Planner passed `plans_create`/`plans_list`; Tasks passed `tasks_read`/`tasks_update`/`tasks_list`; Schedule passed create/list/read/update/read/list; Design Studio, Flutter Builder and API Workbench retained their passing real-tool runs; Database and VPS executed their connection-list tools and showed the real empty state without exposing secrets.
+
+Docker Desktop was started on Windows for this acceptance slice. The agent successfully called `docker_list_contexts` and `docker_list_containers` against `desktop-linux`, then used bounded `docker_compose_up` with the disposable fixture at `docs/overview/evidence/acceptance/docker-workbench/example-stack/compose.yaml`. The isolated project `vibeforge-agent-e2e` started an nginx web container and a Postgres container; both were healthy. The API Workbench agent then called the local web service at `http://127.0.0.1:18081/` and its final read-back proved HTTP 200, `text/html`, 263 bytes, with the fixture body. The fixture remains running intentionally for inspection; no arbitrary user project was mutated.
+
+`AGENT-WB-0002` is no longer blocked by missing implementation or unavailable Windows infrastructure. The real GLM agent flow now covers Design Studio → Builder import (skipping an empty design document) → page edit → read/analyze → code generation with zero conflicts → Web preview start, followed by Docker Compose up → container inventory/inspect/logs → API Workbench request to the running local Docker service. A direct Builder UI edit to `appBarTitle: "Cross Workbench UI Edited"` was then read back by the agent, analyzed with zero issues, generated with zero conflicts/missing dependencies, and previewed successfully. Apple Silicon, physical Android and real screen-reader verification remain separate platform gates.

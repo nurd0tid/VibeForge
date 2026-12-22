@@ -9,6 +9,7 @@ import { extraWidgets } from './extra-widgets.ts';
 import { materialIconNames } from './material-icon-catalog.ts';
 import { authProvider, checkBackend, type BackendSettings } from './backend.ts';
 import { checkApi, type ApiCall, type ApiDefinitions, type ApiGroup } from './api.ts';
+import { stateManagements, type StateManagement } from './state-management.ts';
 
 export const BUILDER_VERSION = 1;
 export const MAX_WIDGETS = 5000;
@@ -1174,6 +1175,8 @@ export type BuilderDocument = {
   version: number;
   revision: number;
   appName: string;
+  /** The state-management adapter used by generated Flutter code; omitted means Flutter Native. */
+  stateManagement?: StateManagement;
   startPageId: string;
   pages: Page[];
   widgets: Record<string, Widget>;
@@ -1422,6 +1425,7 @@ export function validate(document: BuilderDocument): BuilderDocument {
   if (document.version !== BUILDER_VERSION) fail('Unsupported Builder document version. The original file was preserved.');
   if (!Number.isSafeInteger(document.revision) || document.revision < 0) fail('Invalid document revision.');
   if (typeof document.appName !== 'string' || !document.appName.trim() || document.appName.length > 128) fail('The app needs a name of 1–128 characters.');
+  if (document.stateManagement !== undefined && !(stateManagements as readonly string[]).includes(document.stateManagement)) fail('The state-management strategy is invalid.');
   if (!Array.isArray(document.pages) || !document.pages.length || document.pages.length > MAX_PAGES) fail(`An app needs 1–${MAX_PAGES} pages.`);
   const ids = Object.keys(document.widgets);
   if (ids.length > MAX_WIDGETS) fail(`An app can hold at most ${MAX_WIDGETS} widgets.`);
@@ -1857,6 +1861,8 @@ export type BuilderOperation =
   | { type: 'setTheme'; theme: AppTheme | null }
   /** Secure Persisted Fields on or off. */
   | { type: 'setSecurePersisted'; enabled: boolean }
+  /** Select the adapter used by generated Flutter app state. Native is the default and is left out of the document. */
+  | { type: 'setStateManagement'; manager: StateManagement }
   /**
    * Add or replace an action block of the app (`owner` null), a page or a component. `renames` maps old parameter names to new ones,
    * which follow into the block's own actions and every action that runs it; values for removed parameters are dropped.
@@ -2334,6 +2340,11 @@ export function applyOperations(document: BuilderDocument, operations: BuilderOp
         if (operation.enabled === true) next.securePersisted = true;
         else if (operation.enabled === false) delete next.securePersisted;
         else fail('The secure persisted fields setting is invalid.');
+        break;
+      case 'setStateManagement':
+        if (!(stateManagements as readonly string[]).includes(operation.manager)) fail('The state-management strategy is invalid.');
+        if (operation.manager === 'native') delete next.stateManagement;
+        else next.stateManagement = operation.manager;
         break;
       case 'setBackend':
         if (operation.backend && Object.keys(operation.backend).length) next.backend = structuredClone(operation.backend);

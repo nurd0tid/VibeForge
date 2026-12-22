@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DesignNode, SharedStyle } from '@/features/design/client';
-import { autoLayout, layerPatch, sharedStyle, toLayout, toPatch, toStyle } from './design-agent.ts';
+import { autoLayout, layerPatch, normalizeCreatePosition, pageToParentPosition, sharedStyle, toLayout, toPatch, toStyle } from './design-agent.ts';
 import { z } from 'zod';
 
 const node = (patch: Partial<DesignNode>) => ({ id: 'n', name: 'Layer', kind: 'frame', ...patch }) as DesignNode;
@@ -46,4 +46,12 @@ test('design agent: a shared style is created, changed in part, and refused when
   assert.throws(() => toStyle({ name: 'Empty' }, styles), /properties/);
   assert.throws(() => toStyle({ name: 'Both', paint: {} }, styles), /one fill color or one gradient/);
   assert.throws(() => toStyle({ id: 'gone', name: 'x' }, styles), /No style/);
+});
+
+test('design agent: page-space updates are converted to parent-local coordinates', () => {
+  const frame = { id: 'frame', parentId: null, x: 1600, y: 800, width: 600, height: 400, matrix: [1, 0, 0, 1, 1600, 800] as [number, number, number, number, number, number] };
+  const child = { id: 'child', parentId: 'frame', x: 40, y: 40, width: 100, height: 50, matrix: [1, 0, 0, 1, 1640, 840] as [number, number, number, number, number, number] };
+  assert.deepEqual(pageToParentPosition([frame, child], child, 1800, 900), { x: 200, y: 100 });
+  assert.deepEqual(normalizeCreatePosition([frame, child], 'frame', 1640, 920, 160, 80), { x: 40, y: 120, recoveredAbsolute: true });
+  assert.deepEqual(normalizeCreatePosition([frame, child], 'frame', 24, 24, 160, 80), { x: 24, y: 24, recoveredAbsolute: false });
 });

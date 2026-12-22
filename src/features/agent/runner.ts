@@ -187,7 +187,13 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
       const registered = useAgentRegistry.getState().workbenches;
       const agent: WorkbenchAgent | undefined = registered[workbenchId];
       if (unattended && !agent) throw new Error(`${label} was closed while the task was running.`);
-      const shared = workbenchId === 'global' || unattended ? [] : registered.global?.tools() ?? [];
+      // Navigation is a user action, not an implicit continuation step. Exposing it
+      // during a Design Studio run allowed a model to switch context, lose the active
+      // document, and then create a duplicate design. Keep the agent in its workbench;
+      // the user can still change menus normally.
+      const shared = workbenchId === 'global' || unattended
+        ? []
+        : (registered.global?.tools() ?? []).filter((tool) => tool.name !== 'app_open_workbench');
       const own: AgentTool[] = (agent?.tools() ?? []).filter((tool) => !unattended || unattended.allowTool(tool));
       const tools: AgentTool[] = [...own, ...shared.filter((tool) => !own.some((item) => item.name === tool.name))];
       let context: unknown = null;

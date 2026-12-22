@@ -11,6 +11,7 @@ import { dataTypeOf, fieldValueAt, isCustomType, isDataType, isEnumType, isListT
 import { extraFileOf, extraFiles } from './extra-dart.ts';
 import { seriesValues, sliceColors, fittedRows, textLines } from './extra-widgets.ts';
 import { apiClassName, bodyPlaceholder, callHeaders, callUrl, findApiCall, parseJsonPath, urlPlaceholder, type ApiCall, type ApiDefinitions } from './api.ts';
+import { stateManagementOf } from './state-management.ts';
 
 export const GENERATED_ROOT = 'lib/vibeforge';
 export type GeneratedFile = { path: string; content: string };
@@ -596,7 +597,7 @@ function actionStatements(context: Context, actions: Action[], used = outputsRea
           '} on MissingPluginException {',
           `  ${action.output} = 'Unsupported on this target';`,
           '} on PlatformException catch (error) {',
-          `  ${action.output} = 'Native method failed: ' + error.code;`,
+          `  ${action.output} = 'Native method failed: \${error.code}';`,
           '}',
         ];
       }
@@ -2619,9 +2620,15 @@ function pageFile(context: Context, page: Page, className: string): string {
 }
 
 /** Rebuild when the shared state this code reads changes. */
-const listening = (state: PageState, code: string) => {
+const listening = (document: BuilderDocument, state: PageState, code: string) => {
   const sources = [...(state.listensToApp ? ['AppState.instance'] : []), ...(state.listensToAuth ? ['AuthSession.instance'] : [])];
   if (!sources.length) return code;
+  const manager = stateManagementOf(document);
+  const auth = state.listensToAuth ? 'ListenableBuilder' + args(['listenable: AuthSession.instance', `builder: (context, _) => ${code}`]) : code;
+  if (manager === 'getx' && state.listensToApp) return `GetBuilder<AppState>(init: AppState.instance, builder: (state) => ${auth})`;
+  if (manager === 'riverpod' && state.listensToApp) return `Consumer(builder: (context, ref, child) { ref.watch(AppState.appStateProvider); return ${auth}; })`;
+  if ((manager === 'bloc' || manager === 'cubit') && state.listensToApp) return `BlocBuilder<AppState, int>(bloc: AppState.instance, builder: (context, state) => ${auth})`;
+  if (state.listensToApp && state.listensToAuth) return 'ListenableBuilder' + args([`listenable: Listenable.merge([AppState.instance, AuthSession.instance])`, `builder: (context, _) => ${code}`]);
   return 'ListenableBuilder' + args([`listenable: ${sources.length > 1 ? `Listenable.merge([${sources.join(', ')}])` : sources[0]}`, `builder: (context, _) => ${code}`]);
 };
 
@@ -2668,7 +2675,7 @@ function renderPage(context: Context, page: Page) {
     context.state.starts.push(`_lifecycle = AppLifecycleListener${args(listeners)};`);
   }
   // Pages that show app state or the signed-in user rebuild when they change.
-  scaffold = listening(context.state, scaffold);
+  scaffold = listening(context.document, context.state, scaffold);
   return { scaffold, onLoad, state: context.state };
 }
 
@@ -2686,8 +2693,12 @@ function imports(context: Context, componentDir: string): string[] {
   const { usesApi, usesApp, usesAuth, usesKeepAlive, usesResponsive, usesBlocks, usesDividers, usesVectors, usesImageFilter, usesBadges, usesCharts, usesTooltips, usesProgress, usesCounts, usesCreditCard, usesMediaDisplay, usesLottie, usesRive, usesRatings, usesMath, usesTimers, usesFlipCards, usesExpandables, usesNavBar, usesTabs, usesHaptics, usesMethodChannels, customFiles, components } = context.state;
   const { page } = context;
   const component = page.component ? context.document.components?.find((entry) => entry.id === page.id) : undefined;
+  const manager = stateManagementOf(context.document);
   const usesTypes = context.state.usesTypes || [...(page.state ?? []), ...(page.params ?? []), ...[...(component?.callbacks ?? []), ...(component?.builders ?? [])].flatMap((entry) => entry.params ?? [])].some((variable) => isCustomType(variable.type));
   const own = [
+    ...(usesApp && manager === 'getx' ? ["import 'package:get/get.dart';"] : []),
+    ...(usesApp && manager === 'riverpod' ? ["import 'package:flutter_riverpod/flutter_riverpod.dart';"] : []),
+    ...(usesApp && (manager === 'bloc' || manager === 'cubit') ? ["import 'package:flutter_bloc/flutter_bloc.dart';"] : []),
     ...(usesBlocks ? ["import '../action_blocks.dart';"] : []),
     ...(usesApi ? ["import '../api_calls.dart';"] : []),
     ...(themeColorReads > 0 ? ["import '../app_colors.dart';"] : []),
@@ -2742,7 +2753,7 @@ function componentFile(context: Context, component: Component, className: string
   const stateful = Boolean(context.state.fields.length || component.state?.length || context.state.mutates);
   if (!stateful) body = render('');
   const { fields, disposals } = context.state;
-  body = listening(context.state, body);
+  body = listening(context.document, context.state, body);
   const params = component.params ?? [];
   const callbacks = component.callbacks ?? [];
   const slots = component.slots ?? [];
@@ -2800,11 +2811,14 @@ const secureParsers: Record<VarType, (text: string) => string> = {
  * or with Secure Persisted Fields in flutter_secure_storage, which takes over values an earlier plain build saved.
  */
 function appStateFile(document: BuilderDocument): string {
+  const manager = stateManagementOf(document);
   const all = document.appState ?? [];
   const constants = all.filter((variable) => variable.constant);
   const variables = all.filter((variable) => !variable.constant);
   const persisted = variables.filter((variable) => variable.persisted);
   const secure = Boolean(document.securePersisted) && persisted.length > 0;
+  const changed = manager === 'native' || manager === 'provider' || manager === 'riverpod' ? 'notifyListeners();' : manager === 'getx' ? 'update();' : manager === 'bloc' ? 'add(const AppStateChanged());' : 'emit(state + 1);';
+  const stateClass = manager === 'getx' ? 'GetxController' : manager === 'bloc' ? 'Bloc<AppStateEvent, int>' : manager === 'cubit' ? 'Cubit<int>' : 'ChangeNotifier';
   const declared = (variable: StateVariable) => typeCode(document, variable.type);
   const initialCode = (variable: StateVariable) => valueCode(document, variable.initial, variable.type);
   const textual = (variable: StateVariable) => (isEnumType(variable.type) ? '.name' : isDataType(variable.type) ? '.encode()' : undefined);
@@ -2823,7 +2837,7 @@ function appStateFile(document: BuilderDocument): string {
       `    if (value == ${field}) return;`,
       `    ${field} = value;`,
       ...(variable.persisted ? [save(variable)] : []),
-      '    notifyListeners();',
+      `    ${changed}`,
       '  }',
     ];
   });
@@ -2839,7 +2853,7 @@ function appStateFile(document: BuilderDocument): string {
     '    } catch (error) {',
     "      debugPrint('Persisted app state could not be read: $error');",
     '    }',
-    '    notifyListeners();',
+    `    ${changed}`,
     '  }',
   ];
   const plainLoading = [
@@ -2913,16 +2927,21 @@ function appStateFile(document: BuilderDocument): string {
   return [
     // Color lives in dart:ui; foundation does not export it.
     ...(all.some((variable) => namesColor(document, variable.initial, variable.type)) ? ["import 'dart:ui' show Color;", ''] : []),
-    "import 'package:flutter/foundation.dart';",
+    ...(manager === 'native' || manager === 'provider' || manager === 'riverpod' ? ["import 'package:flutter/foundation.dart';"] : []),
+    ...(manager === 'getx' ? ["import 'package:get/get.dart';"] : []),
+    ...(manager === 'bloc' || manager === 'cubit' ? ["import 'package:flutter_bloc/flutter_bloc.dart';"] : []),
+    ...(manager === 'riverpod' ? ["import 'package:flutter_riverpod/legacy.dart';"] : []),
     ...(secure ? ["import 'package:flutter_secure_storage/flutter_secure_storage.dart';"] : []),
     ...(persisted.length ? ["import 'package:shared_preferences/shared_preferences.dart';"] : []),
     ...(all.some((variable) => isEnumType(variable.type) || isDataType(variable.type)) ? ['', "import 'data_types.dart' as data_types;"] : []),
     '',
+    ...(manager === 'bloc' ? ['sealed class AppStateEvent { const AppStateEvent(); }', 'final class AppStateChanged extends AppStateEvent { const AppStateChanged(); }', ''] : []),
     `/// App state for ${document.appName.replace(/\s+/g, ' ')}, shared by every page.`,
-    'class AppState extends ChangeNotifier {',
-    '  AppState._();',
+    `class AppState extends ${stateClass} {`,
+    ...(manager === 'bloc' ? ['  AppState._() : super(0) {', '    on<AppStateChanged>((event, emit) => emit(state + 1));', '  }'] : manager === 'cubit' ? ['  AppState._() : super(0);'] : ['  AppState._();']),
     '',
     '  static final instance = AppState._();',
+    ...(manager === 'riverpod' ? ['', '  static final appStateProvider = ChangeNotifierProvider<AppState>((ref) => AppState.instance);'] : []),
     ...(constants.length ? ['', ...constants.map((variable) => `  static const ${declared(variable)} ${variable.name} = ${constantCode(document, variable.initial, variable.type)};`)] : []),
     ...(persisted.length ? (secure ? secureLoading : plainLoading) : []),
     ...members,
@@ -2931,7 +2950,7 @@ function appStateFile(document: BuilderDocument): string {
     '  void reset() {',
     ...variables.map((variable) => `    _${variable.name} = ${initialCode(variable)};`),
     ...persisted.map(forget),
-    '    notifyListeners();',
+    `    ${changed}`,
     '  }',
     '}',
     '',
@@ -3645,6 +3664,35 @@ const keepAliveFile = [
 export const needsNetwork = (document: BuilderDocument): boolean => Boolean(document.api?.calls.length) || Boolean(authProvider(document))
   || Object.values(document.widgets).some((widget) => widget.type === 'Image' && (widget.props.source ?? 'network') !== 'asset');
 
+/** Wraps MaterialApp with the selected state-management provider without changing the generated route contract. */
+function appWrapper(document: BuilderDocument, localized: boolean): { open: string[]; close: string[] } {
+  const manager = stateManagementOf(document);
+  const prefix = localized ? '      builder: (context, locale, _) => ' : '    return ';
+  const close = localized ? ['      ),', '    );'] : ['    );'];
+  if (manager === 'native' || manager === 'getx') return {
+    open: [`${prefix}${manager === 'getx' ? 'GetMaterialApp(' : 'MaterialApp('}`],
+    close,
+  };
+  if (manager === 'provider') return {
+    open: localized
+      ? [`${prefix}ChangeNotifierProvider.value(`, '        value: AppState.instance,', '        child: MaterialApp(']
+      : ['    return ChangeNotifierProvider.value(', '      value: AppState.instance,', '      child: MaterialApp('],
+    close: localized ? ['        ),', '      ),', '    );'] : ['      ),', '    );'],
+  };
+  if (manager === 'riverpod') return {
+    open: localized
+      ? [`${prefix}ProviderScope(`, '        child: MaterialApp(']
+      : ['    return ProviderScope(', '      child: MaterialApp('],
+    close: localized ? ['        ),', '      ),', '    );'] : ['      ),', '    );'],
+  };
+  return {
+    open: localized
+      ? [`${prefix}BlocProvider<AppState>.value(`, '        value: AppState.instance,', '        child: MaterialApp(']
+      : ['    return BlocProvider<AppState>.value(', '      value: AppState.instance,', '      child: MaterialApp('],
+    close: localized ? ['        ),', '      ),', '    );'] : ['      ),', '    );'],
+  };
+}
+
 export function generate(document: BuilderDocument): GeneratedFile[] {
   const names = pageIdentifiers(document.pages);
   const routes = new Map(document.pages.map((page) => [page.id, page.route]));
@@ -3710,16 +3758,22 @@ export function generate(document: BuilderDocument): GeneratedFile[] {
   }).join('\n');
   const takesArguments = document.pages.some((page) => page.params?.length);
   const persists = Boolean(document.appState?.some((variable) => variable.persisted));
+  const manager = stateManagementOf(document);
+  const wrapper = appWrapper(document, Boolean(document.languages));
   // What the app reads from the device before the first page.
   const waits = [...(document.languages ? ['AppLocale.ready'] : []), ...(persists ? ['AppState.instance.initializePersistedState()'] : []), ...(authProvider(document) ? ['AuthSession.instance.restore()'] : [])];
   files.push({
     path: `${GENERATED_ROOT}/app.dart`,
     content: [
       "import 'package:flutter/material.dart';",
+      ...(manager === 'getx' ? ["import 'package:get/get.dart';"] : []),
+      ...(manager === 'provider' ? ["import 'package:provider/provider.dart';"] : []),
+      ...(manager === 'riverpod' ? ["import 'package:flutter_riverpod/flutter_riverpod.dart';"] : []),
+      ...(manager === 'bloc' || manager === 'cubit' ? ["import 'package:flutter_bloc/flutter_bloc.dart';"] : []),
       ...(document.languages ? ["import 'package:flutter_localizations/flutter_localizations.dart';"] : []),
       '',
       ...(document.theme?.colors?.length ? ["import 'app_colors.dart';"] : []),
-      ...(persists ? ["import 'app_state.dart';"] : []),
+      ...(persists || manager === 'provider' || manager === 'bloc' || manager === 'cubit' ? ["import 'app_state.dart';"] : []),
       ...(authProvider(document) || guards ? ["import 'auth_session.dart';"] : []),
       ...(document.languages ? ["import 'localization.dart';"] : []),
       ...(shell ? ["import 'nav_bar.dart';"] : []),
@@ -3755,8 +3809,8 @@ export function generate(document: BuilderDocument): GeneratedFile[] {
       '',
       '  @override',
       '  Widget build(BuildContext context) {',
-      ...(document.languages ? ['    return ValueListenableBuilder<Locale?>(', '      valueListenable: AppLocale.current,', '      builder: (context, locale, _) => MaterialApp(',
-        '      locale: locale,', '      supportedLocales: AppLocale.supported,', '      localizationsDelegates: GlobalMaterialLocalizations.delegates,'] : ['    return MaterialApp(']),
+      ...(document.languages ? ['    return ValueListenableBuilder<Locale?>(', '      valueListenable: AppLocale.current,', ...wrapper.open,
+        '      locale: locale,', '      supportedLocales: AppLocale.supported,', '      localizationsDelegates: GlobalMaterialLocalizations.delegates,'] : wrapper.open),
       `      title: ${dartString(document.appName)},`,
       ...themeLines(document),
       '      initialRoute: startRoute,',
@@ -3771,8 +3825,7 @@ export function generate(document: BuilderDocument): GeneratedFile[] {
         '        builder: (context, snapshot) => _loaded || snapshot.connectionState == ConnectionState.done ? child! : const SizedBox.shrink(),',
         '      ),',
       ] : []),
-      ...(document.languages ? ['      ),'] : []),
-      '    );',
+      ...wrapper.close,
       '  }',
       '}',
       '',

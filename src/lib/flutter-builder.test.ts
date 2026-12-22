@@ -155,6 +155,34 @@ test('generation covers routes, keys, defaults and navigation actions', () => {
   assert.match(app, /NextPage\.routeName => const NextPage\(\)/);
 });
 
+test('state-management choice is persisted and generates a real Flutter adapter', () => {
+  let nextId = 0;
+  const base = createDocument('Stateful demo', () => `id${++nextId}`);
+  const expected = {
+    native: [/return MaterialApp\(/, /class AppState extends ChangeNotifier/],
+    provider: [/ChangeNotifierProvider\.value/, /class AppState extends ChangeNotifier/],
+    riverpod: [/ProviderScope\(/, /class AppState extends ChangeNotifier/],
+    getx: [/GetMaterialApp\(/, /class AppState extends GetxController/],
+    bloc: [/BlocProvider<AppState>\.value/, /class AppState extends Bloc<AppStateEvent, int>/],
+    cubit: [/BlocProvider<AppState>\.value/, /class AppState extends Cubit<int>/],
+  } as const;
+  for (const manager of Object.keys(expected) as (keyof typeof expected)[]) {
+    const document = applyOperations(base, [{ type: 'setStateManagement', manager }]);
+    assert.equal(document.stateManagement, manager === 'native' ? undefined : manager);
+    const files = generate(document);
+    const app = files.find((file) => file.path.endsWith('/app.dart'))!.content;
+    const state = files.find((file) => file.path.endsWith('/app_state.dart'))!.content;
+    assert.match(app, expected[manager][0], manager);
+    assert.match(state, expected[manager][1], manager);
+    if (manager === 'getx') assert.match(state, /update\(\);/);
+    if (manager === 'bloc') assert.match(state, /add\(const AppStateChanged\(\)\);/);
+    if (manager === 'cubit') assert.match(state, /emit\(state \+ 1\);/);
+  }
+  const native = applyOperations(base, [{ type: 'setStateManagement', manager: 'provider' }, { type: 'setStateManagement', manager: 'native' }]);
+  assert.equal(native.stateManagement, undefined);
+  assert.throws(() => applyOperations(base, [{ type: 'setStateManagement', manager: 'nope' as never }]), /strategy is invalid/);
+});
+
 test('palette insertion goes into a container with room, else after the selection', async () => {
   const { insertionTarget } = await import('./flutter-builder/model.ts');
   let document = createDocument('App', ids());
@@ -1155,7 +1183,7 @@ test('MethodChannel actions generate an async native bridge and a visible unsupp
   assert.match(home, /\(const MethodChannel\('dev\.vibeforge\/native'\)\)\.invokeMethod<Object\?>\('getValue'\)/);
   assert.match(home, /on MissingPluginException/);
   assert.match(home, /Unsupported on this target/);
-  assert.match(home, /Native method failed: ' \+ error\.code/);
+  assert.match(home, /Native method failed: \$\{error\.code\}/);
   assert.throws(() => applyOperations(document, [{ type: 'setActions', id: 'native', trigger: 'onTap', actions: [{ type: 'methodChannel', channel: 'bad channel', method: 'getValue', output: 'value' }] }]), /safe channel characters/);
   assert.throws(() => applyOperations(document, [{ type: 'setActions', id: 'native', trigger: 'onTap', actions: [{ type: 'methodChannel', channel: 'dev.vibeforge/native', method: 'GetValue', output: 'value' }] }]), /start lowercase/);
 });

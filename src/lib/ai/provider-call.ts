@@ -13,6 +13,7 @@ import { DEFAULT_BASE_URL, providerFamily, wireProtocol, type ProviderFamily, ty
 import { describeSetting, reasoningControlFor, type ReasoningRequest } from './reasoning';
 import { buildTurnRequest, providerErrorMessage, type TurnMessage } from './wire';
 import type { Provider } from '@/types';
+import type { ToolCatalogEntry } from '@/lib/agent-tools';
 
 export class ProviderCallError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -66,7 +67,7 @@ export function staticCapabilities(target: ProviderTarget): ModelCapabilityRepor
   return resolveCapabilities({ family: target.family, baseUrl: target.baseUrl, model: target.model, configured: { contextWindow: target.contextWindow, maxOutputTokens: target.maxTokens } });
 }
 
-export type TurnInput = { system: string; messages: TurnMessage[]; reasoning?: ReasoningRequest; signal: AbortSignal; stream?: boolean };
+export type TurnInput = { system: string; messages: TurnMessage[]; reasoning?: ReasoningRequest; signal: AbortSignal; stream?: boolean; tools?: ToolCatalogEntry[] };
 
 /** Check attachments against the evidence before anything leaves the app. */
 export function assertAttachmentsAllowed(target: ProviderTarget, messages: TurnMessage[]) {
@@ -85,6 +86,7 @@ export async function openTurn(target: ProviderTarget, input: TurnInput): Promis
       family: target.family, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model, system: input.system,
       messages: input.messages, maxTokens: target.maxTokens, defaultMaxTokens: Math.min(findCuratedModel(target.model)?.maxOutputTokens ?? 8192, 16_000),
       reasoning: input.reasoning, reasoningControl: reasoningControlFor(target.family, target.model), stream: input.stream,
+      tools: input.tools,
     });
   } catch (error) {
     throw new ProviderCallError(error instanceof Error ? error.message : String(error), 400);

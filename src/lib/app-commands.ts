@@ -31,7 +31,7 @@ export function runPageCommand(command: AppCommand): boolean {
 
 /** Commands the Workspace carries out: from another page they open the Workspace first. */
 export const WORKSPACE_COMMANDS = new Set([
-  'new-agent', 'open-folder', 'open-path', 'show-files', 'show-editor', 'show-browser', 'show-terminal', 'go-to-file',
+  'new-agent', 'open-folder', 'open-path', 'close-project', 'show-files', 'show-editor', 'show-browser', 'show-terminal', 'go-to-file',
 ]);
 
 const PENDING = 'vibeforge.pending-command';

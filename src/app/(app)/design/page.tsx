@@ -266,7 +266,7 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
   const busy = edit.isPending || pasting.isPending || startFrom.isPending || create.isPending || file.isFetching || openFile.isPending || saveAs.isPending;
   const error = create.error || edit.error || pasting.error || startFrom.error || file.error || openFile.error || saveAs.error;
   const history = fileData?.history;
-  useDesignAgent({ view: fileData, current, pageId: page?.id, selection, setSelection }); // Track E: agent tools
+  useDesignAgent({ view: fileData, current, source, pageId: page?.id, selection, setSelection, openDesign: show }); // Track E: agent tools
 
   const apply = useCallback((operations: DesignOperation[], onSuccess?: () => void) => {
     if (!fileData || busy) return;

@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { declareAssetFolder, makeFlutterBuilder, inspectManaged, managedContent } = require('./flutter-builder.cjs');
+const { declareAssetFolder, detectStateManagement, makeFlutterBuilder, inspectManaged, managedContent } = require('./flutter-builder.cjs');
 
 async function setup(t, { pubspec = true } = {}) {
   const projectPath = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-builder-'));
@@ -20,6 +20,35 @@ async function setup(t, { pubspec = true } = {}) {
 }
 
 const doc = (revision, appName = 'App') => ({ version: 1, revision, appName, startPageId: 'p', pages: [], widgets: {} });
+
+test('existing Flutter state-management evidence is detected without migrating the Builder document', async (t) => {
+  const { projectPath, ok } = await setup(t);
+  await fs.mkdir(path.join(projectPath, 'lib', 'vibeforge'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, 'pubspec.yaml'), 'name: fixture\ndependencies:\n  flutter:\n    sdk: flutter\n  flutter_bloc: ^9.0.0\n');
+  await fs.writeFile(path.join(projectPath, 'lib', 'vibeforge', 'app_state.dart'), 'class AppState extends Bloc<AppStateEvent, int> {}\n');
+  await fs.writeFile(path.join(projectPath, 'lib', 'vibeforge', 'app.dart'), 'BlocProvider<AppState>.value(value: AppState.instance);\n');
+
+  const document = doc(0);
+  document.stateManagement = 'cubit';
+  const detection = await detectStateManagement(projectPath, document);
+  assert.equal(detection.detected, 'bloc');
+  assert.deepEqual(detection.candidates, ['bloc', 'cubit']);
+  assert.deepEqual(detection.conflict, { document: 'cubit', detected: 'bloc' });
+
+  await fs.mkdir(path.join(projectPath, '.vibeforge', 'builder'), { recursive: true });
+  await fs.writeFile(path.join(projectPath, '.vibeforge', 'builder', 'app.vfapp.json'), JSON.stringify(document));
+  const opened = await ok({ action: 'open' });
+  assert.equal(opened.document.stateManagement, 'cubit', 'opening must not silently migrate the document');
+  assert.deepEqual(opened.stateManagement.conflict, { document: 'cubit', detected: 'bloc' });
+});
+
+test('package-only state-management evidence stays non-destructive when source is absent', async (t) => {
+  const { projectPath } = await setup(t);
+  await fs.writeFile(path.join(projectPath, 'pubspec.yaml'), 'name: fixture\ndependencies:\n  provider: ^6.1.2\n');
+  const detection = await detectStateManagement(projectPath, doc(0));
+  assert.equal(detection.detected, 'provider');
+  assert.deepEqual(detection.candidates, ['provider']);
+});
 
 test('documents are created, saved by revision, and undone as new revisions', async (t) => {
   const { projectPath, ok, call } = await setup(t);

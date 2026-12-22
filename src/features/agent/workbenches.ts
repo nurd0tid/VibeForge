@@ -9,6 +9,7 @@ export const workbenchRoutes = [
   { id: 'tasks', label: 'Tasks', route: '/tasks' },
   { id: 'projects', label: 'Projects', route: '/projects' },
   { id: 'planner', label: 'Planner', route: '/planner' },
+  { id: 'schedule', label: 'Schedule', route: '/schedule' },
   { id: 'settings', label: 'Settings', route: '/settings' },
   { id: 'setup', label: 'Setup', route: '/setup' },
   { id: 'dashboard', label: 'Dashboard', route: '/dashboard' },

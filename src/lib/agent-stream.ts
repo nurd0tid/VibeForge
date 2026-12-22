@@ -6,6 +6,8 @@ export interface StreamResult {
   /** Reasoning or thinking text the provider streamed separately from the answer. */
   reasoning: string;
   usage?: StreamUsage;
+  /** Native function calls returned by an OpenAI-compatible provider. */
+  toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
 }
 
 export type StreamOptions = {
@@ -34,6 +36,7 @@ export async function readStreamWithEmit(
   let pending = '';
   let usage: StreamUsage | undefined;
   const tools: string[] = [];
+  const nativeTools = new Map<number, { name: string; arguments: string }>();
 
   const emitProse = (final = false) => {
     while (pending) {
@@ -84,6 +87,13 @@ export async function readStreamWithEmit(
       emitProse();
     }
     if (piece.usage) usage = mergeUsage(usage, piece.usage);
+    for (const delta of piece.toolCalls ?? []) {
+      const index = delta.index ?? nativeTools.size;
+      const current = nativeTools.get(index) ?? { name: '', arguments: '' };
+      if (delta.name) current.name += delta.name;
+      if (delta.arguments) current.arguments += delta.arguments;
+      nativeTools.set(index, current);
+    }
   };
 
   try {
@@ -98,14 +108,21 @@ export async function readStreamWithEmit(
     readLine(buffer + decoder.decode());
     emitProse(true);
     for (const tool of tools) await onToolFound?.(tool);
-    return { fullText, reasoning, usage };
+    const toolCalls = [...nativeTools.values()].flatMap((call) => {
+      if (!call.name) return [];
+      try {
+        const args = JSON.parse(call.arguments || '{}');
+        return [{ name: call.name, args: args && typeof args === 'object' ? args as Record<string, unknown> : {} }];
+      } catch { return []; }
+    });
+    return { fullText, reasoning, usage, ...(toolCalls.length ? { toolCalls } : {}) };
   } finally {
     reader.releaseLock();
   }
 }
 
-export function parseToolCalls(text: string): Array<{ name: string; args: Record<string, string> }> {
-  const calls: Array<{ name: string; args: Record<string, string> }> = [];
+export function parseToolCalls(text: string, nativeCalls: Array<{ name: string; args: Record<string, unknown> }> = []): Array<{ name: string; args: Record<string, string> }> {
+  const calls: Array<{ name: string; args: Record<string, string> }> = nativeCalls.map((call) => ({ name: call.name, args: call.args as Record<string, string> }));
   const pattern = /<tool_use>\s*<name>([\w_]+)<\/name>\s*<args>([\s\S]*?)<\/args>\s*<\/tool_use>|```tool\s*([\s\S]*?)```/g;
   for (const [, name, args, json] of text.matchAll(pattern)) {
     try {

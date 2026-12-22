@@ -810,6 +810,7 @@ function installMenu() {
         { type: 'separator' },
         { label: 'Open Folder...', accelerator: 'CmdOrCtrl+O', click: () => { void chooseFolder(); } },
         { label: 'Open Recent', submenu: recentMenu },
+        { label: 'Close Project', click: () => sendCommand({ action: 'close-project' }) },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendCommand({ action: 'save' }) },
         { label: 'Close Editor', click: () => sendCommand({ action: 'close-editor' }) },

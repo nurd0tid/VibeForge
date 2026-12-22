@@ -41,12 +41,12 @@ export async function POST(req: Request) {
       };
       try {
         emit('model', { provider: target.name, model: target.model });
-        const { response, protocol } = await openTurn(target, { system, messages, reasoning: turn.reasoning, signal });
+        const { response, protocol } = await openTurn(target, { system, messages, reasoning: turn.reasoning, signal, tools: turn.tools });
         const result = await readStreamWithEmit(response.body!, (delta) => emit('delta', { text: delta }), undefined, {
           protocol, onReasoning: (delta) => emit('reasoning', { text: delta }),
         });
         signal.throwIfAborted();
-        emit('turn', { text: proseOf(result.fullText), raw: result.fullText, reasoning: result.reasoning, toolCalls: parseToolCalls(result.fullText), usage: result.usage ?? null });
+        emit('turn', { text: proseOf(result.fullText), raw: result.fullText, reasoning: result.reasoning, toolCalls: parseToolCalls(result.fullText, result.toolCalls), usage: result.usage ?? null });
       } catch (error) {
         if (signal.aborted) return;
         emit('error', { message: networkMessage(error, target.baseUrl) });

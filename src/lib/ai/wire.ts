@@ -4,6 +4,7 @@
  * generateContent API. Pure: no network, no secrets in logs, unit-tested field by field.
  */
 import { textAttachmentBlock, type ChatAttachment } from './attachments.ts';
+import type { ToolCatalogEntry } from '../agent-tools.ts';
 import { DEFAULT_BASE_URL, wireProtocol, type ProviderFamily, type WireProtocol } from './protocol.ts';
 import { reasoningFields, type ReasoningRequest } from './reasoning.ts';
 import type { ReasoningControl } from './model-catalog.ts';
@@ -24,6 +25,8 @@ export type TurnRequest = {
   reasoning?: ReasoningRequest;
   reasoningControl: ReasoningControl | null;
   stream?: boolean;
+  /** Optional native function tools for OpenAI-compatible agent providers. */
+  tools?: ToolCatalogEntry[];
 };
 
 export type BuiltRequest = { protocol: WireProtocol; url: string; headers: Record<string, string>; body: Record<string, unknown>; reasoningSent: boolean };
@@ -131,6 +134,17 @@ export function buildTurnRequest(turn: TurnRequest): BuiltRequest {
     messages: [{ role: 'system', content: turn.system }, ...messages.map((message) => ({ role: message.role, content: openAiContent(message) }))],
     ...reasoning.fields,
   };
+  if (turn.tools?.length) {
+    body.tools = turn.tools.map((tool) => ({
+      type: 'function',
+      function: {
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.schema,
+      },
+    }));
+    body.tool_choice = 'auto';
+  }
   if (configured) {
     // OpenAI reasoning models take max_completion_tokens; max_tokens is rejected there.
     if (reasoning.usesCompletionTokens && (turn.family === 'openai' || turn.family === 'azure-openai')) body.max_completion_tokens = configured;

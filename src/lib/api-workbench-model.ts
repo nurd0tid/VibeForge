@@ -443,6 +443,11 @@ export function buildPayload(request: ApiRequest, collection: Collection | null,
   const unresolved = new Set<string>();
   const resolve = (value: string) => resolveText(value, scope, unresolved);
   const rows = (fields: KeyValue[]) => fields.filter((entry) => entry.enabled && entry.name).map(({ name, value }) => ({ name: resolve(name), value: resolve(value), enabled: true }));
+  // Agent-created requests keep query rows separately from the raw URL. Rebuild the URL
+  // when enabled rows exist so the desktop bridge sends exactly what the editor displays.
+  const requestUrl = request.params.some((param) => param.enabled && param.name)
+    ? urlWithParams(request.url.trim(), request.params)
+    : request.url.trim();
   const used = new Set<string>();
   const mark = (value: string) => { for (const name of variablesIn(value)) if (scope.secrets.has(name)) used.add(name); };
   const graphql = request.kind === 'graphql' ? graphqlBody(request.graphql) : null;
@@ -457,7 +462,7 @@ export function buildPayload(request: ApiRequest, collection: Collection | null,
     key: resolve(request.auth.key), value: resolve(request.auth.value),
   };
   return {
-    method, url: resolve(request.url.trim()), timeoutMs: request.timeoutMs,
+    method, url: resolve(requestUrl), timeoutMs: request.timeoutMs,
     headers: rows(request.headers), auth,
     body: graphql ? { mode: 'json', raw: resolve(graphql.raw), form: [], parts: [] } : noBody ? { mode: 'none', raw: '', form: [], parts: [] } : {
       mode: request.body.mode, raw: resolve(request.body.raw), form: rows(request.body.form),

@@ -5,7 +5,8 @@
 import type { WireProtocol } from './protocol.ts';
 
 export type StreamUsage = { prompt_tokens: number; completion_tokens: number; total_tokens: number };
-export type StreamPiece = { text?: string; reasoning?: string; usage?: Partial<StreamUsage>; error?: string };
+export type NativeToolCallDelta = { index?: number; id?: string; name?: string; arguments?: string };
+export type StreamPiece = { text?: string; reasoning?: string; usage?: Partial<StreamUsage>; error?: string; toolCalls?: NativeToolCallDelta[] };
 
 type Json = Record<string, unknown>;
 const record = (value: unknown): Json => (value && typeof value === 'object' ? value as Json : {});
@@ -51,6 +52,18 @@ export function readStreamPayload(protocol: WireProtocol, chunk: unknown): Strea
   const delta = record(record((data.choices as unknown[] | undefined)?.[0]).delta);
   const piece: StreamPiece = {};
   if (typeof delta.content === 'string') piece.text = delta.content;
+  if (Array.isArray(delta.tool_calls)) {
+    piece.toolCalls = delta.tool_calls.map((item) => {
+      const call = record(item);
+      const fn = record(call.function);
+      return {
+        index: typeof call.index === 'number' ? call.index : undefined,
+        id: typeof call.id === 'string' ? call.id : undefined,
+        name: typeof fn.name === 'string' ? fn.name : undefined,
+        arguments: typeof fn.arguments === 'string' ? fn.arguments : undefined,
+      };
+    });
+  }
   // DeepSeek and Groq stream reasoning_content; OpenRouter and Groq (parsed) stream reasoning.
   const reasoning = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : typeof delta.reasoning === 'string' ? delta.reasoning : undefined;
   if (reasoning) piece.reasoning = reasoning;

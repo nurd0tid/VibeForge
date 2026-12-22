@@ -834,9 +834,70 @@ Changed files
 - Changed static header navigation to show actual week range dates (e.g., `Jun 30 - Jul 06, 2026`).
 - Navigation buttons now display `Prev Week` and `Next Week` labels instead of ambiguous icons.
 
+### Design Studio agent E2E and release-memory fix — 2026-12-21
+
+- Fixed Design Studio agent coordinate handling: page-space create/update coordinates are normalized to parent-local coordinates, selection reads are refreshed after selection, and design summaries expose corner radius and the rounded transform matrix.
+- Prevented ordinary Design Studio runs from exposing the global `app_open_workbench` tool, which was causing an unnecessary context switch during a long design task. Increased the agent iteration budget from 8 to 24.
+- Re-ran the Design Studio regression E2E with the OpenAI-compatible GLM provider. All six checks passed: coordinate normalization, selection/readback, page-space update, radius readback, long multi-section continuation, and duplicate/audit verification. The continuation design contained Hero, Services, Pricing, and CTA at the requested positions with one instance each.
+- Fixed the Windows release lint failure by applying an 8 GB Node heap to the `pnpm lint` script. `scripts/release.mjs` already applies the same heap to its lint subprocess.
+- Verification: targeted design tests 38/38 passed; full test suite 725 passed, 0 failed, 16 skipped; typecheck passed; lint passed with 0 errors and 5 existing React-hook warnings; production build passed with 75/75 static pages; `git diff --check` passed.
+
+### API Workbench agent E2E and request serialization — 2026-12-21
+
+- Browser fallback correctly reports that no API tools are available because the API Workbench agent requires the Electron desktop bridge. The real Desktop workbench exposes four tools: `api_create_request`, `api_read_request`, `api_send_request`, and `api_send_mutating_request`.
+- Fixed stale same-turn response readback in `src/features/agent/tools/api.ts` by resolving agent-created request/response data through an imperative cache when React state has not committed yet. This keeps the final `api_read_request` accurate without reading refs during render.
+- Fixed query parameter serialization in `src/lib/api-workbench-model.ts`: enabled request parameter rows are now rebuilt into the payload URL before sending. Added a regression assertion to `src/lib/api-workbench.test.ts`.
+- GLM Desktop E2E reached the full four-tool sequence and final readback: non-null HTTP 200, `application/json`, JSON body, 221 bytes, not truncated. A follow-up ParamFix E2E also proved `args.source = "vibeforge-api-workbench"` was transmitted and echoed in the final response URL.
+- Verification after the code fix: typecheck passed; full test suite 725 passed, 0 failed, 16 skipped; lint passed with 0 errors and 5 existing React-hook warnings; production build generated all 75 static pages successfully.
+
+### API Workbench agent control surface completion — 2026-12-21
+
+- Expanded the Desktop API Workbench agent from the basic request loop to 15 tools covering request creation/read/send, safe and mutating sends, collection listing/creation/saving/actions, environment listing/creation/activation, cURL/Postman export, cURL/Postman import, collection runner, and WebSocket connect/send/poll/disconnect.
+- Kept the safety boundary explicit: mutating and destructive actions retain confirmation, secret values are not accepted or returned by agent tools, WebSocket and HTTP requests use the Desktop bridge, and exports redact secret values.
+- Fixed collection-runner payload construction so saved collection variables are resolved when each request is executed, matching the editor's normal request path.
+- Desktop GLM control E2E passed all nine non-network steps: created a request with a query parameter, created and saved a collection request, verified collection membership, created and activated an environment, verified the active environment, and produced valid cURL plus Postman collection exports. The UI reported `15 tools · session kept for this workbench`.
+- Final verification after this slice: `pnpm run typecheck` passed; `pnpm run lint` passed with 0 errors and 5 existing React-hook warnings; `pnpm test` passed 725/725 executed tests with 0 failures and 16 explicit Windows/platform skips; `pnpm run build` generated 75/75 static pages; `git diff --check` passed.
+
+### Design Studio and Flutter Builder agent E2E — 2026-12-21
+
+- Design Studio agent E2E passed in the Desktop workbench. The agent created and audited a frame, rectangle, and two text layers using the design tools, then verified selection, layer listing, exact page-space bounds, parent IDs, corner radius, and zero invalid overlap. The run also exposed and recovered from an attempted workbench-context switch, proving the continuation path rather than accepting a one-call explanation.
+- Flutter Builder agent E2E passed in a real Flutter project at `C:\Users\mnur2\Documents\Programming\Work\my_first_app`. After the Builder app was initialized through the visible setup control, the agent itself used `builder_read_page`, `builder_set_property`, `builder_add_widget`, `builder_list_widget_types`, `builder_set_action`, `builder_analyze`, `builder_generate_code`, and `builder_run_web_preview`; the live header exposed 10 tools.
+- The verified Builder tree is `Scaffold` with AppBar title `Agent Flutter E2E`, a `Column`, a `Card` containing `Button("Tap Saya")` with a snackBar action, and `Text("Hello dari Agent E2E")`; `builder_analyze` returned zero issues and Dart generation reported zero conflicts and missing dependencies.
+- The agent recovered from tool-level mismatches (`ElevatedButton` is represented by Builder type `Button` with `variant: elevated`; button text uses `label`; Card accepts one child) and continued to a passing audit instead of stopping at the first failure. After applying the generated app as `lib/main.dart` and restarting the embedded Flutter runtime, the live preview rendered `Agent Flutter E2E`, `Welcome to My App`, `Tap Saya`, and `Hello dari Agent E2E`.
+
+### Menu-by-menu agent control E2E — 2026-12-21
+
+This pass used a separate, explicit prompt for every requested menu and required the agent to call the menu tools. A prose explanation without a tool action was not accepted as evidence.
+
+| Menu | Agent actions observed | Result |
+|---|---|---|
+| Planner | `plans_create`, then `plans_list`; the saved plan showed the requested objective and five concrete steps in Plan Output | PASS |
+| Tasks | `tasks_read`, `tasks_update` (status to `done`), `tasks_read`, `tasks_list`; the task moved to the Done column | PASS |
+| Schedule | `schedule_create`, `schedule_list`, `schedule_read`, `schedule_update` (status to `in_progress`), `schedule_read`, `schedule_list`; the item persisted on the Tuesday board | PASS |
+| Design Studio | Real design create/select/list/read/audit tools created and verified the design layers, bounds, parents, radius, and overlap | PASS; detailed evidence above |
+| Flutter Builder | Real Builder read/set/add/action/analyze/generate tools edited a Flutter tree; analyze had zero issues and code generation had zero conflicts or missing dependencies | PASS; detailed evidence above |
+| API Workbench | Request, collection, environment, export/import, runner, and WebSocket tool surface was exercised; HTTP E2E returned 200 JSON and the query parameter echo was verified | PASS; detailed evidence above |
+| Docker | `docker_list_contexts` and `docker_list_containers` succeeded against `desktop-linux` after Docker Desktop was started; the active engine returned `count: 0` | PASS for Windows read-path; Compose orchestration remains open |
+| Database | `database_list_connections` executed and returned the real empty state (`[]`); the UI showed “No saved connections” | PASS for empty-state control |
+| VPS | `vps_list_servers` executed and returned the real empty state (`[]`); the UI showed “No saved connections” | PASS for empty-state control |
+
+During the first Tasks retest, the already-open development renderer had a stale bundle and reported `api is not defined` for the newly added read/update tools. The dev server was restarted and the same prompt was rerun; the fresh runtime completed all four actions successfully. The stale run is superseded and is retained only as diagnostic history.
+
+Implementation changes for this pass:
+
+- `src/features/agent/tools/general.tsx` now registers `tasks_read`, `tasks_update`, and a full Schedule agent with list/read/create/update tools using the real task and schedule APIs.
+- `src/features/agent/workbenches.ts` now includes the Schedule workbench route.
+- `src/features/agent/AgentDock.tsx` now mounts the Schedule agent in its workbench.
+- `src/features/agent/tools/builder.ts` now exposes `builder_import_design` and `builder_run_web_preview`; `src/app/(app)/flutter-builder/page.tsx` wires the preview callback into the agent.
+- `src/features/agent/tools/docker.ts` now exposes bounded `docker_compose_up` streaming for an isolated Compose fixture.
+
+Final verification before the latest implementation slice: `pnpm run typecheck` passed; `pnpm run lint` passed with 0 errors and 5 existing warnings; `pnpm test` passed 725/725 executed tests with 0 failures and 16 Windows/platform skips; `git diff --check` passed. Docker Desktop was then started on Windows and the Docker agent rerun passed `docker_list_contexts` plus `docker_list_containers` against `desktop-linux` with `count: 0`.
+
+The deep follow-up audit now has a complete real Windows cross-workbench trace. The agent imported a non-empty Design Studio document into Builder (the importer skipped an empty document), edited the imported root, reread and analyzed the page with zero issues, generated code with zero conflicts, and started the Web preview. Docker Desktop then ran the disposable Compose fixture `vibeforge-agent-e2e` with healthy nginx and Postgres containers; API Workbench reached the local nginx endpoint and its final read-back proved HTTP 200, `text/html`, 263 bytes, with the fixture body. A direct Builder UI edit changed the Home app-bar title to `Cross Workbench UI Edited`; the agent read that state back, analyzed it with zero issues, generated only the changed page with zero conflicts/missing dependencies, and started preview again. `AGENT-WB-0002` therefore has no remaining implementation, orchestration or Windows infrastructure blocker. Apple Silicon, physical Android and real screen-reader checks remain separate platform gates.
+
 ## Current Blockers
 
-- OrbStack was stopped. The Mac fixture verified CLI and IPC behavior. Live development container operations and remote SSH-backed Docker still need their own evidence.
+- The Windows Docker engine and the complete agent-controlled cross-workbench orchestration slice are ready and passed. The disposable fixture is intentionally still running as `vibeforge-agent-e2e` for inspection; it has not been removed. Mac/Apple Silicon Docker remains a separate platform evidence item.
 - Apple Silicon and Windows native verification, signed upgrade and rollback, and representative long-running workloads remain open. The Intel idle memory budget has not been met.
 - The configured NocoDB base responded successfully. Its projects table had no matching VibeForge record for this checkout. Progress is persisted locally and no tasks were attached to an unrelated project.
 - During an installer-copy setup, native app selection launched a temporary bundle with default arguments and regenerated the normal profile's diagnostic server log. Later native tests used the isolated profile. The installed bundle and saved connection settings were preserved.

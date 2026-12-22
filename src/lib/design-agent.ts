@@ -66,6 +66,50 @@ export const layerPatch = {
 };
 export type LayerPatchInput = z.infer<z.ZodObject<typeof layerPatch>>;
 
+/** Convert a page-space point to the local coordinates stored by a layer's parent. */
+export function pageToParentPosition(nodes: Pick<DesignNode, 'id' | 'parentId' | 'matrix'>[], node: Pick<DesignNode, 'parentId'>, x: number, y: number) {
+  const parent = node.parentId ? nodes.find((candidate) => candidate.id === node.parentId) : undefined;
+  if (!parent) return { x, y };
+  const [a, b, c, d, e, f] = parent.matrix;
+  const determinant = a * d - b * c;
+  if (Math.abs(determinant) < Number.EPSILON) return { x: x - e, y: y - f };
+  const px = x - e;
+  const py = y - f;
+  return { x: (d * px - c * py) / determinant, y: (a * py - b * px) / determinant };
+}
+
+/**
+ * Create tools historically accepted parent-relative coordinates. If a model sends
+ * the page-space coordinates it just read back, recognize that unambiguous mistake
+ * and normalize it instead of silently placing the layer outside its frame.
+ */
+export function normalizeCreatePosition(
+  nodes: Pick<DesignNode, 'id' | 'parentId' | 'matrix' | 'x' | 'y' | 'width' | 'height'>[],
+  parentId: string | undefined,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  if (!parentId) return { x, y, recoveredAbsolute: false };
+  const parent = nodes.find((candidate) => candidate.id === parentId);
+  if (!parent) return { x, y, recoveredAbsolute: false };
+  const local = { x, y };
+  const page = { x: parent.x, y: parent.y };
+  const candidate = pageToParentPosition(nodes, { parentId }, x, y);
+  const looksLikePagePoint = (axis: 'x' | 'y', value: number, size: number) => {
+    const origin = page[axis];
+    const extent = parent[axis] + (axis === 'x' ? parent.width : parent.height);
+    return value >= origin && value <= extent && (value > (axis === 'x' ? parent.width : parent.height) || value + size > (axis === 'x' ? parent.width : parent.height));
+  };
+  if ((looksLikePagePoint('x', x, width) || looksLikePagePoint('y', y, height))
+    && candidate.x + width >= 0 && candidate.y + height >= 0
+    && candidate.x <= parent.width && candidate.y <= parent.height) {
+    return { ...candidate, recoveredAbsolute: true };
+  }
+  return { ...local, recoveredAbsolute: false };
+}
+
 type Styles = Record<string, SharedStyle>;
 const text = (node: DesignNode) => node.kind === 'text';
 const handoff = new Set(['frame', 'section', 'component', 'componentSet']);

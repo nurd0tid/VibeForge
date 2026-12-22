@@ -42,6 +42,9 @@ test('api-workbench variables resolve with environment precedence and secrets st
   assert.equal(payload.environmentId, 'env');
   assert.deepEqual(payload.unresolved, ['nope']);
   assert.equal(buildPayload({ ...request, method: 'GET' }, collection, environment).body.mode, 'none');
+
+  const agentRequest = newRequest({ url: 'https://api.test/items', params: [field('page', '2')] });
+  assert.equal(buildPayload(agentRequest, null, null).url, 'https://api.test/items?page=2');
 });
 
 test('api-workbench folder tree supports add, duplicate, move, remove and runner order', () => {

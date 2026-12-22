@@ -24,7 +24,7 @@ const generatedFile = /^(?:vibeforge_server\/server|test\/vibeforge\/(?:support|
 // Generated files that are removed when the app no longer needs them, besides stale pages and components.
 const optionalFiles = ['vibeforge_server/server.dart', 'lib/vibeforge/auth_session.dart', 'lib/vibeforge/environment.dart', 'lib/vibeforge/backend.dart', 'lib/vibeforge/data_types.dart', 'lib/vibeforge/local_database.dart', 'lib/vibeforge/localization.dart', 'lib/vibeforge/app_colors.dart', 'lib/vibeforge/tabs.dart', 'lib/vibeforge/animations.dart', 'lib/vibeforge/barcodes.dart', 'lib/vibeforge/calendars.dart', 'lib/vibeforge/carousels.dart', 'lib/vibeforge/data_tables.dart', 'lib/vibeforge/drag_drop.dart', 'lib/vibeforge/markdown_views.dart', 'lib/vibeforge/pickers.dart', 'lib/vibeforge/pin_codes.dart', 'lib/vibeforge/shape_charts.dart', 'lib/vibeforge/signatures.dart', 'lib/vibeforge/sticky_headers.dart', 'lib/vibeforge/swipe_stacks.dart', 'lib/vibeforge/action_blocks.dart', 'lib/vibeforge/api_calls.dart', 'lib/vibeforge/badges.dart', 'lib/vibeforge/charts.dart', 'lib/vibeforge/count_controls.dart', 'lib/vibeforge/credit_card_form.dart', 'lib/vibeforge/dividers.dart', 'lib/vibeforge/expandables.dart', 'lib/vibeforge/flip_cards.dart', 'lib/vibeforge/progress_bars.dart', 'lib/vibeforge/rating_bars.dart', 'lib/vibeforge/timers.dart', 'lib/vibeforge/tooltips.dart', 'lib/vibeforge/vectors.dart', 'lib/vibeforge/media_display.dart', 'lib/vibeforge/lottie_animation.dart', 'lib/vibeforge/rive_animation.dart', 'lib/vibeforge/keep_alive.dart', 'lib/vibeforge/nav_bar.dart', 'lib/vibeforge/responsive.dart'];
 // Packages generated code may import, which the user adds to pubspec.yaml explicitly.
-const allowedDependencies = new Set(['http', 'shared_preferences', 'flutter_secure_storage', 'flutter_localizations', 'sqflite', 'lottie', 'rive']);
+const allowedDependencies = new Set(['http', 'shared_preferences', 'flutter_secure_storage', 'flutter_localizations', 'sqflite', 'lottie', 'rive', 'provider', 'flutter_riverpod', 'get', 'flutter_bloc']);
 // Where iOS and macOS read the languages an app supports, for the app store and the device's per-app language setting.
 const languageFiles = ['ios/Runner/Info.plist', 'macos/Runner/Info.plist'];
 // Folders whose generated files are removed when their page or component no longer exists.
@@ -248,6 +248,35 @@ function parseDocument(text) {
   return document;
 }
 
+/** Detects an existing project's state-management evidence without changing its Builder document. */
+async function detectStateManagement(root, document) {
+  const pubspec = await readText(path.join(root, 'pubspec.yaml'), maxDocumentBytes) ?? '';
+  const packages = declaredDependencies(pubspec);
+  const source = `${await readText(path.join(root, 'lib/vibeforge/app_state.dart'), maxGeneratedBytes) ?? ''}\n${await readText(path.join(root, 'lib/vibeforge/app.dart'), maxGeneratedBytes) ?? ''}`;
+  let detected;
+  if (/class AppState extends GetxController\b/.test(source)) detected = 'getx';
+  else if (/class AppState extends Bloc<AppStateEvent, int>\s*[\{]/.test(source)) detected = 'bloc';
+  else if (/class AppState extends Cubit<int>\s*[\{]/.test(source)) detected = 'cubit';
+  else if (/class AppState extends ChangeNotifier\b/.test(source) && /ProviderScope\s*\(/.test(source)) detected = 'riverpod';
+  else if (/class AppState extends ChangeNotifier\b/.test(source) && /ChangeNotifierProvider/.test(source)) detected = 'provider';
+  else if (/class AppState extends ChangeNotifier\b/.test(source)) detected = 'native';
+  const candidates = [
+    packages.has('provider') ? 'provider' : undefined,
+    packages.has('flutter_riverpod') ? 'riverpod' : undefined,
+    packages.has('get') ? 'getx' : undefined,
+    packages.has('flutter_bloc') ? 'bloc' : undefined,
+    packages.has('flutter_bloc') ? 'cubit' : undefined,
+  ].filter(Boolean);
+  const conflict = detected && document.stateManagement && detected !== document.stateManagement
+    ? { document: document.stateManagement, detected } : undefined;
+  if (!detected && candidates.length === 1) detected = candidates[0];
+  return {
+    ...(detected ? { detected } : {}),
+    ...(candidates.length ? { candidates: [...new Set(candidates)] } : {}),
+    ...(conflict ? { conflict } : {}),
+  };
+}
+
 function serialize(document) {
   const text = JSON.stringify(document, null, 2);
   if (Buffer.byteLength(text) > maxDocumentBytes) throw new Error('The Builder document exceeds 4 MiB.');
@@ -318,13 +347,17 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     const { action } = request ?? {};
     const root = await projectRoot(request?.projectPath);
     const { file } = await safePath(root, documentPath.join('/'), action === 'create');
-    const view = (text, history) => ({ document: JSON.parse(text), history: histories.flags(history) });
+    const view = (text, history, stateManagement) => ({
+      document: JSON.parse(text), history: histories.flags(history),
+      ...(stateManagement && Object.keys(stateManagement).length ? { stateManagement } : {}),
+    });
 
     if (action === 'open') {
       const text = await readText(file, maxDocumentBytes);
       if (text === undefined) return { document: null, history: histories.flags() };
-      parseDocument(text);
-      return view(text, histories.get(file, text));
+      const document = parseDocument(text);
+      const detection = await detectStateManagement(root, document);
+      return view(text, histories.get(file, text), detection);
     }
     if (busy.has(file)) throw new Error('The Builder is saving. Wait for the current edit to finish.');
     busy.add(file);
@@ -1034,4 +1067,4 @@ function declareAssetFolder(pubspec, folder) {
   return lines.join('\n');
 }
 
-module.exports = { declareAssetFolder, declareFont, makeFlutterBuilder, makeDartFormatter, makePubAdd, inspectManaged, managedContent, declaredDependencies, listDependencies, packageCommand };
+module.exports = { declareAssetFolder, declareFont, detectStateManagement, makeFlutterBuilder, makeDartFormatter, makePubAdd, inspectManaged, managedContent, declaredDependencies, listDependencies, packageCommand };

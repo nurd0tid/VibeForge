@@ -20,7 +20,7 @@ import { CapabilityBadges, ReasoningPicker } from './ModelCapabilities';
 import { acceptedKinds, attachmentGate, reasoningFor, useModelCapabilities, useModelSettings } from './model-settings';
 import { hasKind } from '@/lib/ai/attachments';
 import { ProjectsAgent, PlannerAgent, SetupAgent } from './tools/workspace';
-import { DatabaseAgent, GlobalAgent, TasksAgent, VpsAgent } from './tools/general';
+import { DatabaseAgent, GlobalAgent, ScheduleAgent, TasksAgent, VpsAgent } from './tools/general';
 import { DockerAgent } from './tools/docker';
 
 const modes: { id: AgentChatMode; label: string; hint: string }[] = [
@@ -288,6 +288,7 @@ export function AgentDock() {
       <GlobalAgent />
       {workbench.id === 'docker' && <DockerAgent />}
       {workbench.id === 'tasks' && <TasksAgent />}
+      {workbench.id === 'schedule' && <ScheduleAgent />}
       {workbench.id === 'database' && <DatabaseAgent />}
       {workbench.id === 'vps' && <VpsAgent />}
       {workbench.id === 'projects' && <ProjectsAgent />}

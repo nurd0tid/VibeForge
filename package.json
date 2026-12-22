@@ -18,7 +18,7 @@
     "dev": "next dev -H 127.0.0.1 -p 3456",
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3456",
-    "lint": "eslint",
+    "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test --test-concurrency=1 src/lib/*.test.ts desktop/*.test.cjs",
     "desktop": "electron .",

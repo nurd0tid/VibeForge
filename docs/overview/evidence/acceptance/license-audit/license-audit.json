@@ -2,7 +2,7 @@
   "generatedBy": "scripts/license-audit.mjs",
   "project": {
     "name": "VibeForge",
-    "version": "0.1.21",
+    "version": "0.1.22",
     "license": "MIT",
     "copyright": "Copyright (c) 2026 nurd0tid"
   },

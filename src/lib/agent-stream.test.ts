@@ -41,6 +41,14 @@ test('tool calls in a fenced block are parsed too', () => {
   assert.equal(calls[0].args.path, 'a.ts');
 });
 
+test('shorthand XML tool calls from OpenAI-compatible models are parsed and hidden', async () => {
+  const shorthand = '<app_open_workbench><workbench>Flutter</workbench><instruction>Import the design.</instruction></app_open_workbench>';
+  const emitted: string[] = [];
+  const result = await readStreamWithEmit(streamFrom([sse('Before '), sse(shorthand), sse(' after')]), (delta) => emitted.push(delta));
+  assert.equal(emitted.join(''), 'Before  after');
+  assert.deepEqual(parseToolCalls(result.fullText), [{ name: 'app_open_workbench', args: { workbench: 'Flutter', instruction: 'Import the design.' } }]);
+});
+
 test('mixed tool formats are hidden from the transcript and parsed in response order', async () => {
   const fenced = '```tool\n{"name":"read_file","args":{"path":"first.ts"}}\n```';
   const xml = '<tool_use><name>read_file</name><args>{"path":"second.ts"}</args></tool_use>';

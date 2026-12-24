@@ -241,7 +241,14 @@ export async function launchWorkspace({ project, shots, profile: keptProfile, ma
   const state = project && JSON.stringify({ state: { openedFolder: { path: project, name: path.basename(project) }, recentFolders: [] }, version: 0 });
   // project: null starts as a new user would, with no folder chosen.
   // Retried: on a busy machine the first load can still be redirecting, when storage is briefly unavailable.
-  if (project) await page.waitFor(`(() => { sessionStorage.setItem('vibeforge-ui-storage', ${JSON.stringify(state)}); localStorage.setItem('vibeforge-ui-storage', ${JSON.stringify(state)}); return true; })()`, 'the project selection to be stored', 30000);
+  if (project) {
+    await page.waitFor(`(() => { sessionStorage.setItem('vibeforge-ui-storage', ${JSON.stringify(state)}); localStorage.setItem('vibeforge-ui-storage', ${JSON.stringify(state)}); return true; })()`, 'the project selection to be stored', 30000);
+    // Zustand has already hydrated on the first page. Reload so the isolated
+    // temp project is the actual runtime project, rather than only a storage
+    // value that the mounted store has not observed yet.
+    await page.send('Page.reload', { ignoreCache: true });
+    await page.waitFor(`location.origin === ${JSON.stringify(origin)} && document.readyState === "complete"`, 'the isolated project reload', 60000);
+  }
   if (shots) await fs.mkdir(shots, { recursive: true });
   // Optional screen recording (VF_RECORD=<dir>): every screencast frame is kept as a JPEG with its capture time.
   const recordDir = process.env.VF_RECORD;

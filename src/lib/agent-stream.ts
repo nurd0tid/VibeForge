@@ -21,6 +21,12 @@ const TOOL_MARKERS = [
   { open: '```tool', close: '```' },
 ];
 
+const shorthandToolMarker = (text: string) => {
+  const match = text.match(/<([a-z][a-z0-9_]*_[a-z0-9_]+)>/i);
+  if (!match || /^(tool_use|tool_result)$/i.test(match[1])) return undefined;
+  return { open: match[0], close: `</${match[1]}>`, index: match.index ?? -1 };
+};
+
 export async function readStreamWithEmit(
   body: ReadableStream<Uint8Array>,
   emitChunk: (delta: string) => void,
@@ -40,7 +46,8 @@ export async function readStreamWithEmit(
 
   const emitProse = (final = false) => {
     while (pending) {
-      const marker = TOOL_MARKERS.map(({ open, close }) => ({ open, close, index: pending.indexOf(open) }))
+      const marker = [...TOOL_MARKERS.map(({ open, close }) => ({ open, close, index: pending.indexOf(open) })), shorthandToolMarker(pending)]
+        .filter((candidate): candidate is { open: string; close: string; index: number } => Boolean(candidate))
         .filter(({ index }) => index >= 0)
         .sort((a, b) => a.index - b.index)[0];
       if (marker) {
@@ -131,6 +138,20 @@ export function parseToolCalls(text: string, nativeCalls: Array<{ name: string; 
     } catch {
       // Ignore malformed tool calls.
     }
+  }
+  const shorthand = /<([a-z][a-z0-9_]*_[a-z0-9_]+)>\s*([\s\S]*?)<\/\1>/gi;
+  for (const [, name, body] of text.matchAll(shorthand)) {
+    if (/^(tool_use|tool_result)$/i.test(name)) continue;
+    const trimmed = body.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') { calls.push({ name, args: parsed as Record<string, string> }); continue; }
+      } catch { /* parse child tags below */ }
+    }
+    const args: Record<string, string> = {};
+    for (const [, key, value] of body.matchAll(/<([a-z][a-z0-9_]*)>\s*([\s\S]*?)\s*<\/\1>/gi)) args[key] = value.trim();
+    if (Object.keys(args).length) calls.push({ name, args });
   }
   return calls;
 }

@@ -1,5 +1,6 @@
 /** Which agent session and tool set belongs to which route. Code Workspace keeps its own chat agent. */
 export const workbenchRoutes = [
+  { id: 'workspace', label: 'Code Workspace', route: '/workspace' },
   { id: 'design', label: 'Design Studio', route: '/design' },
   { id: 'flutter-builder', label: 'Flutter Builder', route: '/flutter-builder' },
   { id: 'api', label: 'API Workbench', route: '/api-workbench' },
@@ -16,6 +17,17 @@ export const workbenchRoutes = [
 ] as const;
 
 export type WorkbenchRoute = { id: string; label: string; route: string };
+
+/** Models sometimes return a human label instead of the stable route id. */
+export function normalizeWorkbenchId(value: string): string {
+  const normalized = value.trim().toLowerCase().replace(/[._\s]+/g, '-');
+  const aliases: Record<string, string> = {
+    'code-workspace': 'workspace', workspace: 'workspace', design: 'design', 'design-studio': 'design',
+    flutter: 'flutter-builder', 'flutter-builder': 'flutter-builder', api: 'api', 'api-workbench': 'api',
+    docker: 'docker', database: 'database', vps: 'vps',
+  };
+  return aliases[normalized] ?? normalized;
+}
 
 /** The workbench for a pathname, or null where the dock is not shown (Code Workspace has its own agent). */
 export function workbenchFor(pathname: string): WorkbenchRoute | null {

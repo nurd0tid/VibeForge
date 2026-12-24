@@ -1,7 +1,6 @@
 'use client';
 
 import { z } from 'zod';
-import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { workbenchRequest, type Connection } from '@/features/remote/client';
 import { useUiStore } from '@/stores/ui.store';
@@ -14,22 +13,64 @@ async function api<T>(url: string, signal: AbortSignal, init?: RequestInit): Pro
   if (!response.ok) throw new Error(data.error ?? `The request failed (${response.status}).`);
   return data;
 }
-import { workbenchRoutes } from '../workbenches';
+import { normalizeWorkbenchId, workbenchRoutes } from '../workbenches';
 
 /** Tools every workbench shares: moving between workbenches. */
 export function GlobalAgent() {
-  const router = useRouter();
-  const open: AgentTool<{ workbench: string }> = {
+  const openedFolder = useUiStore((state) => state.openedFolder?.path ?? '');
+  const workspaceRequest = async <T,>(url: string, signal: AbortSignal, init?: RequestInit): Promise<T> => {
+    const response = await fetch(url, {
+      ...init,
+      signal,
+      headers: { ...(init?.headers ?? {}), 'Content-Type': 'application/json', 'X-VibeForge-Client': 'workbench' },
+    });
+    const data = await response.json().catch(() => ({})) as T & { error?: string };
+    if (!response.ok) throw new Error(data.error ?? `The workspace request failed (${response.status}).`);
+    return data;
+  };
+  const open: AgentTool<{ workbench: string; instruction?: string }> = {
     name: 'app_open_workbench', risk: 'read',
-    description: `Open another VibeForge workbench so the user can continue there: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. The agent there has its own tools and session.`,
-    input: z.object({ workbench: z.enum(workbenchRoutes.map((entry) => entry.id) as [string, ...string[]]) }),
-    run: async ({ workbench }) => {
+    description: `Open another VibeForge workbench and continue the user's request there: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. The conversation is shared. When the next workbench must continue immediately, include a concise instruction in instruction.`,
+    input: z.object({ workbench: z.preprocess((value) => typeof value === 'string' ? normalizeWorkbenchId(value) : value, z.enum(workbenchRoutes.map((entry) => entry.id) as [string, ...string[]])), instruction: z.string().trim().max(4000).optional() }),
+    run: async ({ workbench, instruction }) => {
       const entry = workbenchRoutes.find((candidate) => candidate.id === workbench)!;
-      router.push(entry.route);
-      return { output: { opened: entry.label, note: 'Tools of that workbench become available when the user sends the next message there.' } };
+      const query = instruction ? `?agentPrompt=${encodeURIComponent(instruction)}` : '';
+      // A full same-origin navigation is intentional here: it also crosses the
+      // Workspace's separate page shell and guarantees the destination consumes
+      // agentPrompt after all source-workbench React state has been persisted.
+      window.location.assign(`${entry.route}${query}`);
+      return { output: { opened: entry.label, continued: Boolean(instruction), note: instruction ? 'The destination workbench will continue this instruction with its own tools.' : 'The destination workbench is open; the shared conversation is ready.' } };
     },
   };
-  useAgentWorkbench('global', { label: 'VibeForge', context: () => ({}), tools: [open] });
+  const listFiles: AgentTool<{ depth?: number }> = {
+    name: 'workspace_list_files', risk: 'read',
+    description: 'List files and folders in the currently open Workspace project. Paths stay inside that project; hidden environment files are not returned.',
+    input: z.object({ depth: z.number().int().min(1).max(12).optional() }),
+    run: async ({ depth }, { signal }) => {
+      if (!openedFolder) throw new Error('Open a project folder in Workspace first.');
+      return { output: await workspaceRequest(`/api/workspace/tree?path=${encodeURIComponent(openedFolder)}&depth=${depth ?? 8}`, signal) };
+    },
+  };
+  const readFile: AgentTool<{ path: string }> = {
+    name: 'workspace_read_file', risk: 'read',
+    description: 'Read a text file from the currently open Workspace project. Use the relative path returned by workspace_list_files.',
+    input: z.object({ path: z.string().trim().min(1).max(4096) }),
+    run: async ({ path: filePath }, { signal }) => {
+      if (!openedFolder) throw new Error('Open a project folder in Workspace first.');
+      return { output: await workspaceRequest(`/api/workspace/file?root=${encodeURIComponent(openedFolder)}&path=${encodeURIComponent(filePath)}`, signal) };
+    },
+  };
+  const writeFile: AgentTool<{ path: string; content: string }> = {
+    name: 'workspace_write_file', risk: 'write',
+    description: 'Create or update a text file inside the currently open Workspace project. Parent folders are created automatically; never write outside the project.',
+    input: z.object({ path: z.string().trim().min(1).max(4096), content: z.string().max(1_000_000) }),
+    preview: ({ path: filePath }) => `Write ${filePath} in the open Workspace project`,
+    run: async ({ path: filePath, content }, { signal }) => {
+      if (!openedFolder) throw new Error('Open a project folder in Workspace first.');
+      return { output: await workspaceRequest('/api/workspace/file', signal, { method: 'PUT', body: JSON.stringify({ root: openedFolder, path: filePath, content }) }) };
+    },
+  };
+  useAgentWorkbench('global', { label: 'VibeForge', context: () => ({ openProject: openedFolder || null, note: 'Global tools can hand work between workbenches and access the open Workspace project.' }), tools: [open, listFiles, readFile, writeFile] });
   return null;
 }
 
@@ -159,12 +200,102 @@ function connectionTool(kind: 'database' | 'vps'): AgentTool<Record<string, neve
   };
 }
 
+function boundedText(value: unknown, limit = 12000) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+  return text.length <= limit ? text : `${text.slice(0, limit)}\n…[truncated]`;
+}
+
+function databaseTools(): AgentTool[] {
+  const profileId = z.uuid();
+  const schemas: AgentTool<{ profileId: string }> = {
+    name: 'database_list_schemas', risk: 'read',
+    description: 'List the user-visible schemas on a saved database connection. Call database_list_connections first to obtain profileId.',
+    input: z.object({ profileId }),
+    run: async ({ profileId: id }, { signal }) => ({ output: await workbenchRequest('/api/remote/database', { action: 'connect', id }, signal) }),
+  };
+  const objects: AgentTool<{ profileId: string; schema: string }> = {
+    name: 'database_list_objects', risk: 'read',
+    description: 'List tables, views, sequences, functions and procedures in one database schema.',
+    input: z.object({ profileId, schema: z.string().trim().min(1).max(255) }),
+    run: async ({ profileId: id, schema }, { signal }) => ({ output: await workbenchRequest('/api/remote/database', { action: 'objects', id, schema }, signal) }),
+  };
+  const describe: AgentTool<{ profileId: string; schema: string; name: string; type: string; key?: string }> = {
+    name: 'database_describe_object', risk: 'read',
+    description: 'Read columns, indexes, constraints and the definition of one database object. Use the exact type returned by database_list_objects.',
+    input: z.object({ profileId, schema: z.string().trim().min(1).max(255), name: z.string().trim().min(1).max(255), type: z.enum(['table', 'view', 'materialized view', 'sequence', 'function', 'procedure']), key: z.string().regex(/^\d+$/).optional() }),
+    run: async ({ profileId: id, ...input }, { signal }) => {
+      const data = await workbenchRequest<{ columns?: unknown[]; metadata?: unknown[]; definition?: string; preview?: string }>('/api/remote/database', { action: 'describe', id, ...input }, signal);
+      return { output: { ...data, definition: boundedText(data.definition, 16000) } };
+    },
+  };
+  const explain: AgentTool<{ profileId: string; sql: string }> = {
+    name: 'database_explain_query', risk: 'read',
+    description: 'Get the database execution plan for a query without changing data. Use this before optimizing a slow query.',
+    input: z.object({ profileId, sql: z.string().trim().min(1).max(65536) }),
+    run: async ({ profileId: id, sql }, { signal }) => ({ output: await workbenchRequest('/api/remote/database', { action: 'explain', id, sql }, signal) }),
+  };
+  const query: AgentTool<{ profileId: string; sql: string; page?: number; pageSize?: number; requestId?: string; sessionId?: string }> = {
+    name: 'database_query', risk: 'write',
+    description: 'Run one SQL statement through the Database workbench. The profile readOnly setting is enforced by the server; write-risk approval is required because SQL may mutate data. Use page/pageSize for SELECT results.',
+    input: z.object({ profileId, sql: z.string().trim().min(1).max(65536), page: z.number().int().min(0).max(10000000).optional(), pageSize: z.number().int().min(1).max(500).optional(), requestId: z.uuid().optional(), sessionId: z.uuid().optional() }),
+    preview: ({ profileId: id, sql }) => `Run SQL on database ${id}: ${sql.slice(0, 160)}`,
+    run: async ({ profileId: id, ...input }, { signal }) => {
+      const data = await workbenchRequest<Record<string, unknown>>('/api/remote/database', { action: 'query', id, ...input }, signal);
+      return { output: { ...data, rows: Array.isArray(data.rows) ? data.rows.slice(0, 100) : data.rows, note: Array.isArray(data.rows) && data.rows.length > 100 ? 'Only the first 100 rows are shown to the agent.' : undefined } };
+    },
+  };
+  return [schemas, objects, describe, explain, query];
+}
+
+function vpsTools(): AgentTool[] {
+  const profileId = z.uuid();
+  const metrics: AgentTool<{ profileId: string }> = {
+    name: 'vps_read_metrics', risk: 'read',
+    description: 'Read operating-system metrics from a saved VPS connection: host, OS, uptime, CPU, memory, disk and load.',
+    input: z.object({ profileId }),
+    run: async ({ profileId: id }, { signal }) => ({ output: await workbenchRequest('/api/remote/vps', { action: 'metrics', id }, signal) }),
+  };
+  const processes: AgentTool<{ profileId: string }> = {
+    name: 'vps_list_processes', risk: 'read',
+    description: 'List processes on a saved VPS connection, including PID, user, CPU, memory and command.',
+    input: z.object({ profileId }),
+    run: async ({ profileId: id }, { signal }) => ({ output: await workbenchRequest('/api/remote/vps', { action: 'processes', id }, signal) }),
+  };
+  const files: AgentTool<{ profileId: string; path?: string }> = {
+    name: 'vps_list_files', risk: 'read',
+    description: 'List a remote VPS directory through SFTP. Use an empty path for the login home directory.',
+    input: z.object({ profileId, path: z.string().max(4096).optional() }),
+    run: async ({ profileId: id, path }, { signal }) => ({ output: await workbenchRequest('/api/remote/sftp', { action: 'list', id, path }, signal) }),
+  };
+  const readFile: AgentTool<{ profileId: string; path: string }> = {
+    name: 'vps_read_file', risk: 'read',
+    description: 'Read a remote text file through SFTP. Files larger than 512 KiB are refused to keep chat responsive.',
+    input: z.object({ profileId, path: z.string().trim().min(1).max(4096) }),
+    run: async ({ profileId: id, path }, { signal }) => ({ output: await workbenchRequest('/api/remote/sftp', { action: 'read', id, path }, signal) }),
+  };
+  const command: AgentTool<{ profileId: string; command: string }> = {
+    name: 'vps_run_command', risk: 'destructive',
+    description: 'Run one non-interactive shell command as the saved VPS user. This is full server control and always requires explicit approval; output is bounded.',
+    input: z.object({ profileId, command: z.string().trim().min(1).max(4000) }),
+    preview: ({ profileId: id, command: value }) => `Run command on VPS ${id}: ${value.slice(0, 160)}`,
+    run: async ({ profileId: id, command: value }, { signal }) => ({ output: await workbenchRequest('/api/remote/vps', { action: 'command', id, command: value }, signal) }),
+  };
+  const signal: AgentTool<{ profileId: string; pid: number; signal: string }> = {
+    name: 'vps_signal_process', risk: 'destructive',
+    description: 'Send a validated process signal on a VPS as the saved SSH user. This always requires explicit approval.',
+    input: z.object({ profileId, pid: z.number().int().min(2), signal: z.enum(['TERM', 'INT', 'HUP', 'KILL', 'STOP', 'CONT', 'USR1', 'USR2']) }),
+    preview: ({ profileId: id, pid, signal: name }) => `Send ${name} to PID ${pid} on VPS ${id}`,
+    run: async ({ profileId: id, pid, signal: name }, { signal }) => ({ output: await workbenchRequest('/api/remote/vps', { action: 'signal', id, pid, signal: name }, signal) }),
+  };
+  return [metrics, processes, files, readFile, command, signal];
+}
+
 export function DatabaseAgent() {
-  useAgentWorkbench('database', { label: 'Database', context: () => ({ note: 'Queries run in the Database workbench editor, read only unless the user enables writes there.' }), tools: [connectionTool('database')] });
+  useAgentWorkbench('database', { label: 'Database', context: () => ({ note: 'Queries run in the Database workbench editor. The saved profile readOnly setting is enforced by the server.' }), tools: [connectionTool('database'), ...databaseTools()] });
   return null;
 }
 
 export function VpsAgent() {
-  useAgentWorkbench('vps', { label: 'VPS', context: () => ({ note: 'Terminal sessions and file changes on servers stay with the user.' }), tools: [connectionTool('vps')] });
+  useAgentWorkbench('vps', { label: 'VPS', context: () => ({ note: 'The agent can inspect metrics, processes and SFTP files. Commands and process signals always require approval.' }), tools: [connectionTool('vps'), ...vpsTools()] });
   return null;
 }

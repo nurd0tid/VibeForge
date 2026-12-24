@@ -139,7 +139,7 @@ export function wireForSend(wire: AgentWireMessage[]): AgentWireMessage[] {
  */
 export async function runAgent({ workbenchId, label, prompt, providerId, model, chatMode, approvalMode, attachments, reasoning, accepts = { image: true, document: true }, unattended }: RunOptions): Promise<AgentRunResult | undefined> {
   const store = useAgentDock.getState();
-  const sessionKey = unattended?.sessionId ?? workbenchId;
+  const sessionKey = unattended?.sessionId ?? store.activeSessionId;
   if (store.running[sessionKey]) return;
   const controller = new AbortController();
   controllers.set(sessionKey, controller);
@@ -187,13 +187,9 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
       const registered = useAgentRegistry.getState().workbenches;
       const agent: WorkbenchAgent | undefined = registered[workbenchId];
       if (unattended && !agent) throw new Error(`${label} was closed while the task was running.`);
-      // Navigation is a user action, not an implicit continuation step. Exposing it
-      // during a Design Studio run allowed a model to switch context, lose the active
-      // document, and then create a duplicate design. Keep the agent in its workbench;
-      // the user can still change menus normally.
       const shared = workbenchId === 'global' || unattended
         ? []
-        : (registered.global?.tools() ?? []).filter((tool) => tool.name !== 'app_open_workbench');
+        : (registered.global?.tools() ?? []);
       const own: AgentTool[] = (agent?.tools() ?? []).filter((tool) => !unattended || unattended.allowTool(tool));
       const tools: AgentTool[] = [...own, ...shared.filter((tool) => !own.some((item) => item.name === tool.name))];
       let context: unknown = null;
@@ -234,6 +230,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
       if (!turn.toolCalls.length) break;
 
       const results: string[] = [];
+      let handoffRequested = false;
       for (const call of turn.toolCalls) {
         signal.throwIfAborted();
         const tool = tools.find((candidate) => candidate.name === call.name);
@@ -281,12 +278,17 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
           signal.throwIfAborted();
           if (outcome.undo) undoHandlers.set(id, outcome.undo.run);
           finish(outcome.isError ? 'error' : 'done', stringifyOutput(outcome.output), { permission, undoLabel: outcome.undo?.label });
+          if (call.name === 'app_open_workbench' && !outcome.isError) handoffRequested = true;
         } catch (error) {
           if (signal.aborted) throw error;
           finish('error', error instanceof Error ? error.message : String(error), { permission });
         }
       }
       pushReply({ role: 'user', content: results.join('\n\n') });
+      if (handoffRequested) {
+        patchMessage({ status: 'done', text: shown || 'Continuing in the requested workbench.' });
+        return { status: 'done', text: shown };
+      }
       if (iteration === maxSteps - 1) {
         shown = `${shown}\n\nStopped after ${maxSteps} steps. Send another message to continue.`.trim();
         patchMessage({ text: shown });

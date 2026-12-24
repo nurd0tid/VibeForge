@@ -10,6 +10,7 @@ import type { AgentFileChange } from '@/lib/agent-changes';
 import { agentModes, type AgentMode } from '../agent/modes';
 import type { AgentStep, AiAttachmentMeta } from '@/stores/workspace.store';
 import { withoutAttachedNote } from './attachment-meta';
+import { proseOf } from '@/lib/agent-tools';
 import {
   Cpu,
   Loader2,
@@ -25,7 +26,16 @@ import {
   CornerUpLeft,
   ArrowUpRight,
   Paperclip,
+  Clipboard,
+  Check,
 } from 'lucide-react';
+
+function CopyMessageButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  return <button type="button" aria-label="Copy response" title="Copy response" onClick={() => { void navigator.clipboard?.writeText(value).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1200); }); }} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--ws-8a8a8a)] hover:bg-ws-ink/10 hover:text-ws-ink">
+    {copied ? <Check className="size-3" /> : <Clipboard className="size-3" />}{copied ? 'Copied' : 'Copy'}
+  </button>;
+}
 
 export function ToolCallStep({ step, active, onOpenChange }: { step: AgentStep; active?: boolean; onOpenChange?: (change: AgentFileChange) => void }) {
   const [expanded, setExpanded] = useState(false);
@@ -385,18 +395,18 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
       )}
 
       {content && (() => {
-        const cleanContent = content
-          .replace(/<tool_use>[\s\S]*?<\/tool_use>/g, '')
-          .replace(/<tool_result>[\s\S]*?<\/tool_result>/g, '')
-          .replace(/<\/?tool[^>]*>/g, '')
+        const cleanContent = proseOf(content)
           .replace(/```json\s*\{[\s\S]*?"phases"[\s\S]*?\}\s*```/g, '')
           .trim();
         return (
           <>
             <PlanCard content={content} onBuild={onBuildPlan} />
             {cleanContent ? (
-              <div className="prose dark:prose-invert prose-ide max-w-none text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)] overflow-hidden break-words">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{cleanContent}</ReactMarkdown>
+              <div className="space-y-1">
+                <div className="flex justify-end"><CopyMessageButton value={cleanContent} /></div>
+                <div className="prose dark:prose-invert prose-ide max-w-none text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)] overflow-hidden break-words">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{cleanContent}</ReactMarkdown>
+                </div>
               </div>
             ) : null}
           </>

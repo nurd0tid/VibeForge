@@ -26,6 +26,24 @@ export function listVpsProcesses(profile: VpsProfile, requestSignal: AbortSignal
   });
 }
 
+/** Run one bounded non-interactive command as the saved SSH user. The caller is responsible for approval. */
+export function runVpsCommand(profile: VpsProfile, command: string, requestSignal: AbortSignal) {
+  const value = command.trim();
+  if (!value) throw new Error('Enter a command to run on the server.');
+  if (value.length > 4000) throw new Error('Commands are limited to 4,000 characters.');
+  if (value.includes('\0')) throw new Error('The command contains an invalid character.');
+  return withSsh(profile, requestSignal, 30000, async (connection, signal) => {
+    const result = await execSsh(connection, `export LC_ALL=C; ${value}`, signal, 256 * 1024);
+    return {
+      command: value,
+      code: result.code,
+      stdout: result.stdout.slice(0, 256 * 1024),
+      stderr: result.stderr.slice(0, 64 * 1024),
+      truncated: result.stdout.length > 256 * 1024 || result.stderr.length > 64 * 1024,
+    };
+  });
+}
+
 /** Send `signal` to one process as the SSH user; the server's own permissions decide whether it is allowed. */
 export function signalVpsProcess(profile: VpsProfile, pid: unknown, processSignal: unknown, requestSignal: AbortSignal) {
   const command = signalCommand(pid, processSignal);

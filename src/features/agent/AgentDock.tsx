@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEv
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, OctagonX, Send, ShieldAlert, Square, Trash2, Undo2, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clipboard, LoaderCircle, OctagonX, Plus, Send, ShieldAlert, Square, Undo2, X } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { markdownComponents } from '@/components/common/markdown';
 import { getField, getFieldBool } from '@/lib/nocodb-fields';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import type { AgentChatMode } from '@/lib/agent-tools';
@@ -19,6 +21,7 @@ import { AttachmentButtons, AttachmentList, AttachmentPreview, attachmentInputHa
 import { CapabilityBadges, ReasoningPicker } from './ModelCapabilities';
 import { acceptedKinds, attachmentGate, reasoningFor, useModelCapabilities, useModelSettings } from './model-settings';
 import { hasKind } from '@/lib/ai/attachments';
+import { proseOf } from '@/lib/agent-tools';
 import { ProjectsAgent, PlannerAgent, SetupAgent } from './tools/workspace';
 import { DatabaseAgent, GlobalAgent, ScheduleAgent, TasksAgent, VpsAgent } from './tools/general';
 import { DockerAgent } from './tools/docker';
@@ -28,7 +31,7 @@ const modes: { id: AgentChatMode; label: string; hint: string }[] = [
   { id: 'ask', label: 'Ask', hint: 'Answers and reads only; changes are refused.' },
   { id: 'plan', label: 'Plan', hint: 'Reads, then writes a plan; changes are refused.' },
 ];
-const riskStyle = { read: 'text-emerald-700 dark:text-emerald-400 border-emerald-500/40', write: 'text-sky-700 dark:text-sky-300 border-sky-500/40', destructive: 'text-rose-700 dark:text-rose-300 border-rose-500/50' } as const;
+const riskStyle = { read: 'text-[var(--ws-7ee787)] border-[var(--ws-3fb950)]/40', write: 'text-[var(--ws-8ec8ff)] border-[var(--ws-4c8dff)]/40', destructive: 'text-[var(--ws-ffb4ab)] border-[var(--ws-f85149)]/50' } as const;
 const statusLabel: Record<ActionEntry['status'], string> = {
   running: 'Running', awaiting: 'Waiting for you', done: 'Done', error: 'Failed', blocked: 'Refused', denied: 'Denied', cancelled: 'Cancelled', undone: 'Undone',
 };
@@ -38,95 +41,120 @@ const serverSnapshot = () => false;
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 function json(value: unknown) {
-  try { return JSON.stringify(value, null, 1); } catch { return String(value); }
+  try { return JSON.stringify(value, null, 2); } catch { return String(value); }
+}
+
+function readableToolOutput(value: string) {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return value;
+  }
+}
+
+function CopyButton({ value, label = 'Copy' }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return <button type="button" className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.08] hover:text-[var(--ws-f3f3f3)]" aria-label={label} title={label}
+    onClick={() => { void navigator.clipboard?.writeText(value).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1200); }); }}>
+    {copied ? <Check className="size-3" /> : <Clipboard className="size-3" />}{copied ? 'Copied' : label}
+  </button>;
 }
 
 function ActionCard({ action, workbench }: { action: ActionEntry; workbench: string }) {
   const [open, setOpen] = useState(action.status === 'awaiting');
   const expanded = open || action.status === 'awaiting';
   const canUndo = action.status === 'done' && action.undoLabel && undoHandlers.has(action.id);
+  const output = action.output ? readableToolOutput(action.output) : '';
   return (
-    <li data-agent-action={action.tool} data-status={action.status} className="rounded-md border border-border bg-background/60 text-xs">
-      <button type="button" aria-expanded={expanded} className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left" onClick={() => setOpen(!open)}>
+    <li data-agent-action={action.tool} data-status={action.status} className="overflow-hidden rounded-xl border border-ws-ink/10 bg-[var(--ws-161616)] text-[13px]">
+      <button type="button" aria-expanded={expanded} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ws-ink/[0.05]" onClick={() => setOpen(!open)}>
         {expanded ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
-        <span className="min-w-0 flex-1 truncate font-mono">{action.tool}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--ws-e6e6e6)]">{action.tool}</span>
         <span className={`rounded border px-1 text-[10px] uppercase ${riskStyle[action.risk]}`}>{action.risk}</span>
-        <span className={`shrink-0 ${action.status === 'done' ? 'text-emerald-700 dark:text-emerald-400' : action.status === 'awaiting' ? 'text-amber-700 dark:text-amber-300' : action.status === 'running' ? 'text-muted-foreground' : 'text-rose-700 dark:text-rose-300'}`}>
+        <span className={`shrink-0 text-[12px] ${action.status === 'done' ? 'text-[var(--ws-7ee787)]' : action.status === 'awaiting' ? 'text-[var(--ws-e2c08d)]' : action.status === 'running' ? 'text-[var(--ws-8a8a8a)]' : 'text-[var(--ws-ffb4ab)]'}`}>
           {action.status === 'running' ? <LoaderCircle className="inline size-3 animate-spin" aria-hidden /> : null} {statusLabel[action.status]}
         </span>
-        {action.durationMs !== undefined && <span className="shrink-0 text-muted-foreground">{action.durationMs} ms</span>}
+        {action.durationMs !== undefined && <span className="shrink-0 text-[11px] text-[var(--ws-6e6e6e)]">{action.durationMs} ms</span>}
       </button>
       {expanded && (
-        <div className="space-y-1.5 border-t border-border px-2 py-1.5">
+        <div className="space-y-2 border-t border-ws-ink/10 px-3 py-2 text-[12px] text-[var(--ws-bdbdbd)]">
           {action.status === 'awaiting' && (
-            <div role="alertdialog" aria-label={`Approve ${action.tool}`} className="space-y-1.5 rounded border border-amber-400/40 bg-amber-400/10 p-2">
-              <p className="flex items-start gap-1.5 text-amber-700 dark:text-amber-100"><ShieldAlert className="mt-0.5 size-3.5 shrink-0" />{action.preview || action.tool}</p>
-              {action.reason && <p className="text-muted-foreground">{action.reason}</p>}
+            <div role="alertdialog" aria-label={`Approve ${action.tool}`} className="space-y-1.5 rounded-lg border border-[var(--ws-e2c08d)]/35 bg-[var(--ws-e2c08d)]/10 p-2">
+              <p className="flex items-start gap-1.5 text-[var(--ws-ffdf9f)]"><ShieldAlert className="mt-0.5 size-3.5 shrink-0" />{action.preview || action.tool}</p>
+              {action.reason && <p className="text-[var(--ws-bdbdbd)]">{action.reason}</p>}
               <div className="flex gap-1.5">
-                <Button type="button" size="xs" onClick={() => decideApproval(action.id, true)}><Check />Allow</Button>
-                <Button type="button" size="xs" variant="outline" onClick={() => decideApproval(action.id, false)}><X />Deny</Button>
+                <button type="button" className="rounded-md bg-[var(--ws-3b6cff)] px-2 py-1 text-[12px] font-medium text-white hover:bg-[var(--ws-4c8dff)]" onClick={() => decideApproval(action.id, true)}><Check className="mr-1 inline size-3" />Allow</button>
+                <button type="button" className="rounded-md px-2 py-1 text-[12px] text-[var(--ws-d0d0d0)] hover:bg-ws-ink/10" onClick={() => decideApproval(action.id, false)}><X className="mr-1 inline size-3" />Deny</button>
               </div>
             </div>
           )}
-          {action.reason && action.status !== 'awaiting' && <p className="text-muted-foreground">{action.reason}</p>}
+          {action.reason && action.status !== 'awaiting' && <p className="text-[var(--ws-8a8a8a)]">{action.reason}</p>}
           <details>
-            <summary className="cursor-pointer text-muted-foreground">Input</summary>
-            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-1.5">{json(action.input)}</pre>
+            <summary className="cursor-pointer text-[var(--ws-8a8a8a)]">Input</summary>
+            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--ws-0e0e0e)] p-2 font-mono text-[11px] text-[var(--ws-bdbdbd)]">{json(action.input)}</pre>
           </details>
-          {action.output && (
+          {output && (
             <details open={action.status === 'error' || action.status === 'blocked' || action.status === 'denied'}>
-              <summary className="cursor-pointer text-muted-foreground">{action.status === 'done' || action.status === 'undone' ? 'Result' : 'Details'}</summary>
-              <pre data-agent-output className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-1.5">{action.output.slice(0, 4000)}</pre>
+              <summary className="cursor-pointer text-[var(--ws-8a8a8a)]">{action.status === 'done' || action.status === 'undone' ? 'Result' : 'Details'}</summary>
+            <div className="mt-1 overflow-hidden rounded-lg bg-[var(--ws-0e0e0e)]">
+              <div className="flex justify-end border-b border-ws-ink/10 px-1 py-0.5"><CopyButton value={output} /></div>
+              <pre data-agent-output className="max-h-48 overflow-auto whitespace-pre-wrap break-all p-2 font-mono text-[11px] text-[var(--ws-bdbdbd)]">{output.slice(0, 4000)}</pre>
+            </div>
             </details>
           )}
-          {canUndo && <Button type="button" size="xs" variant="outline" onClick={() => void undoAction(workbench, action.id)}><Undo2 />{action.undoLabel}</Button>}
+          {canUndo && <button type="button" className="rounded-md border border-ws-ink/15 px-2 py-1 text-[12px] text-[var(--ws-d0d0d0)] hover:bg-ws-ink/10" onClick={() => void undoAction(workbench, action.id)}><Undo2 className="mr-1 inline size-3" />{action.undoLabel}</button>}
         </div>
       )}
     </li>
   );
 }
 
-function Message({ message, actions, workbench }: { message: DockMessage; actions: ActionEntry[]; workbench: string }) {
+function Message({ message, actions, sessionKey }: { message: DockMessage; actions: ActionEntry[]; sessionKey: string }) {
   if (message.role === 'user') {
     return (
-      <li className="ml-6 space-y-1 rounded-lg bg-muted px-2.5 py-1.5 text-sm" data-user-message>
+      <li className="ml-6 rounded-xl border border-ws-ink/10 bg-[var(--ws-1a1a1a)] px-3.5 py-2.5 text-[14px] leading-relaxed text-[var(--ws-f3f3f3)]" data-user-message>
         {message.attachments?.length ? (
           <ul aria-label="Sent attachments" className="flex flex-wrap gap-1">
             {message.attachments.map((item) => <AttachmentPreview key={item.id} attachment={{ ...item, data: item.preview?.split(',')[1] }} />)}
           </ul>
         ) : null}
-        <p className="whitespace-pre-wrap">{message.text}</p>
+        <p className="whitespace-pre-wrap break-words">{message.text}</p>
       </li>
     );
   }
+  const displayText = proseOf(message.text);
   return (
-    <li className="space-y-1.5" data-agent-message={message.status}>
-      {message.model && <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{message.model}</p>}
+    <li className="min-w-0 space-y-2 text-[14px] leading-relaxed text-[var(--ws-e8e8e8)]" data-agent-message={message.status}>
+      {message.model && <p className="text-[10px] uppercase tracking-wide text-[var(--ws-6e6e6e)]">{message.model}</p>}
       {message.reasoning && (
-        <details data-agent-reasoning className="text-xs text-muted-foreground">
+        <details data-agent-reasoning className="text-[12px] text-[var(--ws-8a8a8a)]">
           <summary className="cursor-pointer">Reasoning</summary>
           <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap">{message.reasoning}</p>
         </details>
       )}
-      {message.text && <p className="whitespace-pre-wrap text-sm">{message.text}</p>}
-      {actions.length > 0 && <ul aria-label="Agent actions" className="space-y-1">{actions.map((action) => <ActionCard key={action.id} action={action} workbench={workbench} />)}</ul>}
-      {message.status === 'running' && !message.text && !actions.length && <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin" />Thinking…</p>}
-      {message.status === 'stopped' && <p className="text-xs text-muted-foreground">Stopped.</p>}
-      {message.status === 'error' && <p role="alert" className="flex items-start gap-1.5 text-xs text-destructive"><CircleAlert className="mt-0.5 size-3.5 shrink-0" />{message.error}</p>}
+      {displayText && <div className="space-y-1"><div className="flex justify-end"><CopyButton value={displayText} /></div><div className="prose dark:prose-invert prose-ide max-w-none overflow-hidden break-words text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)]"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{displayText}</ReactMarkdown></div></div>}
+      {actions.length > 0 && <ul aria-label="Agent actions" className="space-y-2">{actions.map((action) => <ActionCard key={action.id} action={action} workbench={sessionKey} />)}</ul>}
+      {message.status === 'running' && !message.text && !actions.length && <p role="status" className="flex items-center gap-1.5 text-[13px] text-[var(--ws-8a8a8a)]"><LoaderCircle className="size-3 animate-spin" />Thinking…</p>}
+      {message.status === 'stopped' && <p className="text-[13px] text-[var(--ws-8a8a8a)]">Stopped.</p>}
+      {message.status === 'error' && <p role="alert" className="flex items-start gap-1.5 text-[13px] text-[var(--ws-ffb4ab)]"><CircleAlert className="mt-0.5 size-3.5 shrink-0" />{message.error}</p>}
     </li>
   );
 }
 
 function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
-  const { chatMode, setChatMode, providerId, model, setProvider, setModel, setOpen } = useAgentDock();
-  const session = useAgentDock((state) => state.sessions[workbench.id]);
-  const running = useAgentDock((state) => Boolean(state.running[workbench.id]));
-  const clear = useAgentDock((state) => state.clear);
+  const { chatMode, setChatMode, providerId, model, setProvider, setModel, setOpen, activeSessionId, newSession, selectSession } = useAgentDock();
+  const session = useAgentDock((state) => state.sessions[state.activeSessionId]);
+  const sessionMap = useAgentDock((state) => state.sessions);
+  const sessionIds = Object.keys(sessionMap);
+  const running = useAgentDock((state) => Boolean(state.running[state.activeSessionId]));
   const approvalMode = useWorkspaceStore((state) => state.approvalMode);
   const setApprovalMode = useWorkspaceStore((state) => state.setApprovalMode);
   const registered = useAgentRegistry((state) => state.workbenches[workbench.id]);
   const toolCount = registered?.tools().length ?? 0;
   const [input, setInput] = useState('');
+  const [handoffPrompt, setHandoffPrompt] = useState('');
+  const handoffConsumed = useRef('');
   const list = useRef<HTMLOListElement>(null);
   const draft = useAttachmentDraft();
   // Attachments the workbench handed over after the user approved them (for example a redacted Docker log excerpt).
@@ -152,6 +180,11 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const capabilities = useModelCapabilities(chosenId || undefined, effectiveModel || undefined);
   const setMediaConsent = useModelSettings((state) => state.setMediaConsent);
   const settledView = (!effectiveModel || capabilities.view?.model === effectiveModel) ? capabilities.view : undefined;
+  const settledViewRef = useRef(settledView);
+  useEffect(() => { settledViewRef.current = settledView; }, [settledView]);
+  const workbenchId = workbench.id;
+  const workbenchLabel = workbench.label;
+  const workbenchRoute = workbench.route;
   const gate = attachmentGate(settledView, { image: hasKind(draft.attachments, 'image'), document: hasKind(draft.attachments, 'document') });
   const messages = session?.messages ?? [];
   const actions = session?.actions ?? [];
@@ -178,25 +211,49 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); }
   };
 
+  // A tool can hand the active request to another workbench. The destination
+  // consumes the instruction once, then removes it from the URL so refreshes do
+  // not run the same operation twice.
+  useEffect(() => {
+    const prompt = new URLSearchParams(window.location.search).get('agentPrompt')?.trim() ?? '';
+    if (!prompt) return;
+    const timer = window.setTimeout(() => setHandoffPrompt(prompt), 0);
+    return () => window.clearTimeout(timer);
+  }, [workbenchRoute]);
+  useEffect(() => {
+    if (!handoffPrompt || !chosenId || running || draft.busy || handoffConsumed.current === handoffPrompt) return;
+    if (toolCount === 0 && workbenchId !== 'dashboard') return;
+    // Design Studio registers only its global tools while it restores the active
+    // document. Wait for document-scoped design tools before consuming a handoff.
+    if (workbenchId === 'design' && toolCount <= 1) return;
+    handoffConsumed.current = handoffPrompt;
+    window.history.replaceState(null, '', workbenchRoute);
+    const timer = window.setTimeout(() => {
+      void runAgent({
+        workbenchId, label: workbenchLabel, prompt: handoffPrompt, providerId: chosenId, model: effectiveModel,
+        chatMode, approvalMode, reasoning: reasoningFor(chosenId, effectiveModel), accepts: acceptedKinds(settledViewRef.current),
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [handoffPrompt, chosenId, running, draft.busy, toolCount, workbenchId, workbenchLabel, workbenchRoute, effectiveModel, chatMode, approvalMode]);
+
   return (
-    <aside aria-label="AI agent" data-agent-dock={workbench.id} className="flex h-full w-[clamp(280px,30vw,340px)] shrink-0 flex-col border-l border-border bg-card text-foreground">
-      <header className="flex items-center gap-1.5 border-b border-border px-2.5 py-2">
-        <Bot className="size-4 text-primary" aria-hidden />
+    <aside aria-label="AI agent" data-agent-dock={workbench.id} className="flex h-full w-[clamp(300px,34vw,430px)] shrink-0 flex-col border-l border-[var(--ws-ink)]/[0.08] bg-[var(--ws-1c1c1c)] text-[var(--ws-e8e8e8)]">
+      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-ws-ink/[0.06] bg-[var(--ws-181818)] px-3">
+        <Bot className="size-3.5 text-[var(--ws-8ec8ff)]" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold">Agent · {workbench.label}</h2>
-          <p className="truncate text-[11px] text-muted-foreground" aria-live="polite">
-            {running ? 'Working…' : `${toolCount ? `${toolCount} tools` : 'No tools on this page'} · session kept for this workbench`}
-          </p>
+          <h2 className="truncate text-[13px] text-[var(--ws-f3f3f3)]">Agent</h2>
         </div>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Clear this workbench’s agent session" disabled={running || !messages.length} title={running ? 'Stop the agent first' : messages.length ? 'Clear session' : 'There is nothing to clear'}
-          onClick={() => clear(workbench.id)}><Trash2 /></Button>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Collapse AI agent" title={`Collapse (${isMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})`} onClick={() => setOpen(false)}><X /></Button>
+        <span className="max-w-[10rem] truncate text-[11px] text-[var(--ws-8a8a8a)]" aria-live="polite">
+          {running ? 'Working…' : `${toolCount ? `${toolCount} tools` : 'No tools'} · ${workbench.label}`}
+        </span>
+        <button type="button" className="flex size-7 items-center justify-center rounded-md text-[var(--ws-9a9a9a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink" aria-label="Collapse AI agent" title={`Collapse (${isMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})`} onClick={() => setOpen(false)}><X className="size-3.5" /></button>
       </header>
       {providers.isPending ? <p role="status" className="p-3 text-sm text-muted-foreground">Loading providers…</p>
         : !chosen ? (
-          <div className="m-3 space-y-2 rounded-md border border-border p-3 text-sm">
-            <p className="font-medium">Connect a model provider</p>
-            <p className="text-muted-foreground">The agent uses the same providers as Code Workspace. Everything else in this workbench works without one.</p>
+          <div className="m-3 space-y-2 rounded-xl border border-ws-ink/10 bg-[var(--ws-181818)] p-3 text-[13px]">
+            <p className="font-medium text-[var(--ws-f3f3f3)]">Connect a model provider</p>
+            <p className="text-[var(--ws-8a8a8a)]">The agent uses the same providers as Code Workspace. Everything else in this workbench works without one.</p>
             {/* A workbench can hand off a reviewed attachment before a provider is configured.
                 Keep the draft visible and removable so the user never loses control of it. */}
             <AttachmentList draft={draft} />
@@ -205,15 +262,32 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
           </div>
         ) : (
           <>
-            <div className="space-y-1.5 border-b border-border px-2.5 py-2 text-xs">
+            <div className="flex h-9 shrink-0 border-b border-ws-ink/[0.06] bg-[var(--ws-181818)]">
+              <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto scrollbar-none" aria-label="Agent sessions">
+                {sessionIds.map((id, index) => {
+                  const activeSession = sessionMap[id];
+                  const firstPrompt = activeSession?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' ');
+                  const title = firstPrompt ? firstPrompt.slice(0, 28) : (id === 'shared-default' ? 'New Agent' : `Session ${index}`);
+                  const active = id === activeSessionId;
+                  return <button key={id} type="button" data-agent-session-tab={id} className={`flex w-[168px] shrink-0 items-center gap-1.5 border-r border-ws-ink/[0.06] px-3 text-left text-[13px] ${active ? 'bg-[var(--ws-1c1c1c)] text-[var(--ws-f3f3f3)]' : 'text-[var(--ws-8d8d8d)] hover:text-[var(--ws-d0d0d0)]'}`} aria-pressed={active} onClick={() => selectSession(id)}>
+                    {active && running && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-[var(--ws-4c8dff)]" />}
+                    <span className="truncate">{title || 'New Agent'}</span>
+                  </button>;
+                })}
+              </div>
+              <button type="button" title="New agent" aria-label="New agent session" disabled={running} onClick={() => newSession()} className="flex size-9 shrink-0 items-center justify-center border-l border-ws-ink/[0.06] text-[var(--ws-9a9a9a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink disabled:opacity-40">
+                <Plus className="size-3.5" />
+              </button>
+            </div>
+            <div className="space-y-2 border-b border-ws-ink/[0.06] bg-[var(--ws-1c1c1c)] px-3 py-2 text-xs">
               <div className="flex items-center gap-1.5">
                 <label className="sr-only" htmlFor="agent-provider">Provider</label>
-                <select id="agent-provider" className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-1.5" value={chosenId} disabled={running}
+                <select id="agent-provider" className="h-7 min-w-0 flex-1 rounded-md border border-ws-ink/10 bg-[var(--ws-2a2a2a)] px-1.5 text-[12px] text-[var(--ws-c8c8c8)] outline-none" value={chosenId} disabled={running}
                   onChange={(event) => setProvider(event.target.value)}>
                   {all.map((provider) => <option key={provider.Id} value={String(provider.Id)}>{getField(provider as unknown as Record<string, unknown>, 'name', 'Name') || 'Provider'}</option>)}
                 </select>
                 <label className="sr-only" htmlFor="agent-model">Model</label>
-                <input id="agent-model" className="h-7 w-28 min-w-0 rounded-md border border-border bg-background px-1.5 font-mono" value={effectiveModel} placeholder="model" disabled={running}
+                <input id="agent-model" className="h-7 w-32 min-w-0 rounded-md border border-ws-ink/10 bg-[var(--ws-2a2a2a)] px-1.5 font-mono text-[12px] text-[var(--ws-c8c8c8)] outline-none" value={effectiveModel} placeholder="model" disabled={running}
                   onChange={(event) => setModel(event.target.value)} />
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -221,37 +295,37 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                 <ReasoningPicker providerId={chosenId} view={capabilities.view} disabled={running} className="ml-auto" />
               </div>
               <div className="flex min-w-0 items-center gap-1.5">
-                <div role="radiogroup" aria-label="Agent mode" className="flex shrink-0 rounded-md bg-muted p-0.5">
+                <div role="radiogroup" aria-label="Agent mode" className="flex shrink-0 rounded-md bg-[var(--ws-2a2a2a)] p-0.5">
                   {modes.map((mode) => (
                     <button key={mode.id} type="button" role="radio" aria-checked={chatMode === mode.id} title={mode.hint} disabled={running}
-                      className="rounded px-2 py-0.5 text-muted-foreground aria-checked:bg-background aria-checked:text-foreground" onClick={() => setChatMode(mode.id)}>{mode.label}</button>
+                      className="rounded px-2 py-0.5 text-[var(--ws-8a8a8a)] aria-checked:bg-[var(--ws-1c1c1c)] aria-checked:text-[var(--ws-f3f3f3)]" onClick={() => setChatMode(mode.id)}>{mode.label}</button>
                   ))}
                 </div>
-                <label className="ml-auto flex min-w-0 items-center gap-1 text-muted-foreground" title="Shared with Code Workspace. Destructive actions always ask.">
+                <label className="ml-auto flex min-w-0 items-center gap-1 text-[var(--ws-8a8a8a)]" title="Shared with Code Workspace. Destructive actions always ask.">
                   <input type="checkbox" className="shrink-0" checked={approvalMode === 'manual'} disabled={running} onChange={(event) => setApprovalMode(event.target.checked ? 'manual' : 'auto')} />
                   <span className="truncate">Ask before changes</span>
                 </label>
               </div>
             </div>
-            <ol ref={list} aria-label="Agent conversation" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
+            <ol ref={list} aria-label="Agent conversation" aria-live="polite" className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-[var(--ws-1c1c1c)] px-4 py-4">
               {!messages.length && (
-                <li className="text-xs text-muted-foreground">
+                <li className="rounded-xl border border-ws-ink/10 bg-[var(--ws-181818)] p-3 text-[13px] leading-5 text-[var(--ws-8a8a8a)]">
                   Ask the agent to work in {workbench.label}. It sees {toolCount ? 'what you have open and uses this workbench’s tools' : 'this page'}; reads run directly, changes follow your approval setting, and destructive actions always ask.
                 </li>
               )}
-              {messages.map((message) => <Message key={message.id} message={message} workbench={workbench.id} actions={message.role === 'assistant' ? actions.filter((action) => action.messageId === message.id) : []} />)}
+              {messages.map((message) => <Message key={message.id} message={message} sessionKey={activeSessionId} actions={message.role === 'assistant' ? actions.filter((action) => action.messageId === message.id) : []} />)}
             </ol>
-            <form onSubmit={submit} className="border-t border-border p-2" {...attachmentInputHandlers(draft)}>
+            <form onSubmit={submit} className="border-t border-ws-ink/[0.06] bg-[var(--ws-181818)] p-3" {...attachmentInputHandlers(draft)}>
               <AttachmentList draft={draft} gate={{ ...gate, onConsent: () => setMediaConsent(chosenId, true) }} />
               <label htmlFor="agent-input" className="sr-only">Message the agent</label>
               <textarea id="agent-input" rows={3} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={onKeyDown} maxLength={8000}
-                placeholder={`Ask the ${workbench.label} agent…`} className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring" />
+                placeholder={`Ask the ${workbench.label} agent…`} className="w-full resize-none rounded-xl border border-ws-ink/10 bg-[var(--ws-1e1e1e)] px-3 py-2 text-[13px] leading-5 text-[var(--ws-f2f2f2)] outline-none placeholder:text-[var(--ws-6e6e6e)] focus:border-[var(--ws-4c8dff)]" />
               <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
-                <AttachmentButtons draft={draft} label={workbench.label} disabled={running} />
-                <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title="Enter to send · Shift+Enter for a new line · paste or drop images">Enter to send · paste or drop images</span>
+                <AttachmentButtons draft={draft} label={workbench.label} disabled={running} className="text-[var(--ws-bdbdbd)]" />
+                <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--ws-6e6e6e)]" title="Enter to send · Shift+Enter for a new line · paste or drop images">Enter to send · paste or drop images</span>
                 {running
-                  ? <Button type="button" size="sm" variant="outline" onClick={() => stopAgent(workbench.id)}><Square />Stop</Button>
-                  : <Button type="submit" size="sm" disabled={(!input.trim() && !draft.attachments.length) || !gate.ok || draft.busy} title={!input.trim() && !draft.attachments.length ? 'Write a message first' : undefined}><Send />Send</Button>}
+                  ? <button type="button" className="inline-flex h-7 items-center gap-1 rounded-md border border-ws-ink/15 px-2 text-[12px] text-[var(--ws-d0d0d0)] hover:bg-ws-ink/10" onClick={() => stopAgent(activeSessionId)}><Square className="size-3" />Stop</button>
+                  : <button type="submit" className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--ws-3b6cff)] px-2.5 text-[12px] font-medium text-white hover:bg-[var(--ws-4c8dff)] disabled:cursor-not-allowed disabled:opacity-40" disabled={(!input.trim() && !draft.attachments.length) || !gate.ok || draft.busy} title={!input.trim() && !draft.attachments.length ? 'Write a message first' : undefined}><Send className="size-3" />Send</button>}
               </div>
             </form>
           </>
@@ -266,8 +340,8 @@ export function AgentDock() {
   const workbench = workbenchFor(pathname);
   const open = useAgentDock((state) => state.open);
   const setOpen = useAgentDock((state) => state.setOpen);
-  const running = useAgentDock((state) => (workbench ? Boolean(state.running[workbench.id]) : false));
-  const awaiting = useAgentDock((state) => (workbench ? (state.sessions[workbench.id]?.actions ?? []).some((action) => action.status === 'awaiting') : false));
+  const running = useAgentDock((state) => Boolean(state.running[state.activeSessionId]));
+  const awaiting = useAgentDock((state) => Boolean(workbench && (state.sessions[state.activeSessionId]?.actions ?? []).some((action) => action.status === 'awaiting')));
   // The dock reads saved sessions from this window's storage, so it renders only after hydration on the client.
   const ready = useSyncExternalStore(noSubscription, clientSnapshot, serverSnapshot);
   useEffect(() => {
@@ -282,10 +356,12 @@ export function AgentDock() {
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [workbench, setOpen]);
-  if (!workbench || !ready) return null;
   return (
     <>
+      {/* Global tools must be registered even on Code Workspace. Workspace keeps its richer editor chat surface,
+          but project-file access and cross-workbench handoff are one global agent contract. */}
       <GlobalAgent />
+      {(!workbench || !ready) ? null : <>
       {workbench.id === 'docker' && <DockerAgent />}
       {workbench.id === 'tasks' && <TasksAgent />}
       {workbench.id === 'schedule' && <ScheduleAgent />}
@@ -304,6 +380,7 @@ export function AgentDock() {
           <span className="[writing-mode:vertical-rl]">Agent{awaiting ? ' · needs you' : running ? ' · working' : ''}</span>
         </button>
       )}
+      </>}
     </>
   );
 }

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
 import { getProfile, sshAddressSchema } from '@/lib/remote/profiles';
 import { discoverSshFingerprint } from '@/lib/remote/ssh';
-import { getVpsMetrics, listVpsProcesses, signalVpsProcess } from '@/lib/remote/vps';
+import { getVpsMetrics, listVpsProcesses, runVpsCommand, signalVpsProcess } from '@/lib/remote/vps';
 
 export async function POST(request: Request) {
   if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
@@ -17,6 +17,7 @@ export async function POST(request: Request) {
     const profile = getProfile('vps', body.id);
     if (body.action === 'processes') return Response.json(await listVpsProcesses(profile, request.signal));
     if (body.action === 'signal') return Response.json(await signalVpsProcess(profile, body.pid, body.signal, request.signal));
+    if (body.action === 'command' && typeof body.command === 'string') return Response.json(await runVpsCommand(profile, body.command, request.signal));
     return Response.json(await getVpsMetrics(profile, request.signal));
   } catch (error) {
     if (error instanceof z.ZodError) return Response.json({ error: 'The request to the server was not valid.' }, { status: 400 });

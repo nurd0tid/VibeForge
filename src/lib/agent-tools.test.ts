@@ -93,4 +93,7 @@ test('agent tools: the system prompt lists tools, mode, and the context as untru
 
 test('agent tools: prose keeps the reply text without tool blocks', () => {
   assert.equal(proseOf('Adding a frame.\n<tool_use><name>design_create_frame</name><args>{}</args></tool_use>\nDone'), 'Adding a frame.\n\nDone');
+  assert.equal(proseOf('Creating the screen.\n<app_open_workbench><workbench>Flutter</workbench></app_open_workbench>\nContinuing.'), 'Creating the screen.\n\nContinuing.');
+  assert.equal(proseOf('Starting <app_open_workbench><workbench>Flutter</workbench>'), 'Starting');
+  assert.equal(proseOf('One\n\n\nTwo'), 'One\n\nTwo');
 });

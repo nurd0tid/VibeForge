@@ -94,6 +94,31 @@ export async function openRemoteDownload(profile: VpsProfile, input: unknown, si
   }
 }
 
+/** Read a small remote text file for agent inspection without creating a browser download. */
+export async function readRemoteFile(profile: VpsProfile, input: unknown, requestSignal: AbortSignal, maxBytes = 512 * 1024) {
+  const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(20000)]);
+  const target = normalizeRemotePath(input);
+  return withSftp(profile, signal, async (sftp) => {
+    const stats = await call<Stats>((done) => sftp.stat(target, done)).catch((error) => { throw explain(error, target); });
+    if (!stats.isFile()) throw new Error(`${target} is not a regular file.`);
+    if (stats.size > maxBytes) throw new Error(`The remote file is ${stats.size} bytes; agent reads are limited to ${maxBytes} bytes.`);
+    const source = sftp.createReadStream(target);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of source) {
+        const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += value.length;
+        if (size > maxBytes) throw new Error(`The remote file exceeded the ${maxBytes} byte read limit.`);
+        chunks.push(value);
+      }
+    } finally {
+      source.destroy();
+    }
+    return { path: target, size, content: Buffer.concat(chunks).toString('utf8') };
+  });
+}
+
 /**
  * Upload `body` into `directory/name`. Bytes go to a temporary sibling first and are renamed into place only when the
  * transfer completes, so a cancelled upload never leaves a truncated file under the real name. An existing file is

@@ -1,11 +1,41 @@
 'use client';
 
-import { createContext, useContext, type ComponentProps } from 'react';
+import { createContext, isValidElement, useContext, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Components } from 'react-markdown';
 
 /** Opens a link to a file by its path, relative to the document in `from`. */
 export type MarkdownOpen = { open: (path: string) => void; canOpen?: (path: string) => boolean; from?: string };
 export const MarkdownOpenContext = createContext<MarkdownOpen | null>(null);
+
+function textFromNode(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textFromNode).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) return textFromNode(node.props.children);
+  return '';
+}
+
+function MarkdownPre({ children, ...props }: ComponentProps<'pre'>) {
+  const [copied, setCopied] = useState(false);
+  const value = textFromNode(children).replace(/\n$/, '');
+  const copy = () => {
+    if (!value) return;
+    void navigator.clipboard?.writeText(value).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    });
+  };
+  return (
+    <div className="group/code relative my-3 overflow-hidden rounded-xl border border-ws-ink/10 bg-[var(--ws-141414)]">
+      <div className="flex h-7 items-center justify-between border-b border-ws-ink/10 px-2 text-[10px] text-[var(--ws-8a8a8a)]">
+        <span>Code</span>
+        <button type="button" onClick={copy} disabled={!value} className="rounded px-1.5 py-0.5 hover:bg-ws-ink/10 hover:text-ws-ink disabled:opacity-40" aria-label="Copy code">
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre {...props} className="my-0 max-w-full overflow-x-auto border-0 bg-transparent p-3">{children}</pre>
+    </div>
+  );
+}
 
 /** Resolves a relative link against the folder of the document it is in. An absolute path stays as it is. */
 export function resolveLink(href: string, from = '') {
@@ -33,6 +63,7 @@ function MarkdownLink({ href = '', children }: ComponentProps<'a'>) {
 
 export const markdownComponents: Components = {
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
+  pre: MarkdownPre,
   // Task list boxes only show a state, so they are drawn as a mark instead of a dead checkbox.
   input: ({ checked }) => <span role="img" aria-label={checked ? 'Done' : 'Not done'} className="mr-1">{checked ? '☑' : '☐'}</span>,
 };

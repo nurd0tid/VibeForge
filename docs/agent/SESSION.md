@@ -4,6 +4,13 @@ History only. The current state and next work are in [NEXT_ACTION.md](NEXT_ACTIO
 
 This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
 
+### 22 December 2026 — Codex Windows global agent and transcript formatting pass
+
+- Unified the user-visible transcript formatting across AgentDock and Code Workspace. Both surfaces now remove complete and shorthand XML tool envelopes before rendering, normalize excess blank lines, render Markdown/GFM through the same component map, and add a Copy action for assistant replies, tool results and fenced code blocks.
+- Agent tool JSON results are displayed with readable two-space formatting instead of dense raw output. Existing persisted sessions are sanitized at render time as well, so old malformed tool markup does not reappear.
+- Registered the global project-file and cross-workbench adapter while Workspace is open, not only while the contextual dock is visible. Workspace keeps its editor-specific chat surface, but the agent contract for project access, shared sessions and handoffs is global.
+- Verification: targeted formatting/stream tests 12/12; full suite 726 passed, 0 failed, 16 skipped; typecheck passed; lint 0 errors with 5 pre-existing warnings; production build generated 75/75 pages; Electron agent E2E passed 23/23 journeys, including cross-workbench shared-session navigation.
+
 ### 19 December 2026 — Codex Windows agent, Android, screen-reader and benchmark pass
 
 - The unattended task-runner E2E now passes **18/18** in packaged Electron on Windows. The runner rehydrates the selected project after persisted-state restart, and the owned-command fixture now uses a Windows-portable PowerShell command. Coverage includes retry/disconnect, dependencies, approval/Ask/Play, linked Design-to-Flutter tasks, provider selection, unfinished design, budgets, pause/resume, owned-command Stop, crash/restart, continuation and history.
@@ -922,5 +929,16 @@ The deep follow-up audit now has a complete real Windows cross-workbench trace. 
   - `status` shows the lease, pause reason, failure streak and per-track attempts. The history is in `.vibeforge/dev-autopilot/journal.jsonl`.
 - **What runs may never do.** Commit, push, publish, relicense, install system software or SDKs, change OS or approval settings, handle credentials, or touch production or pre-existing resources. Each such need is recorded as a blocker.
 - **Interactive sessions** take the same lease, so they never write alongside a scheduled run.
+
+### Agent context and Workspace editor fixes — 2026-12-22
+
+- AgentDock and the Workspace `WorkspaceChatPane` now use a shared, persistent session bridge with multiple session tabs across contextual workbenches. Existing Workspace sessions are migrated by ID, and the active tab, transcript, tool history and new sessions follow the user across routes while the active route still controls contextual tools.
+- AgentDock replies now render Markdown/GFM and expose copy buttons for assistant replies and tool results, so code is readable and copyable instead of one long plain-text block.
+- Workspace normal file opening no longer activates a pending agent/Git diff automatically. Diff mode is entered explicitly from the Changes/Source Control action and can be closed without changing the editable file view.
+- Global agent adapters now let Design/Builder/API/Docker and other contextual workbenches list, read and write files inside the currently opened Workspace project. Writes remain approval-gated and use the existing project-root/security boundary.
+- Windows development fallback for OpenAgentic is aligned to `gpt-6.2-sol`; the user-profile runtime configuration already used that model. No API key was printed or changed.
+- Verification: typecheck passed; lint passed with 0 errors and 5 pre-existing warnings; full suite passed 726/726 executed tests with 16 explicit skips; production build compiled and generated all 75 pages; Electron Agent Dock E2E passed 23/23 journeys, including Planner, Tasks, Schedule, Docker, Database and VPS catalog coverage. No commit, tag, push or release was made.
+- Database and VPS agents now expose real schema/object/query/EXPLAIN, metrics/process/SFTP read and bounded command tools. SQL and remote commands remain approval-gated where they can change data or servers; no saved connection credentials are sent to the model.
+- The Workspace editor keeps its richer editor-specific chat surface, but it is no longer a separate conversation store: its sessions and history are synchronized with AgentDock in `workspace-session-bridge.ts`.
 
 Read [NEXT_ACTION.md](NEXT_ACTION.md).

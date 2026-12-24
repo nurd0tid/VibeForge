@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
 import { getProfile } from '@/lib/remote/profiles';
 import { normalizeRemotePath } from '@/lib/remote/remote-parse';
-import { listRemoteDirectory, openRemoteDownload, uploadRemoteFile } from '@/lib/remote/sftp';
+import { listRemoteDirectory, openRemoteDownload, readRemoteFile, uploadRemoteFile } from '@/lib/remote/sftp';
 
 // A download runs through a plain link so the browser's own download manager streams it to disk. The link carries a
 // single-use, 60-second token issued to the workbench, never a profile ID or credential.
@@ -13,6 +13,7 @@ const tickets = runtime.vibeForgeSftpTickets ??= new Map<string, Ticket>();
 
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list'), id: z.uuid(), path: z.string().max(4096).optional() }),
+  z.object({ action: z.literal('read'), id: z.uuid(), path: z.string().min(1).max(4096) }),
   z.object({ action: z.literal('download'), id: z.uuid(), path: z.string().min(1).max(4096) }),
 ]);
 
@@ -29,6 +30,7 @@ export async function POST(request: Request) {
   try {
     const profile = getProfile('vps', data.id);
     if (data.action === 'list') return Response.json(await listRemoteDirectory(profile, data.path, request.signal));
+    if (data.action === 'read') return Response.json(await readRemoteFile(profile, data.path, request.signal));
     const now = Date.now();
     for (const [key, ticket] of tickets) if (ticket.expires < now) tickets.delete(key);
     if (tickets.size > 64) return Response.json({ error: 'Too many downloads are waiting to start.' }, { status: 429 });

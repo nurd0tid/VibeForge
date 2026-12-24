@@ -47,6 +47,7 @@ import { GitBranchPicker } from './components/git/GitBranchPicker';
 import type { BlameController } from './components/git/blame';
 import { toast } from 'sonner';
 import { OPEN_BROWSER_EVENT, takeBrowserHandOff } from '@/lib/open-in-browser';
+import { workbenchRoutes } from '@/features/agent/workbenches';
 import { askText, checkEntryName } from '@/lib/ask-text';
 import { confirmDelete } from '@/lib/confirm-delete';
 import type { Provider, NocoDBListResponse } from '@/types';
@@ -79,6 +80,8 @@ import {
 import { useTheme } from 'next-themes';
 import { onAppCommand, takeQueuedCommand, WORKSPACE_COMMANDS } from '@/lib/app-commands';
 import { MarkdownOpenContext } from '@/components/common/markdown';
+import { useAgentDock } from '@/features/agent/store';
+import { dockSessionToWorkspace, workspaceSessionToDock, workspaceTranscriptToDock } from '@/features/agent/workspace-session-bridge';
 
 const MonacoEditor = dynamic(
   () => import('@/components/common/monaco').then((m) => m.Editor),
@@ -297,6 +300,76 @@ export default function WorkspacePage() {
   const contextLimit = useWorkspaceStore(s => s.contextLimit);
   const isAutoCompactEnabled = useWorkspaceStore(s => s.isAutoCompactEnabled);
 
+  // Workspace historically owned a second transcript store. Keep its rich editor chat UI, but synchronize its
+  // sessions with AgentDock so moving to another workbench keeps the same tabs, active conversation and history.
+  useEffect(() => {
+    let synchronizing = false;
+    let ready = false;
+    const hasContent = (session: { messages?: { text?: string; content?: string }[] }) => (session.messages ?? []).some((message) => Boolean(message.text || message.content));
+    const syncDockToWorkspace = (dockState: ReturnType<typeof useAgentDock.getState>) => {
+      const id = dockState.activeSessionId;
+      const shared = dockState.sessions[id];
+      if (!shared) return;
+      const current = useWorkspaceStore.getState();
+      const previous = new Map(current.chatSessions.map((session) => [session.id, session]));
+      const allSessions = Object.entries(dockState.sessions).map(([sessionId, dockSession]) => dockSessionToWorkspace(sessionId, dockSession, previous.get(sessionId)));
+      const session = allSessions.find((item) => item.id === id) ?? dockSessionToWorkspace(id, shared, previous.get(id));
+      const rest = allSessions.filter((item) => item.id !== id);
+      synchronizing = true;
+      useWorkspaceStore.setState({
+        chatSessions: [session, ...rest],
+        activeChatSessionId: id,
+        aiMessages: session.messages,
+        planDraft: session.planDraft ?? '',
+        contextUsedTokens: Math.round(session.messages.reduce((sum, message) => sum + message.content.length, 0) / 4),
+      });
+      synchronizing = false;
+    };
+    const syncWorkspaceToDock = (workspaceState: ReturnType<typeof useWorkspaceStore.getState>) => {
+      const id = workspaceState.activeChatSessionId || useAgentDock.getState().activeSessionId;
+      if (!id) return;
+      const active = workspaceState.chatSessions.find((session) => session.id === id)
+        ?? { id, title: 'Workspace', messages: workspaceState.aiMessages, createdAt: new Date().toISOString(), planDraft: workspaceState.planDraft };
+      const activeDock = workspaceSessionToDock(active);
+      const dockState = useAgentDock.getState();
+      const sessions = { ...dockState.sessions };
+      for (const session of workspaceState.chatSessions) {
+        if (!sessions[session.id] || session.id === id) sessions[session.id] = workspaceSessionToDock(session);
+      }
+      sessions[id] = activeDock;
+      synchronizing = true;
+      useAgentDock.setState({ sessions, activeSessionId: id });
+      synchronizing = false;
+    };
+
+    const workspace = useWorkspaceStore.getState();
+    const dock = useAgentDock.getState();
+    const merged = { ...dock.sessions };
+    for (const session of workspace.chatSessions) {
+      const existing = merged[session.id];
+      if (!existing || session.id === workspace.activeChatSessionId || !hasContent(existing)) merged[session.id] = workspaceSessionToDock(session);
+    }
+    const workspaceActive = workspace.activeChatSessionId && merged[workspace.activeChatSessionId] ? workspace.activeChatSessionId : '';
+    const dockActive = dock.activeSessionId && merged[dock.activeSessionId] && hasContent(merged[dock.activeSessionId]) ? dock.activeSessionId : '';
+    const activeId = workspaceActive || dockActive || dock.activeSessionId || 'shared-default';
+    if (!merged[activeId]) merged[activeId] = workspaceTranscriptToDock(workspace.aiMessages, activeId);
+    useAgentDock.setState({ sessions: merged, activeSessionId: activeId });
+    syncDockToWorkspace(useAgentDock.getState());
+    ready = true;
+
+    const stopDock = useAgentDock.subscribe((next, previous) => {
+      if (!ready || synchronizing || (next.activeSessionId === previous.activeSessionId && next.sessions === previous.sessions)) return;
+      syncDockToWorkspace(next);
+    });
+    const stopWorkspace = useWorkspaceStore.subscribe((next, previous) => {
+      if (!ready || synchronizing) return;
+      if (next.activeChatSessionId !== previous.activeChatSessionId || next.aiMessages !== previous.aiMessages || next.chatSessions !== previous.chatSessions) {
+        syncWorkspaceToDock(next);
+      }
+    });
+    return () => { stopDock(); stopWorkspace(); };
+  }, []);
+
   // Actions (actions from Zustand never change, so read them once with getState)
   const {
     openFile, closeFile, closeAllFiles, closeOtherFiles, setActiveFile,
@@ -332,6 +405,8 @@ export default function WorkspacePage() {
   const terminalSized = useRef(false);
   const [revealTarget, setRevealTarget] = useState<{ path: string; line: number; column?: number }>();
   const [gitComparison, setGitComparison] = useState<AgentFileChange>();
+  // Pending agent changes are reviewed explicitly from the Changes list; opening a file normally stays editable.
+  const [reviewPath, setReviewPath] = useState<string>();
   const gitRequest = useRef<AbortController | null>(null);
   const [isRestoringChanges, setIsRestoringChanges] = useState(false);
   const [docView, setDocView] = useState<'preview' | 'markdown'>('preview');
@@ -351,6 +426,9 @@ export default function WorkspacePage() {
   const aiScrollContainerRef = useRef<HTMLDivElement>(null);
   const aiTextareaRef = useRef<HTMLTextAreaElement>(null);
   const activeRunRef = useRef<AbortController | null>(null);
+  const workspaceHandoffRef = useRef<{ id: string; instruction: string } | null>(null);
+  const handoffConsumedRef = useRef('');
+  const [handoffPrompt, setHandoffPrompt] = useState('');
   // The check of a played task, which starts when its agent run has already ended. Stop cancels it too.
   const playReviewRef = useRef<AbortController | null>(null);
   const [checkingTask, setCheckingTask] = useState('');
@@ -739,6 +817,8 @@ export default function WorkspacePage() {
 
   const handleFileClick = useCallback(
     async (filePath: string, fileName: string, signal?: AbortSignal) => {
+      setGitComparison(undefined);
+      setReviewPath(undefined);
       setEditorOpen(true);
       setWorkTab('code');
       // Opening a file keeps the side view the user works in (Search, Run and Debug, Testing, Source Control).
@@ -1002,6 +1082,13 @@ export default function WorkspacePage() {
     return () => window.removeEventListener('keydown', handler, true);
   }, []);
 
+  useEffect(() => {
+    const prompt = new URLSearchParams(window.location.search).get('agentPrompt')?.trim() || '';
+    if (!prompt) return;
+    const timer = window.setTimeout(() => setHandoffPrompt(prompt), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const runAiStream = async (messagesToRun: { role: string; content: string; model?: string; provider?: string; steps?: AgentStep[] }[], skill: string = '', mode: 'agent' | 'plan' | 'ask' | 'debug' = 'agent') => {
     if (activeRunRef.current) return false;
     const controller = new AbortController();
@@ -1119,6 +1206,14 @@ export default function WorkspacePage() {
                 const activity = toolActivity(data.name, data.args);
                 setAgentStatusText(data.approvalId ? 'Waiting for approval' : activity);
                 publishTask(activity);
+                if (data.name === 'open_workbench') {
+                  const targetId = String(data.args?.workbench || '');
+                  const target = workbenchRoutes.find((entry) => entry.id === targetId);
+                  if (target && target.id !== 'workspace') {
+                    workspaceHandoffRef.current = { id: target.id, instruction: String(data.args?.instruction || '').trim() };
+                    setAgentStatusText(`Continuing in ${target.label}`);
+                  }
+                }
                 if (data.name === 'open_preview') {
                   let nextUrl = '';
                   const rawUrl = String(data.args?.url || '').trim();
@@ -1196,6 +1291,15 @@ export default function WorkspacePage() {
                     }
                     void refetchTree();
                     void queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
+                  }
+                  if (!data.isError && data.name === 'open_workbench' && workspaceHandoffRef.current) {
+                    const handoff = workspaceHandoffRef.current;
+                    const target = workbenchRoutes.find((entry) => entry.id === handoff.id);
+                    workspaceHandoffRef.current = null;
+                    if (target) {
+                      const query = handoff.instruction ? `?agentPrompt=${encodeURIComponent(handoff.instruction)}` : '';
+                      window.location.assign(`${target.route}${query}`);
+                    }
                   }
                 }
               } else if (eventType === 'content_stream') {
@@ -1626,6 +1730,17 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     setShowInterruptedBanner(false);
     await runAiStream(useWorkspaceStore.getState().aiMessages, skill, outboundMode);
   };
+  const sendHandoffPrompt = useEffectEvent((prompt: string) => {
+    void handleSendAiMessage(prompt, 'agent');
+  });
+  useEffect(() => {
+    if (!handoffPrompt || handoffConsumedRef.current === handoffPrompt || !projectPath || !effectiveProviderId || isAgentRunning || activeRunRef.current) return;
+    handoffConsumedRef.current = handoffPrompt;
+    window.history.replaceState(null, '', '/workspace');
+    setChatOpen(true);
+    const timer = window.setTimeout(() => sendHandoffPrompt(handoffPrompt), 300);
+    return () => window.clearTimeout(timer);
+  }, [handoffPrompt, projectPath, effectiveProviderId, isAgentRunning]);
   // Latest-callback ref: a finished turn sends its follow-up with the current handler (updated after every render).
   useEffect(() => {
     sendFollowUpRef.current = (text) => { void handleSendAiMessage(text); };
@@ -1786,12 +1901,13 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
   ) ?? []);
   const pendingDiffs = collectAgentChanges(changesInChat);
   const reviewFiles = Array.from(pendingDiffs.keys());
-  const activeDiff = activeFile && (gitComparison?.path === activeFile.path ? gitComparison : pendingDiffs.get(activeFile.path));
+  const activeDiff = activeFile && (gitComparison?.path === activeFile.path ? gitComparison : reviewPath === activeFile.path ? pendingDiffs.get(activeFile.path) : undefined);
   const showActivity = isAgentRunning || reviewFiles.length > 0 || terminalSteps.length > 0;
 
   const openChange = (change: AgentFileChange) => {
     gitRequest.current?.abort();
     setGitComparison(undefined);
+    setReviewPath(change.path);
     const store = useWorkspaceStore.getState();
     if (store.openFiles.some((file) => file.path === change.path)) store.setActiveFile(change.path);
     else store.openFile(change.path, change.path.split(/[/\\]/).pop() || 'file', change.after);
@@ -1834,6 +1950,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
 
   async function openProblem(problem: WorkspaceProblem) {
     setGitComparison(undefined);
+    setReviewPath(undefined);
     await openAt(problem.file, problem.line, problem.column);
   }
 
@@ -2315,7 +2432,7 @@ const composer = (
                         ))}
                       </div>
                     )}
-                    {gitComparison?.path === activeFile.path && <button type="button" onClick={() => setGitComparison(undefined)} className={`${/\.mdx?$/i.test(activeFile.name) ? '' : 'ml-auto'} px-2 text-[11px] text-neutral-400 hover:text-ws-ink`}>Close Git diff</button>}
+                    {activeDiff && <button type="button" onClick={() => { setGitComparison(undefined); setReviewPath(undefined); }} className={`${/\.mdx?$/i.test(activeFile.name) ? '' : 'ml-auto'} px-2 text-[11px] text-neutral-400 hover:text-ws-ink`}>Close diff</button>}
                     {activeFile.isDirty && !activeDiff && (
                                     <span className="ml-auto shrink-0 text-[11px] text-[var(--ws-c8a15a)]">{isSaving ? 'Saving…' : 'M'}</span>
                     )}

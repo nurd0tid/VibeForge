@@ -117,6 +117,7 @@ type EditRequest = { previous: DesignView } & ({ operations: DesignOperation[] }
 
 const propertySideLimits = { min: 208, max: 480, fallback: 240 };
 type PendingImage = { sha256: string; mediaType: string; byteLength: number; name: string; width: number; height: number };
+const ACTIVE_DESIGN_STORAGE_KEY = 'vibeforge-design-active';
 
 
 /**
@@ -197,14 +198,29 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
     queryFn: () => designRequest<BranchInfo | null>({ action: 'branch-info', location: current!.location, id: current!.id }),
     enabled: !!current, retry: false, refetchOnWindowFocus: false,
   });
-  const show = (view: DesignView, location: DesignLocation) => {
+  const show = useCallback((view: DesignView, location: DesignLocation) => {
     const ref = { location: view.location ?? location, id: view.id };
-    queryClient.setQueryData(documentKey(ref), view);
+    try { sessionStorage.setItem(ACTIVE_DESIGN_STORAGE_KEY, JSON.stringify(ref)); } catch { /* storage may be unavailable */ }
+    queryClient.setQueryData(['design', 'document', locationKey(ref.location), ref.id], view);
     void queryClient.invalidateQueries({ queryKey: ['design', 'recent'] });
     setSelected(undefined);
     setActivePage('');
     setCurrent(ref);
-  };
+  }, [queryClient, setSelected]);
+  // Keep the active document through workbench handoffs and full desktop navigations.
+  // The Design Studio still starts at its home screen after an explicit Close design.
+  useEffect(() => {
+    if (current) return;
+    let saved: DesignRef | undefined;
+    try {
+      const parsed = JSON.parse(sessionStorage.getItem(ACTIVE_DESIGN_STORAGE_KEY) || 'null') as Partial<DesignRef> | null;
+      if (parsed?.id && parsed.location && ['library', 'project', 'file'].includes(parsed.location.kind)) saved = parsed as DesignRef;
+    } catch { /* ignore malformed handoff state */ }
+    if (!saved || (saved.location.kind === 'project' && saved.location.path !== projectPath)) return;
+    designRequest<DesignView>({ action: 'open', location: saved.location, id: saved.id }).then((view) => show(view, saved!.location)).catch(() => {
+      try { sessionStorage.removeItem(ACTIVE_DESIGN_STORAGE_KEY); } catch { /* storage may be unavailable */ }
+    });
+  }, [current, projectPath, show]);
   const create = useMutation({
     mutationFn: (label: string) => designRequest<DesignView>({ action: 'create', location: source, name: label }),
     onSuccess: (data) => {
@@ -877,7 +893,11 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
     </div>
   );
   // Reading it again on the next open also brings back the page that was open.
-  const closeDesign = () => { if (current) queryClient.removeQueries({ queryKey: documentKey(current) }); setActivePage(''); setCurrent(null); setSelected(undefined); setNotice(''); };
+  const closeDesign = () => {
+    if (current) queryClient.removeQueries({ queryKey: documentKey(current) });
+    try { sessionStorage.removeItem(ACTIVE_DESIGN_STORAGE_KEY); } catch { /* storage may be unavailable */ }
+    setActivePage(''); setCurrent(null); setSelected(undefined); setNotice('');
+  };
 
   if (!fileData || !page || !current) {
     return (
@@ -919,7 +939,12 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
               <input className={`${inputStyle} flex-1`} placeholder="New design" aria-label="New design name" value={name} onChange={(event) => setName(event.target.value)} maxLength={64} />
               <Button type="submit" variant="outline" size="icon-sm" aria-label="Create design" title={name.trim() ? 'Create design' : 'Enter a name first'} disabled={busy || !name.trim()}><Plus className="size-4" /></Button>
             </form>
-            <DocumentList source={source} projectPath={projectPath} busy={busy} onOpen={(id) => { edit.reset(); create.reset(); setCurrent({ location: source, id }); setActivePage(''); setSelected(undefined); }} />
+            <DocumentList source={source} projectPath={projectPath} busy={busy} onOpen={(id) => {
+              edit.reset(); create.reset();
+              const ref = { location: source, id };
+              try { sessionStorage.setItem(ACTIVE_DESIGN_STORAGE_KEY, JSON.stringify(ref)); } catch { /* storage may be unavailable */ }
+              setCurrent(ref); setActivePage(''); setSelected(undefined);
+            }} />
           </aside>
           {file.isFetching ? <div className="grid flex-1 place-items-center p-5 text-sm text-muted-foreground">Opening design…</div> : (
             <section aria-label="Design home" className="min-h-0 min-w-0 flex-1 overflow-y-auto">
@@ -950,7 +975,12 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
                   {recent.data?.length ? <ul className="divide-y divide-border rounded-md border border-border">{recent.data.map((row) => (
                     <li key={`${locationKey(row.location)}/${row.id}`} className="flex items-center">
                       <button type="button" disabled={busy} className="min-w-0 flex-1 px-3 py-2 text-left hover:bg-muted"
-                        onClick={() => { edit.reset(); setCurrent({ location: row.location, id: row.id }); setActivePage(''); setSelected(undefined); }}>
+                        onClick={() => {
+                          edit.reset();
+                          const ref = { location: row.location, id: row.id };
+                          try { sessionStorage.setItem(ACTIVE_DESIGN_STORAGE_KEY, JSON.stringify(ref)); } catch { /* storage may be unavailable */ }
+                          setCurrent(ref); setActivePage(''); setSelected(undefined);
+                        }}>
                         <span className="block truncate text-sm">{row.name}</span>
                         <span className="block truncate text-xs text-muted-foreground">{row.location.kind === 'library' ? 'Drafts' : row.location.kind === 'project' ? `Project · ${locationLabel(row.location)}` : row.location.path}</span>
                       </button>

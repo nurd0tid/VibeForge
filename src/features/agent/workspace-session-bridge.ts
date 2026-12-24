@@ -46,7 +46,7 @@ export function workspaceSessionToDock(session: ChatSession): AgentSession {
   const wire: KeptMessage[] = session.messages
     .filter((message): message is AiMessage & { role: 'user' | 'assistant' } => message.role === 'user' || message.role === 'assistant')
     .map((message) => ({ role: message.role, content: message.content ?? '' }));
-  return { messages, actions, wire };
+  return { messages, actions, wire, title: session.title };
 }
 
 /** Convert a shared AgentDock session back into the rich Workspace transcript. */
@@ -65,7 +65,7 @@ export function dockSessionToWorkspace(id: string, session: AgentSession, previo
   const firstUser = messages.find((message) => message.role === 'user');
   return {
     id,
-    title: firstUser?.content.slice(0, 60) || previous?.title || 'New Agent',
+    title: session.title || firstUser?.content.slice(0, 60) || previous?.title || 'New Agent',
     messages,
     createdAt: previous?.createdAt ?? new Date().toISOString(),
     planDraft: previous?.planDraft,

@@ -41,7 +41,7 @@ export type DockMessage = {
   reasoning?: string;
 };
 
-export type AgentSession = { messages: DockMessage[]; wire: KeptMessage[]; actions: ActionEntry[] };
+export type AgentSession = { messages: DockMessage[]; wire: KeptMessage[]; actions: ActionEntry[]; title?: string };
 
 const emptySession = (): AgentSession => ({ messages: [], wire: [], actions: [] });
 const MAX_MESSAGES = 60;
@@ -54,6 +54,8 @@ type DockState = {
   providerId: string;
   model: string;
   sessions: Record<string, AgentSession>;
+  /** Sessions in the tab strip. Closed sessions remain in `sessions` as history until explicitly deleted. */
+  openSessionIds: string[];
   /** The conversation selected by every workbench. Workbench tools still follow the active route. */
   activeSessionId: string;
   running: Record<string, boolean>;
@@ -69,6 +71,10 @@ type DockState = {
   clear: (workbench: string) => void;
   newSession: () => string;
   selectSession: (sessionId: string) => void;
+  closeSession: (sessionId: string) => string;
+  reopenSession: (sessionId: string) => void;
+  renameSession: (sessionId: string, title: string) => void;
+  deleteSession: (sessionId: string) => void;
 };
 
 const DEFAULT_SESSION_ID = 'shared-default';
@@ -81,6 +87,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   // Keep one real session in the store so every workbench renders the same
   // tab strip as Workspace even before the first message is sent.
   sessions: { [DEFAULT_SESSION_ID]: emptySession() },
+  openSessionIds: [DEFAULT_SESSION_ID],
   activeSessionId: DEFAULT_SESSION_ID,
   running: {},
   sendingTo: {},
@@ -99,10 +106,38 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   clear: (workbench) => set((state) => ({ sessions: { ...state.sessions, [workbench]: emptySession() } })),
   newSession: () => {
     const sessionId = `session-${crypto.randomUUID()}`;
-    set((state) => ({ activeSessionId: sessionId, sessions: { ...state.sessions, [sessionId]: emptySession() } }));
+    set((state) => ({ activeSessionId: sessionId, openSessionIds: [...state.openSessionIds, sessionId], sessions: { ...state.sessions, [sessionId]: emptySession() } }));
     return sessionId;
   },
-  selectSession: (sessionId) => set((state) => ({ activeSessionId: sessionId, sessions: state.sessions[sessionId] ? state.sessions : { ...state.sessions, [sessionId]: emptySession() } })),
+  selectSession: (sessionId) => set((state) => ({ activeSessionId: sessionId, openSessionIds: state.openSessionIds.includes(sessionId) ? state.openSessionIds : [...state.openSessionIds, sessionId], sessions: state.sessions[sessionId] ? state.sessions : { ...state.sessions, [sessionId]: emptySession() } })),
+  closeSession: (sessionId) => {
+    const state = get();
+    if (state.running[sessionId]) return state.activeSessionId;
+    const remaining = state.openSessionIds.filter((id) => id !== sessionId);
+    if (remaining.length) {
+      const activeSessionId = state.activeSessionId === sessionId ? remaining.at(-1)! : state.activeSessionId;
+      set({ openSessionIds: remaining, activeSessionId });
+      return activeSessionId;
+    }
+    const replacement = `session-${crypto.randomUUID()}`;
+    set((current) => ({ activeSessionId: replacement, openSessionIds: [replacement], sessions: { ...current.sessions, [replacement]: emptySession() } }));
+    return replacement;
+  },
+  reopenSession: (sessionId) => set((state) => state.sessions[sessionId] && !state.openSessionIds.includes(sessionId)
+    ? { openSessionIds: [...state.openSessionIds, sessionId], activeSessionId: sessionId }
+    : { activeSessionId: sessionId }),
+  renameSession: (sessionId, title) => set((state) => ({ sessions: { ...state.sessions, [sessionId]: { ...(state.sessions[sessionId] ?? emptySession()), title: title.trim().slice(0, 80) } } })),
+  deleteSession: (sessionId) => set((state) => {
+    if (state.running[sessionId]) return state;
+    const sessions = { ...state.sessions };
+    delete sessions[sessionId];
+    const openSessionIds = state.openSessionIds.filter((id) => id !== sessionId);
+    const activeSessionId = state.activeSessionId === sessionId ? (openSessionIds.at(-1) ?? DEFAULT_SESSION_ID) : state.activeSessionId;
+    if (!sessions[DEFAULT_SESSION_ID]) sessions[DEFAULT_SESSION_ID] = emptySession();
+    if (!openSessionIds.length) openSessionIds.push(activeSessionId);
+    if (!sessions[activeSessionId]) sessions[activeSessionId] = emptySession();
+    return { sessions, openSessionIds, activeSessionId };
+  }),
 }), {
   name: 'vibeforge-agent-dock',
   version: 1,
@@ -110,7 +145,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   // Running flags and pending approvals belong to this window only; a reload ends any turn.
   // Attachment bytes are not written to storage: after a reload the transcript keeps their names only.
   partialize: (state) => ({
-    open: state.open, chatMode: state.chatMode, providerId: state.providerId, model: state.model, activeSessionId: state.activeSessionId,
+    open: state.open, chatMode: state.chatMode, providerId: state.providerId, model: state.model, activeSessionId: state.activeSessionId, openSessionIds: state.openSessionIds,
     sessions: Object.fromEntries(Object.entries(state.sessions).map(([key, session]) => [key, {
       ...session,
       messages: session.messages.map((message) => message.attachments ? { ...message, attachments: message.attachments.map((meta) => ({ ...meta, preview: undefined })) } : message),
@@ -136,7 +171,10 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
         }
         : emptySession();
     }
-    return { ...current, ...saved, activeSessionId, sessions };
+    const savedOpen = Array.isArray(saved.openSessionIds) ? saved.openSessionIds.filter((id): id is string => typeof id === 'string' && Boolean(sessions[id])) : Object.keys(sessions);
+    const openSessionIds = savedOpen.length ? savedOpen : [DEFAULT_SESSION_ID];
+    const nextActive = openSessionIds.includes(activeSessionId) ? activeSessionId : openSessionIds.at(-1)!;
+    return { ...current, ...saved, activeSessionId: nextActive, openSessionIds, sessions };
   },
 }));
 

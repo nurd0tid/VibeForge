@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEv
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clipboard, LoaderCircle, OctagonX, Plus, Send, ShieldAlert, Square, Undo2, X } from 'lucide-react';
+import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clipboard, History, LoaderCircle, OctagonX, Pencil, Plus, RotateCcw, Send, ShieldAlert, Square, Trash2, Undo2, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '@/components/common/markdown';
@@ -143,10 +143,12 @@ function Message({ message, actions, sessionKey }: { message: DockMessage; actio
 }
 
 function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
-  const { chatMode, setChatMode, providerId, model, setProvider, setModel, setOpen, activeSessionId, newSession, selectSession } = useAgentDock();
+  const { chatMode, setChatMode, providerId, model, setProvider, setModel, setOpen, activeSessionId, newSession, selectSession, closeSession, reopenSession, renameSession, deleteSession } = useAgentDock();
   const session = useAgentDock((state) => state.sessions[state.activeSessionId]);
   const sessionMap = useAgentDock((state) => state.sessions);
-  const sessionIds = Object.keys(sessionMap);
+  const openSessionIds = useAgentDock((state) => state.openSessionIds);
+  const sessionIds = openSessionIds.filter((id) => Boolean(sessionMap[id]));
+  const closedSessionIds = Object.keys(sessionMap).filter((id) => !openSessionIds.includes(id));
   const running = useAgentDock((state) => Boolean(state.running[state.activeSessionId]));
   const approvalMode = useWorkspaceStore((state) => state.approvalMode);
   const setApprovalMode = useWorkspaceStore((state) => state.setApprovalMode);
@@ -154,8 +156,11 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const toolCount = registered?.tools().length ?? 0;
   const [input, setInput] = useState('');
   const [handoffPrompt, setHandoffPrompt] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
   const handoffConsumed = useRef('');
   const list = useRef<HTMLOListElement>(null);
+  const tabStrip = useRef<HTMLDivElement>(null);
+  const tabDrag = useRef<{ x: number; scrollLeft: number } | null>(null);
   const draft = useAttachmentDraft();
   // Attachments the workbench handed over after the user approved them (for example a redacted Docker log excerpt).
   const handedOver = useAttachmentHandoff((state) => state.pending[workbench.id]?.length ?? 0);
@@ -262,22 +267,45 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
           </div>
         ) : (
           <>
-            <div className="flex h-9 shrink-0 border-b border-ws-ink/[0.06] bg-[var(--ws-181818)]">
-              <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto scrollbar-none" aria-label="Agent sessions">
+            <div className="relative flex h-9 shrink-0 border-b border-ws-ink/[0.06] bg-[var(--ws-181818)]">
+              <div ref={tabStrip} className="flex min-w-0 flex-1 touch-pan-x items-stretch overflow-x-auto overscroll-x-contain" aria-label="Agent sessions"
+                onWheel={(event) => { if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && tabStrip.current) tabStrip.current.scrollLeft += event.deltaY; }}
+                onPointerDown={(event) => { if (event.button === 0 && tabStrip.current) { tabDrag.current = { x: event.clientX, scrollLeft: tabStrip.current.scrollLeft }; tabStrip.current.setPointerCapture(event.pointerId); } }}
+                onPointerMove={(event) => { if (tabDrag.current && tabStrip.current) tabStrip.current.scrollLeft = tabDrag.current.scrollLeft - (event.clientX - tabDrag.current.x); }}
+                onPointerUp={(event) => { tabDrag.current = null; tabStrip.current?.releasePointerCapture(event.pointerId); }}
+                onPointerCancel={() => { tabDrag.current = null; }}>
                 {sessionIds.map((id, index) => {
                   const activeSession = sessionMap[id];
                   const firstPrompt = activeSession?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' ');
-                  const title = firstPrompt ? firstPrompt.slice(0, 28) : (id === 'shared-default' ? 'New Agent' : `Session ${index}`);
+                  const title = activeSession?.title || (firstPrompt ? firstPrompt.slice(0, 28) : (id === 'shared-default' ? 'New Agent' : `Session ${index}`));
                   const active = id === activeSessionId;
-                  return <button key={id} type="button" data-agent-session-tab={id} className={`flex w-[168px] shrink-0 items-center gap-1.5 border-r border-ws-ink/[0.06] px-3 text-left text-[13px] ${active ? 'bg-[var(--ws-1c1c1c)] text-[var(--ws-f3f3f3)]' : 'text-[var(--ws-8d8d8d)] hover:text-[var(--ws-d0d0d0)]'}`} aria-pressed={active} onClick={() => selectSession(id)}>
-                    {active && running && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-[var(--ws-4c8dff)]" />}
-                    <span className="truncate">{title || 'New Agent'}</span>
-                  </button>;
+                  return <div key={id} data-agent-session-tab={id} className={`group flex w-[168px] shrink-0 items-center border-r border-ws-ink/[0.06] text-[13px] ${active ? 'bg-[var(--ws-1c1c1c)] text-[var(--ws-f3f3f3)]' : 'text-[var(--ws-8d8d8d)] hover:text-[var(--ws-d0d0d0)]'}`}>
+                    <button type="button" className="min-w-0 flex-1 truncate px-3 text-left" aria-label={`Open session ${title}`} aria-pressed={active}
+                      onDoubleClick={() => {
+                        const next = window.prompt('Rename session', title);
+                        if (next?.trim()) renameSession(id, next);
+                      }} onClick={() => selectSession(id)}>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {active && running ? <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-[var(--ws-4c8dff)]" /> : null}
+                        <span className="truncate">{title || 'New Agent'}</span>
+                      </span>
+                    </button>
+                    <button type="button" className="mr-1 hidden size-6 shrink-0 items-center justify-center rounded text-[var(--ws-8a8a8a)] hover:bg-ws-ink/10 hover:text-ws-ink group-hover:flex" aria-label={`Close session ${title}`} title="Close session (keeps it in history)" disabled={Boolean(useAgentDock.getState().running[id])} onClick={() => closeSession(id)}><X className="size-3" /></button>
+                  </div>;
                 })}
               </div>
+              <button type="button" className={`flex size-9 shrink-0 items-center justify-center border-l border-ws-ink/[0.06] ${historyOpen ? 'bg-[var(--ws-2a2a2a)] text-ws-ink' : 'text-[var(--ws-9a9a9a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink'}`} aria-label="Session history" title="Session history" onClick={() => setHistoryOpen((open) => !open)}><History className="size-3.5" /></button>
               <button type="button" title="New agent" aria-label="New agent session" disabled={running} onClick={() => newSession()} className="flex size-9 shrink-0 items-center justify-center border-l border-ws-ink/[0.06] text-[var(--ws-9a9a9a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink disabled:opacity-40">
                 <Plus className="size-3.5" />
               </button>
+              {historyOpen && <div role="dialog" aria-label="Session history" className="absolute right-0 top-full z-[250] w-80 max-w-[calc(100vw-1rem)] rounded-b-lg border border-ws-ink/10 bg-[var(--ws-242424)] p-2 shadow-2xl">
+                <div className="mb-1 flex items-center justify-between px-1"><span className="text-[11px] font-medium uppercase tracking-wide text-[var(--ws-8a8a8a)]">Closed sessions</span><button type="button" aria-label="Close session history" onClick={() => setHistoryOpen(false)}><X className="size-3" /></button></div>
+                {closedSessionIds.length ? <ul className="max-h-64 space-y-1 overflow-y-auto">{closedSessionIds.map((id) => {
+                  const stored = sessionMap[id]; const firstPrompt = stored?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' '); const title = stored?.title || firstPrompt?.slice(0, 40) || 'New Agent';
+                  return <li key={id} className="flex items-center gap-1 rounded px-1 py-1 hover:bg-ws-ink/[0.06]"><span className="min-w-0 flex-1 truncate text-[12px]" title={title}>{title}</span><button type="button" aria-label={`Rename session ${title}`} title="Rename" onClick={() => { const next = window.prompt('Rename session', title); if (next?.trim()) renameSession(id, next); }}><Pencil className="size-3" /></button><button type="button" aria-label={`Reopen session ${title}`} title="Reopen" onClick={() => { reopenSession(id); setHistoryOpen(false); }}><RotateCcw className="size-3" /></button><button type="button" aria-label={`Delete session ${title}`} title="Delete permanently" onClick={() => { if (window.confirm(`Delete “${title}” permanently?`)) deleteSession(id); }}><Trash2 className="size-3 text-[var(--ws-ffb4ab)]" /></button></li>;
+                })}</ul> : <p className="px-1 py-3 text-[12px] text-[var(--ws-8a8a8a)]">No closed sessions.</p>}
+                <p className="mt-2 border-t border-ws-ink/10 px-1 pt-2 text-[11px] text-[var(--ws-6e6e6e)]">Closing a tab keeps its conversation here. Delete removes it permanently.</p>
+              </div>}
             </div>
             <div className="space-y-2 border-b border-ws-ink/[0.06] bg-[var(--ws-1c1c1c)] px-3 py-2 text-xs">
               <div className="flex items-center gap-1.5">

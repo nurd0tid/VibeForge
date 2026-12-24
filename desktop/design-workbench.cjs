@@ -560,8 +560,10 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
     }
     const spot = { x: Number.isFinite(at?.x) ? at.x : 0, y: Number.isFinite(at?.y) ? at.y : 0 };
     const origin = { x: Number.isFinite(request.origin?.x) ? request.origin.x : 0, y: Number.isFinite(request.origin?.y) ? request.origin.y : 0 };
-    const image = clipboard.readImage();
-    const text = clipboard.readText();
+    // Some automation and older packaged preload bridges expose text-only clipboard access. Pasting text must
+    // remain a valid operation in that environment; an absent readImage is simply treated as no image.
+    const image = typeof clipboard.readImage === 'function' ? clipboard.readImage() : null;
+    const text = typeof clipboard.readText === 'function' ? clipboard.readText() : '';
     let clip = copied && text === copied.marker && (text || !image) ? copied : undefined;
     const images = new Map(clip?.images);
     let positions;

@@ -4,6 +4,14 @@ History only. The current state and next work are in [NEXT_ACTION.md](NEXT_ACTIO
 
 This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
 
+### 25 December 2026 — Codex Windows Design Studio GUI E2E and shared-session pass
+
+- Ran a real Desktop GUI E2E against the imported `.fig` fixture in Design Studio. Import completed with 4 pages, 1,160 layers, 76 components, 75 instances and the expected fidelity/font warnings. The agent read the imported layer structure through the Design Studio tools and returned headings, bullets, a table, blockquote and fenced code with working Copy controls.
+- The requested design-to-code handoff exposed two real issues: the packaged Design Studio clipboard bridge could call a missing `readImage` function, and a handoff opened Workspace without an active project and left the prompt stranded in the URL. The clipboard path now treats image access as optional, and Workspace now consumes the handoff with a clear open-project status instead of silently doing nothing.
+- Agent session tabs now support horizontal wheel scrolling and pointer dragging, visible hover-close (close keeps history), double-click rename, and a History overlay with reopen, rename and permanent delete actions. Renamed titles are preserved when the shared session is converted between AgentDock and Workspace.
+- Dialog overlays now render above capability popovers, preventing the Verify capabilities dialog from appearing underneath the provider modal.
+- Verification: full serial suite 742 total, 726 passed, 0 failed, 16 skipped; typecheck passed; lint passed with 0 errors and 5 existing warnings; production build generated 75/75 pages; `git diff --check` passed. The GUI E2E also confirmed that actual file creation requires a project to be open; no project files were fabricated when the app was on Workspace home.
+
 ### 22 December 2026 — Codex Windows global agent and transcript formatting pass
 
 - Unified the user-visible transcript formatting across AgentDock and Code Workspace. Both surfaces now remove complete and shorthand XML tool envelopes before rendering, normalize excess blank lines, render Markdown/GFM through the same component map, and add a Copy action for assistant replies, tool results and fenced code blocks.

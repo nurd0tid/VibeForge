@@ -1741,6 +1741,13 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     const timer = window.setTimeout(() => sendHandoffPrompt(handoffPrompt), 300);
     return () => window.clearTimeout(timer);
   }, [handoffPrompt, projectPath, effectiveProviderId, isAgentRunning]);
+  useEffect(() => {
+    if (!handoffPrompt || projectPath || handoffConsumedRef.current === handoffPrompt) return;
+    handoffConsumedRef.current = handoffPrompt;
+    window.history.replaceState(null, '', '/workspace');
+    setAgentStatusText('Open a project folder to continue the handoff from the other workbench.');
+    setChatOpen(true);
+  }, [handoffPrompt, projectPath, setAgentStatusText]);
   // Latest-callback ref: a finished turn sends its follow-up with the current handler (updated after every render).
   useEffect(() => {
     sendFollowUpRef.current = (text) => { void handleSendAiMessage(text); };

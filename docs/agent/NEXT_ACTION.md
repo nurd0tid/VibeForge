@@ -2,6 +2,13 @@
 
 The single current state record until final acceptance. Requirements come from the [Revision 4 contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md). Row status is in the [ledger JSON](../overview/FEATURE_PARITY_LEDGER.json). [SESSION.md](SESSION.md) is history only.
 
+## Latest Windows GUI acceptance slice — 25 December 2026
+
+- Design Studio `.fig` import and agent inspection were run against the real Desktop app. The imported fixture loaded successfully and the agent used Design Studio read tools to summarize the imported pages/layers with clean Markdown formatting and Copy controls.
+- Shared AgentDock session management now has scrollable/draggable tabs, close-with-history, rename, reopen and delete semantics. Explicit session titles are preserved across the AgentDock/Workspace bridge. Capability verification dialogs have a higher overlay layer than provider popovers.
+- The Design-to-Workspace handoff now reports an actionable open-project status when Workspace has no active folder; it no longer leaves an unconsumed `agentPrompt` silently in the URL. The packaged clipboard bridge accepts text-only automation/preload environments without calling an unavailable image API.
+- Gates are green: `pnpm test` 742 total (726 passed, 0 failed, 16 skipped), typecheck passed, lint 0 errors/5 existing warnings, and production build 75/75 pages. The real GUI run confirmed that file-generation handoff must have an active project folder; no files were written to an unspecified project.
+
 ## Working mode (owner, 19 December 2026)
 
 This section overrides the continuous-execution rules in other documents.

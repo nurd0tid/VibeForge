@@ -525,6 +525,9 @@ pub struct Gradient {
     /// Radial and diamond: horizontal and vertical radii as fractions of the box; absent means half of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<[f64; 2]>,
+    /// Figma's normalized gradient handles: start, end and the perpendicular axis handle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handles: Option<[[f64; 2]; 3]>,
 }
 
 /// A drop shadow cast by the layer's shape, or an inner shadow cast inside it.
@@ -653,6 +656,30 @@ pub enum StyleValue {
         letter_spacing: f64,
         #[serde(default)]
         paragraph_spacing: f64,
+    },
+    Stroke {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke: Option<String>,
+        #[serde(default)]
+        stroke_width: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke_weights: Option<[f64; 4]>,
+        #[serde(default)]
+        stroke_align: StrokeAlign,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke_join: Option<StrokeJoin>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke_cap: Option<StrokeCap>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        dash: Vec<f64>,
+    },
+    Effect {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        shadows: Vec<Shadow>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        blur: f64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        background_blur: f64,
     },
 }
 
@@ -906,10 +933,13 @@ impl Node {
             flip_y: false,
             corner_radius: 0.0,
             corner_radii: None,
+            corner_smoothing: 0.0,
             lock_aspect_ratio: false,
             clips_content: false,
             stroke: None,
             stroke_width: 0.0,
+            stroke_weights: None,
+            stroke_style: None,
             font_size: None,
             font_weight: None,
             text_align: None,
@@ -964,6 +994,7 @@ impl Node {
             annotations: Vec::new(),
             mask_type: None,
             background_blur: 0.0,
+            effect_style: None,
             layout_grids: Vec::new(),
             extra_fills: Vec::new(),
             image_crop: None,
@@ -1064,6 +1095,9 @@ pub struct Node {
     /// Independent radii, clockwise from the top left corner. They replace `corner_radius`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner_radii: Option<[f64; 4]>,
+    /// Figma corner smoothing, from 0 (round) to 1 (maximum smoothing).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub corner_smoothing: f64,
     /// The editor keeps the width to height ratio when one of them changes.
     #[serde(default, skip_serializing_if = "is_false")]
     pub lock_aspect_ratio: bool,
@@ -1074,6 +1108,12 @@ pub struct Node {
     pub stroke: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub stroke_width: f64,
+    /// Independent border widths in top, right, bottom, left order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weights: Option<[f64; 4]>,
+    /// The shared stroke style this layer follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_style: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1218,6 +1258,9 @@ pub struct Node {
     /// Blur of whatever lies behind the layer, inside its shape.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub background_blur: f64,
+    /// The shared effect style this layer follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect_style: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layout_grids: Vec<LayoutGrid>,
     /// Fills above the base fill, bottom to top.
@@ -1303,12 +1346,17 @@ pub struct SceneNode<'a> {
     pub corner_radius: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub corner_radii: Option<[f64; 4]>,
+    pub corner_smoothing: f64,
     #[serde(skip_serializing_if = "is_false")]
     pub lock_aspect_ratio: bool,
     pub clips_content: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stroke: Option<&'a str>,
     pub stroke_width: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_weights: Option<[f64; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_style: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1406,6 +1454,8 @@ pub struct SceneNode<'a> {
     pub mask_type: Option<MaskType>,
     #[serde(skip_serializing_if = "is_zero")]
     pub background_blur: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect_style: Option<&'a str>,
     #[serde(skip_serializing_if = "<[LayoutGrid]>::is_empty")]
     pub layout_grids: &'a [LayoutGrid],
     #[serde(skip_serializing_if = "<[Paint]>::is_empty")]

@@ -220,8 +220,9 @@ export type FileTreeMenuActions = {
  * The Explorer's right-click menu (shared ContextMenu: portalled, keyboard navigable, kept in the viewport). One menu
  * serves the whole tree: it acts on the row that was right-clicked, or on the project folder for the empty area.
  */
-export function FileTreeContextMenu({ root, actions, className, children }: { root: string; actions: FileTreeMenuActions; className?: string; children: React.ReactNode }) {
-  const [target, setTarget] = useState<{ path: string; isDir: boolean; isRoot: boolean }>({ path: root, isDir: true, isRoot: true });
+export function FileTreeContextMenu({ root, rootForPath, actions, className, children }: { root: string; rootForPath?: (path: string) => string; actions: FileTreeMenuActions; className?: string; children: React.ReactNode }) {
+  const resolveRoot = (path: string) => rootForPath?.(path) || root;
+  const [target, setTarget] = useState<{ path: string; root: string; isDir: boolean; isRoot: boolean }>({ path: root, root, isDir: true, isRoot: true });
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -235,7 +236,9 @@ export function FileTreeContextMenu({ root, actions, className, children }: { ro
         onContextMenu={(event: React.MouseEvent) => {
           const row = (event.target as HTMLElement).closest<HTMLElement>('[data-tree-path]');
           const path = row?.dataset.treePath;
-          setTarget(path ? { path, isDir: row?.dataset.treeDir === 'true', isRoot: false } : { path: root, isDir: true, isRoot: true });
+          if (!path) { setTarget({ path: root, root, isDir: true, isRoot: true }); return; }
+          const targetRoot = resolveRoot(path);
+          setTarget({ path, root: targetRoot, isDir: row?.dataset.treeDir === 'true', isRoot: path === targetRoot });
         }}
       >
         {children}
@@ -245,7 +248,7 @@ export function FileTreeContextMenu({ root, actions, className, children }: { ro
         {target.isDir && <ContextMenuItem onClick={() => actions.newEntry(target.path, 'folder')}>New Folder…</ContextMenuItem>}
         {target.isDir && <ContextMenuSeparator />}
         <ContextMenuItem onClick={() => actions.copyPath(target.path)}>Copy Path</ContextMenuItem>
-        {!target.isRoot && <ContextMenuItem onClick={() => actions.copyPath(root && target.path.startsWith(root) ? target.path.slice(root.length).replace(/^[\\/]/, '') : target.path)}>Copy Relative Path</ContextMenuItem>}
+        {!target.isRoot && <ContextMenuItem onClick={() => actions.copyPath(target.path.startsWith(target.root) ? target.path.slice(target.root.length).replace(/^[\\/]/, '') : target.path)}>Copy Relative Path</ContextMenuItem>}
         {!target.isRoot && (
           <>
             <ContextMenuSeparator />

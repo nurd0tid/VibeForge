@@ -16,17 +16,17 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 // Properties an instance layer can override (must match crates/visual-core/src/components.rs PROPERTIES).
 const PROPERTIES = ['name', 'x', 'y', 'width', 'height', 'fill', 'text', 'assetId', 'visible', 'opacity', 'rotation', 'flipX', 'flipY',
-  'cornerRadius', 'cornerRadii', 'lockAspectRatio', 'clipsContent', 'stroke', 'strokeWidth', 'fontSize', 'fontWeight', 'textAlign', 'fontFamily', 'lineHeight',
+  'cornerRadius', 'cornerRadii', 'cornerSmoothing', 'lockAspectRatio', 'clipsContent', 'stroke', 'strokeWidth', 'strokeWeights', 'fontSize', 'fontWeight', 'textAlign', 'fontFamily', 'lineHeight',
   'pointCount', 'innerRadius', 'endArrow', 'path', 'closed', 'gradient', 'shadows', 'dash', 'layout', 'horizontalSizing',
   'verticalSizing', 'layoutAbsolute', 'constraints', 'textCase', 'textResize', 'maskType', 'backgroundBlur', 'layoutGrids', 'extraFills',
-  'imageCrop', 'fillStyle', 'textStyle', 'textPath', 'strokeAlign', 'strokeJoin', 'strokeCap', 'blendMode', 'blur', 'letterSpacing', 'paragraphSpacing',
+  'imageCrop', 'fillStyle', 'strokeStyle', 'effectStyle', 'textStyle', 'textPath', 'strokeAlign', 'strokeJoin', 'strokeCap', 'blendMode', 'blur', 'letterSpacing', 'paragraphSpacing',
   'maxLines', 'booleanOperation', 'contours', 'branches', 'fillRule', 'isMask', 'textRanges'];
 const DEFAULTS = {
   strokeAlign: 'center', blendMode: 'normal', blur: 0, letterSpacing: 0, paragraphSpacing: 0, contours: [], branches: [], isMask: false, textRanges: [],
   constraints: null, textCase: null, textResize: null, maskType: null, backgroundBlur: 0, layoutGrids: null, extraFills: [],
-  fill: null, text: null, assetId: null, visible: true, opacity: 1, rotation: 0, flipX: false, flipY: false, cornerRadius: 0, cornerRadii: null, lockAspectRatio: false,
-  clipsContent: false, stroke: null, strokeWidth: 0, fontSize: null, fontWeight: null, textAlign: null, fontFamily: null,
-  lineHeight: null, pointCount: null, innerRadius: null, endArrow: false, path: [], closed: false, gradient: null, shadows: [],
+  fill: null, text: null, assetId: null, visible: true, opacity: 1, rotation: 0, flipX: false, flipY: false, cornerRadius: 0, cornerRadii: null, cornerSmoothing: 0, lockAspectRatio: false,
+  clipsContent: false, stroke: null, strokeWidth: 0, strokeWeights: null, fontSize: null, fontWeight: null, textAlign: null, fontFamily: null,
+  lineHeight: null, pointCount: null, innerRadius: null, endArrow: false, path: [], closed: false, gradient: null, shadows: [], strokeStyle: null, effectStyle: null,
   dash: [], layout: null, horizontalSizing: 'fixed', verticalSizing: 'fixed', layoutAbsolute: false,
 };
 
@@ -45,13 +45,13 @@ const IGNORED = new Set(['guid', 'phase', 'parentIndex', 'type', 'derivedTextDat
 // Fields this importer maps to the VibeForge model (approximations are reported where they happen).
 const MAPPED = new Set(['proportionsConstrained', 'name', 'visible', 'locked', 'opacity', 'size', 'transform', 'fillPaints', 'strokePaints', 'strokeWeight', 'strokeAlign',
   'strokeCap', 'dashPattern', 'cornerRadius', 'rectangleTopLeftCornerRadius', 'rectangleTopRightCornerRadius', 'rectangleBottomLeftCornerRadius',
-  'rectangleBottomRightCornerRadius', 'rectangleCornerRadiiIndependent', 'rectangleCornerToolIndependent', 'effects', 'blendMode',
+  'rectangleBottomRightCornerRadius', 'rectangleCornerRadiiIndependent', 'rectangleCornerToolIndependent', 'cornerSmoothing', 'borderTopWeight', 'borderRightWeight', 'borderBottomWeight', 'borderLeftWeight', 'borderStrokeWeights', 'borderStrokeWeightsIndependent', 'effects', 'blendMode',
   'frameMaskDisabled', 'resizeToFit', 'stackMode', 'stackSpacing', 'stackHorizontalPadding', 'stackVerticalPadding', 'stackPaddingRight',
   'stackPaddingBottom', 'stackPrimarySizing', 'stackCounterSizing', 'stackPrimaryAlignItems', 'stackCounterAlignItems', 'stackChildPrimaryGrow',
-  'stackChildAlignSelf', 'stackPositioning', 'stackWrap', 'stackCounterSpacing', 'fontSize', 'fontName', 'lineHeight', 'textAlignHorizontal', 'textData', 'textAutoResize',
+  'stackChildAlignSelf', 'stackPositioning', 'stackWrap', 'stackCounterSpacing', 'fontSize', 'fontName', 'lineHeight', 'textAlignHorizontal', 'textData', 'textAutoResize', 'textTracking',
   'letterSpacing', 'vectorData', 'textPathStart', 'count', 'starInnerScale', 'arcData', 'symbolData', 'booleanOperation', 'mask', 'horizontalConstraint',
   'verticalConstraint', 'backgroundColor', 'isStateGroup', 'overriddenSymbolID', 'textCase', 'maskType', 'layoutGrids',
-  'styleIdForFill', 'styleIdForText', 'paragraphSpacing', 'gridRows', 'gridColumns', 'gridRowGap', 'gridColumnGap', 'gridRowsSizing', 'gridColumnsSizing',
+  'styleIdForFill', 'styleIdForStrokeFill', 'styleIdForEffect', 'styleIdForText', 'paragraphSpacing', 'gridRows', 'gridColumns', 'gridRowGap', 'gridColumnGap', 'gridRowsSizing', 'gridColumnsSizing',
   'prototypeInteractions', 'transitionNodeID', 'transitionType', 'transitionDuration', 'easingType', 'interactionType', 'prototypeStartingPoint']);
 // Document-level records that are not layers: summarised in the import report instead of drawn.
 const NOT_LAYERS = new Set(['VARIABLE', 'VARIABLE_SET', 'VARIABLE_OVERRIDE', 'CODE_LIBRARY', 'CODE_FILE', 'MANAGED_STRING']);
@@ -66,9 +66,9 @@ function keptFields(code) {
   if (family === 'stroke') return ['strokePaints', 'strokeWeight', 'strokeAlign', 'strokeCap', 'dashPattern', 'borderTopWeight', 'borderRightWeight', 'borderBottomWeight', 'borderLeftWeight', 'borderStrokeWeightsIndependent'];
   if (family === 'effect') return ['effects'];
   if (code === 'text.path') return ['textData', 'vectorData', 'textPathStart'];
-  if (family === 'text') return ['textData', 'letterSpacing', 'textCase', 'textDecoration', 'textAlignHorizontal', 'textAlignVertical', 'fontName'];
+  if (family === 'text') return ['textData', 'letterSpacing', 'textTracking', 'textCase', 'textDecoration', 'textAlignHorizontal', 'textAlignVertical', 'fontName'];
   if (code === 'layout.constraints') return ['horizontalConstraint', 'verticalConstraint'];
-  if (family === 'style') return ['styleIdForFill', 'styleIdForText'];
+  if (family === 'style') return ['styleIdForFill', 'styleIdForStrokeFill', 'styleIdForEffect', 'styleIdForText'];
   if (code === 'layout.grid') return ['stackMode', 'gridRows', 'gridColumns', 'gridRowGap', 'gridColumnGap', 'gridRowsSizing', 'gridColumnsSizing'];
   if (family === 'layout') return ['stackMode', 'stackPrimaryAlignItems', 'stackCounterAlignItems', 'stackChildAlignSelf', 'stackWrap', 'stackCounterSpacing'];
   if (code === 'shape.cornerRadius') return ['cornerRadius'];
@@ -581,9 +581,20 @@ function mapFigma(opened, source = {}) {
       if (stops.length > 16) { report('approximated', 'fill.gradientStops', 'Gradient has more than 16 stops; extra stops were dropped from the editable gradient.', record); stops = stops.slice(0, 16); }
       if (stops.length === 1) stops = [stops[0], { ...stops[0], position: 1 }];
       if (stops.length < 2) return;
+      const gradientHandles = () => {
+        const raw = Array.isArray(paint.gradientHandlePositions) ? paint.gradientHandlePositions : null;
+        if (raw?.length >= 3 && raw.slice(0, 3).every((point) => Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y)))) {
+          return raw.slice(0, 3).map((point) => [round(Number(point.x)), round(Number(point.y))]);
+        }
+        const m = paint.transform;
+        if (![m?.m00, m?.m01, m?.m02, m?.m10, m?.m11, m?.m12].every(Number.isFinite)) return null;
+        const point = (x, y) => [round(m.m00 * x + m.m01 * y + m.m02), round(m.m10 * x + m.m11 * y + m.m12)];
+        return [point(0, 0), point(1, 0), point(0, 1)];
+      };
       if (paint.type === 'GRADIENT_LINEAR') {
-        out.gradient = { angle: gradientAngle(paint, out.width || 1, out.height || 1), stops };
-        report('approximated', 'fill.gradientHandles', 'Linear gradient imported by its angle; handle positions are approximated across the layer box.', record);
+        const handles = gradientHandles();
+        out.gradient = { angle: gradientAngle(paint, out.width || 1, out.height || 1), stops, ...(handles ? { handles } : {}) };
+        if (!handles) report('approximated', 'fill.gradientHandles', 'Linear gradient handle positions could not be read; its angle is used across the layer box.', record);
       } else {
         const kind = { GRADIENT_RADIAL: 'radial', GRADIENT_ANGULAR: 'angular', GRADIENT_DIAMOND: 'diamond' }[paint.type];
         if (kind) {
@@ -657,6 +668,18 @@ function mapFigma(opened, source = {}) {
       report('approximated', 'stroke.paintType', `${paint.type} stroke shown as a solid color (its first color).`, record);
     } else { report('unsupported', 'stroke.paintType', `${paint.type} strokes are not supported yet.`, record); return; }
     out.strokeWidth = Math.min(1000, weight);
+    const rawWeights = fig.borderStrokeWeights ?? fig.strokeWeights ?? (fig.borderTopWeight !== undefined || fig.borderRightWeight !== undefined || fig.borderBottomWeight !== undefined || fig.borderLeftWeight !== undefined
+      ? { top: fig.borderTopWeight, right: fig.borderRightWeight, bottom: fig.borderBottomWeight, left: fig.borderLeftWeight }
+      : null);
+    const sideWeights = Array.isArray(rawWeights)
+      ? rawWeights
+      : rawWeights && typeof rawWeights === 'object'
+        ? [rawWeights.top, rawWeights.right, rawWeights.bottom, rawWeights.left]
+        : null;
+    if (fig.borderStrokeWeightsIndependent && sideWeights?.length === 4 && sideWeights.every((value) => Number.isFinite(Number(value)))) {
+      out.strokeWeights = sideWeights.map((value) => Math.min(1000, Math.max(0, finite(value, weight))));
+      out.strokeWidth = Math.max(...out.strokeWeights);
+    }
     if (fig.strokeAlign === 'INSIDE' || fig.strokeAlign === 'OUTSIDE') {
       if (kind === 'line') report('approximated', 'stroke.align', `A line's stroke is centered; ${fig.strokeAlign.toLowerCase()} alignment was dropped.`, record);
       else out.strokeAlign = fig.strokeAlign.toLowerCase();
@@ -665,7 +688,7 @@ function mapFigma(opened, source = {}) {
     if (join) out.strokeJoin = join;
     const cap = { NONE: 'none', ROUND: 'round', SQUARE: 'square' }[fig.strokeCap];
     if (cap && kind !== 'text') out.strokeCap = cap;
-    if (fig.borderStrokeWeightsIndependent) report('approximated', 'stroke.independentWeights', 'Per-side stroke weights are drawn with one weight.', record);
+    else if (fig.borderStrokeWeightsIndependent) report('approximated', 'stroke.independentWeights', 'Figma supplied independent border weights without readable side values; the uniform stroke weight is used.', record);
     if (Array.isArray(fig.dashPattern) && fig.dashPattern.length && kind !== 'group') {
       const dash = fig.dashPattern.slice(0, 8).map((length) => Math.min(1000, Math.max(0.01, finite(length, 1))));
       if (fig.dashPattern.some((length) => !(length > 0))) report('approximated', 'stroke.dashZero', 'Zero-length dashes are drawn as 0.01 px dashes.', record);
@@ -734,7 +757,10 @@ function mapFigma(opened, source = {}) {
     if (fig.textAlignHorizontal === 'JUSTIFIED') report('approximated', 'text.justified', 'Justified text is drawn left aligned.', record);
     if (fig.textAlignVertical && fig.textAlignVertical !== 'TOP') report('approximated', 'text.verticalAlign', `Vertical text alignment ${fig.textAlignVertical.toLowerCase()} is drawn top aligned.`, record);
     const spacing = (value, fontSize) => (value && Number.isFinite(value.value) ? (value.units === 'PERCENT' ? (value.value / 100) * fontSize : value.value) : 0);
-    const letterSpacing = spacing(fig.letterSpacing, size);
+    const tracking = typeof fig.textTracking === 'number' && Number.isFinite(fig.textTracking)
+      ? fig.textTracking
+      : spacing(fig.textTracking, size);
+    const letterSpacing = tracking || spacing(fig.letterSpacing, size);
     const paragraphSpacing = finite(fig.paragraphSpacing);
     if (paragraphSpacing > 0) out.paragraphSpacing = round(Math.min(1000, paragraphSpacing));
     if (letterSpacing) out.letterSpacing = round(Math.max(-1000, Math.min(1000, letterSpacing)));
@@ -824,6 +850,19 @@ function mapFigma(opened, source = {}) {
         const font = fonts.get(out.fontFamily ?? '(default)');
         if (font && --font.layers === 0) fonts.delete(font.family);
         value = { type: 'text', ...textStyleOf(out) };
+      } else if (fig.styleType === 'STROKE') {
+        const out = { width: 100, height: 100 };
+        const paints = fig.strokePaints ?? fig.fillPaints;
+        applyStroke(out, { ...fig, strokePaints: paints }, 'rectangle', {});
+        if (out.stroke || out.strokeWeights || out.strokeWidth) {
+          value = { type: 'stroke', ...(out.stroke ? { stroke: out.stroke } : {}), strokeWidth: out.strokeWidth ?? 0, ...(out.strokeWeights ? { strokeWeights: out.strokeWeights } : {}), ...(out.strokeAlign ? { strokeAlign: out.strokeAlign } : {}), ...(out.strokeJoin ? { strokeJoin: out.strokeJoin } : {}), ...(out.strokeCap ? { strokeCap: out.strokeCap } : {}), dash: out.dash ?? [] };
+        } else reason = 'a style cannot hold this kind of stroke';
+      } else if (fig.styleType === 'EFFECT') {
+        const out = { width: 100, height: 100 };
+        applyEffects(out, fig, 'rectangle', {});
+        if (out.shadows?.length || out.blur || out.backgroundBlur) {
+          value = { type: 'effect', shadows: out.shadows ?? [], blur: out.blur ?? 0, backgroundBlur: out.backgroundBlur ?? 0 };
+        } else reason = 'a style has no supported visible effects';
       }
       muted = false;
       if (value && Object.keys(styles).length >= 500) { value = null; reason = 'a design holds up to 500 shared styles'; }
@@ -855,6 +894,20 @@ function mapFigma(opened, source = {}) {
       const { name, value } = styles[text];
       const { type, ...wanted } = value;
       if (type === 'text' && sameValue(wanted, textStyleOf(out))) out.textStyle = text;
+      else differs(name);
+    }
+    const stroke = fig.styleIdForStrokeFill && !['group', 'line'].includes(kind) ? find(fig.styleIdForStrokeFill) : null;
+    if (stroke) {
+      const { name, value } = styles[stroke];
+      const wanted = { type: 'stroke', stroke: out.stroke ?? undefined, strokeWidth: out.strokeWidth ?? 0, strokeWeights: out.strokeWeights, strokeAlign: out.strokeAlign, strokeJoin: out.strokeJoin, strokeCap: out.strokeCap, dash: out.dash ?? [] };
+      if (sameValue(value, wanted)) out.strokeStyle = stroke;
+      else differs(name);
+    }
+    const effect = fig.styleIdForEffect && !['group', 'line'].includes(kind) ? find(fig.styleIdForEffect) : null;
+    if (effect) {
+      const { name, value } = styles[effect];
+      const wanted = { type: 'effect', shadows: out.shadows ?? [], blur: out.blur ?? 0, backgroundBlur: out.backgroundBlur ?? 0 };
+      if (sameValue(value, wanted)) out.effectStyle = effect;
       else differs(name);
     }
   }
@@ -1170,6 +1223,7 @@ function mapFigma(opened, source = {}) {
     }
     if (['frame', 'component', 'instance', 'componentSet', 'rectangle'].includes(out.kind)) {
       let radius = finite(fig.cornerRadius);
+      if (Number.isFinite(Number(fig.cornerSmoothing))) out.cornerSmoothing = Math.min(1, Math.max(0, Number(fig.cornerSmoothing)));
       if (fig.rectangleCornerRadiiIndependent) {
         const corners = [fig.rectangleTopLeftCornerRadius, fig.rectangleTopRightCornerRadius, fig.rectangleBottomRightCornerRadius, fig.rectangleBottomLeftCornerRadius].map((value) => finite(value, radius));
         if (new Set(corners).size > 1) out.cornerRadii = corners.map((corner) => round(Math.min(Math.max(corner, 0), 10_000_000)));
@@ -1436,7 +1490,9 @@ function mapFigma(opened, source = {}) {
       if (!children.length) continue;
       internal.push(canvas);
     }
-    const page = { id: vfId(canvas.guid), name: cleanName(canvas.name, 'Page'), children: [] };
+    // Keep the component library page in the document so instances remain linked, but mark it with
+    // the hidden-page prefix used by published libraries. The editor filters this page from Pages.
+    const page = { id: canvas.internalOnly ? `library-${vfId(canvas.guid)}` : vfId(canvas.guid), name: cleanName(canvas.name, 'Page'), children: [] };
     const background = canvas.backgroundColor ? colorHex({ ...canvas.backgroundColor, a: 1 }) : null;
     if (background) page.background = background.slice(0, 7);
     for (const child of children) page.children.push(build(child, null, null, { parentLayout: null, insideBoolean: false }));

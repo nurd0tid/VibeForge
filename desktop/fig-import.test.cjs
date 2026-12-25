@@ -46,7 +46,8 @@ function syntheticMessage() {
       { guid: guid(1), parentIndex: child(0, 'a'), type: 'CANVAS', name: 'Page A', backgroundColor: { r: 0.1, g: 0.2, b: 0.3, a: 1 } },
       // An auto layout frame with a text and an image rectangle.
       { guid: guid(2), parentIndex: child(1, 'a'), type: 'FRAME', name: 'Card', size: { x: 200, y: 100 }, transform: at(10, 20), fillPaints: [{ type: 'SOLID', color: red, opacity: 0.5 }],
-        stackMode: 'VERTICAL', stackSpacing: 8, stackHorizontalPadding: 12, stackVerticalPadding: 6, stackPrimaryAlignItems: 'CENTER', stackPrimarySizing: 'RESIZE_TO_FIT', cornerRadius: 6,
+        stackMode: 'VERTICAL', stackSpacing: 8, stackHorizontalPadding: 12, stackVerticalPadding: 6, stackPrimaryAlignItems: 'CENTER', stackPrimarySizing: 'RESIZE_TO_FIT', cornerRadius: 6, cornerSmoothing: 0.4,
+        borderStrokeWeightsIndependent: true, borderTopWeight: 1, borderRightWeight: 2, borderBottomWeight: 3, borderLeftWeight: 4, strokePaints: [{ type: 'SOLID', color: red }], strokeWeight: 4,
         effects: [{ type: 'DROP_SHADOW', offset: { x: 0, y: 2 }, radius: 4, color: { r: 0, g: 0, b: 0, a: 0.25 }, visible: true }, { type: 'FOREGROUND_BLUR', radius: 3, visible: true }, { type: 'BACKGROUND_BLUR', radius: 5, visible: true }] },
       { guid: guid(3), parentIndex: child(2, 'a'), type: 'TEXT', name: 'Title', size: { x: 100, y: 20 }, transform: at(12, 6), fontSize: 16, fontName: { family: 'Inter', style: 'Semi Bold' }, textData: { characters: 'Hello', characterStyleIDs: [0, 0, 1, 1, 0],
         styleOverrideTable: [{ styleID: 1, fontName: { family: 'Inter', style: 'Bold Italic' }, fontSize: 20, fillPaints: [{ type: 'SOLID', color: red }] }] }, futureThing: 'kept' },
@@ -125,6 +126,8 @@ test('fig import: synthetic file maps to editable pages, auto layout, text, imag
   assert.deepEqual([card.x, card.y, card.width, card.height], [10, 20, 200, 100]);
   assert.equal(card.fill, '#ff000080');
   assert.equal(card.cornerRadius, 6);
+  assert.ok(Math.abs(card.cornerSmoothing - 0.4) < 1e-5);
+  assert.deepEqual(card.strokeWeights, [1, 2, 3, 4]);
   assert.deepEqual(card.layout, { direction: 'vertical', gap: 8, padding: [6, 12, 6, 12], primaryAlign: 'center', counterAlign: 'start' });
   assert.equal(card.verticalSizing, 'hug');
   assert.equal(card.shadows.length, 1);
@@ -320,24 +323,33 @@ test('fig import: shared styles are linked where they match, and reported where 
   const font = { fontSize: 20, fontName: { family: 'Inter', style: 'Bold' }, lineHeight: { value: 28, units: 'PIXELS' }, paragraphSpacing: 6 };
   const layer = (id, over) => ({ guid: guid(id), parentIndex: child(1, `l${id}`), type: 'RECTANGLE', name: `Layer ${id}`, size: { x: 50, y: 50 }, transform: at(id, 0), ...over });
   const style = (id, styleType, over) => ({ guid: guid(id), parentIndex: child(1, `s${id}`), type: 'RECTANGLE', name: `Style ${id}`, size: { x: 100, y: 100 }, transform: at(0, 0), styleType, ...over });
+  const shadow = { type: 'DROP_SHADOW', offset: { x: 2, y: 4 }, radius: 8, color: { r: 0, g: 0, b: 0, a: 0.25 } };
+  const stroke = { strokePaints: solid(red), strokeWeight: 3, strokeAlign: 'INSIDE', strokeJoin: 'ROUND', strokeCap: 'ROUND' };
   const { node, document, report } = mapNodes([
     style(50, 'FILL', { fillPaints: solid(red), key: 'library-red' }), style(51, 'TEXT', { type: 'TEXT', ...font, textData: { characters: 'Ag' } }),
     style(52, 'EFFECT', {}), style(53, 'FILL', { fillPaints: [...solid(red), ...solid({ r: 0, g: 1, b: 0, a: 0.5 })] }),
+    style(54, 'STROKE', stroke), style(55, 'EFFECT', { effects: [shadow] }),
     layer(60, { fillPaints: solid(red), styleIdForFill: { guid: guid(50) } }),
     layer(61, { fillPaints: solid(red), styleIdForFill: { assetRef: { key: 'library-red', version: '1:1' } } }),
     layer(62, { fillPaints: solid({ r: 0, g: 0, b: 1, a: 1 }), styleIdForFill: { guid: guid(50) } }),
     layer(63, { fillPaints: solid(red), styleIdForFill: { assetRef: { key: 'elsewhere', version: '1:1' } } }),
     layer(64, { type: 'TEXT', ...font, textData: { characters: 'Title' }, styleIdForText: { guid: guid(51) } }),
     layer(65, { type: 'TEXT', ...font, fontSize: 30, textData: { characters: 'Other' }, styleIdForText: { guid: guid(51) } }),
+    layer(66, { ...stroke, styleIdForStrokeFill: { guid: guid(54) } }),
+    layer(67, { effects: [shadow], styleIdForEffect: { guid: guid(55) } }),
   ]);
   assert.deepEqual(document.styles, {
     'f1-50': { name: 'Style 50', value: { type: 'paint', fill: '#ff0000' } },
     'f1-51': { name: 'Style 51', value: { type: 'text', fontFamily: 'Inter', fontWeight: 700, fontSize: 20, lineHeight: 28, letterSpacing: 0, paragraphSpacing: 6 } },
+    'f1-54': { name: 'Style 54', value: { type: 'stroke', stroke: '#ff0000', strokeWidth: 3, strokeAlign: 'inside', strokeJoin: 'round', strokeCap: 'round', dash: [] } },
+    'f1-55': { name: 'Style 55', value: { type: 'effect', shadows: [{ x: 2, y: 4, blur: 8, color: '#00000040' }], blur: 0, backgroundBlur: 0 } },
   });
   assert.equal(node(50), undefined, 'a style is not drawn as a layer');
   assert.deepEqual([60, 61, 62, 63].map((id) => node(id).fillStyle), ['f1-50', 'f1-50', undefined, undefined]);
   assert.equal(node(62).fill, '#0000ff', 'a layer that differs from its style keeps its look');
   assert.deepEqual([node(64).textStyle, node(65).textStyle, node(65).fontSize], ['f1-51', undefined, 30]);
+  assert.equal(node(66).strokeStyle, 'f1-54');
+  assert.equal(node(67).effectStyle, 'f1-55');
   assert.deepEqual([report.issueTotals['style.unsupported'], report.issueTotals['style.differs'], report.issueTotals['style.missing']], [2, 2, 1]);
   assert.ok(node(62).extensions.figma.raw.styleIdForFill, 'an unlinked style reference is kept raw');
 });

@@ -27,10 +27,13 @@ pub const PROPERTIES: &[&str] = &[
     "flipY",
     "cornerRadius",
     "cornerRadii",
+    "cornerSmoothing",
     "lockAspectRatio",
     "clipsContent",
     "stroke",
     "strokeWidth",
+    "strokeWeights",
+    "strokeStyle",
     "fontSize",
     "fontWeight",
     "textAlign",
@@ -77,6 +80,7 @@ pub const PROPERTIES: &[&str] = &[
     "textPath",
     "maskType",
     "backgroundBlur",
+    "effectStyle",
     "layoutGrids",
     "extraFills",
     "imageCrop",
@@ -102,10 +106,13 @@ macro_rules! each_property {
         $apply!("flipY", flip_y);
         $apply!("cornerRadius", corner_radius);
         $apply!("cornerRadii", corner_radii);
+        $apply!("cornerSmoothing", corner_smoothing);
         $apply!("lockAspectRatio", lock_aspect_ratio);
         $apply!("clipsContent", clips_content);
         $apply!("stroke", stroke);
         $apply!("strokeWidth", stroke_width);
+        $apply!("strokeWeights", stroke_weights);
+        $apply!("strokeStyle", stroke_style);
         $apply!("fontSize", font_size);
         $apply!("fontWeight", font_weight);
         $apply!("textAlign", text_align);
@@ -152,6 +159,7 @@ macro_rules! each_property {
         $apply!("textPath", text_path);
         $apply!("maskType", mask_type);
         $apply!("backgroundBlur", background_blur);
+        $apply!("effectStyle", effect_style);
         $apply!("layoutGrids", layout_grids);
         $apply!("extraFills", extra_fills);
         $apply!("imageCrop", image_crop);

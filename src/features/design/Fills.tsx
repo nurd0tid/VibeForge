@@ -113,6 +113,8 @@ export function StylePicker({ type, node, actions, update }: { type: 'paint' | '
 
 function StyleSwatch({ style }: { style: SharedStyle }) {
   if (style.value.type === 'text') return <span aria-hidden className="w-4 shrink-0 text-center text-xs" style={{ fontWeight: style.value.fontWeight }}>Ag</span>;
+  if (style.value.type === 'stroke') return <span aria-hidden className="h-0.5 w-4 shrink-0 rounded-full" style={{ background: style.value.stroke ?? 'currentColor', opacity: 0.9 }} />;
+  if (style.value.type === 'effect') return <span aria-hidden className="size-3.5 shrink-0 rounded-sm border border-border bg-muted shadow-sm" />;
   const { fill, gradient } = style.value;
   return <span aria-hidden className="size-3.5 shrink-0 rounded-sm border border-border" style={{ background: gradient ? `linear-gradient(90deg, ${gradient.stops.map((stop) => `${stop.color} ${stop.position * 100}%`).join(', ')})` : fill }} />;
 }

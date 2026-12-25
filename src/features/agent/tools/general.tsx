@@ -28,6 +28,18 @@ export function GlobalAgent() {
     if (!response.ok) throw new Error(data.error ?? `The workspace request failed (${response.status}).`);
     return data;
   };
+  const attachedRoot = (requested?: string) => {
+    const state = useUiStore.getState();
+    const roots = state.workspaceFolders.map((folder) => folder.path);
+    const active = state.openedFolder?.path || openedFolder;
+    if (!requested) {
+      if (!active) throw new Error('Create or open a project folder in Workspace first.');
+      return active;
+    }
+    const found = roots.find((root) => root.replace(/[\\/]+$/, '').toLowerCase() === requested.replace(/[\\/]+$/, '').toLowerCase());
+    if (!found) throw new Error('That folder is not attached to this Workspace. Use workspace_create_project or open it in the Explorer first.');
+    return found;
+  };
   const open: AgentTool<{ workbench: string; instruction?: string }> = {
     name: 'app_open_workbench', risk: 'read',
     description: `Open another VibeForge workbench and continue the user's request there: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. The conversation is shared. When the next workbench must continue immediately, include a concise instruction in instruction.`,
@@ -42,35 +54,46 @@ export function GlobalAgent() {
       return { output: { opened: entry.label, continued: Boolean(instruction), note: instruction ? 'The destination workbench will continue this instruction with its own tools.' : 'The destination workbench is open; the shared conversation is ready.' } };
     },
   };
-  const listFiles: AgentTool<{ depth?: number }> = {
+  const createProject: AgentTool<{ name: string; base?: string }> = {
+    name: 'workspace_create_project', risk: 'write',
+    description: 'Create a new project folder in Downloads or Documents, attach it to the Workspace, and make it the active project. Use this before writing a project when no folder is open; do not ask the user to open a folder manually.',
+    input: z.object({ name: z.string().trim().min(1).max(80), base: z.string().trim().max(4096).optional() }),
+    preview: ({ name }) => `Create Workspace project folder ${name}`,
+    run: async ({ name, base }, { signal }) => {
+      const data = await workspaceRequest<{ path: string; name: string }>('/api/workspace/project', signal, { method: 'POST', body: JSON.stringify({ name, base }) });
+      useUiStore.getState().openFolder({ path: data.path, name: data.name });
+      return { output: { created: true, path: data.path, activeProject: data.name, next: 'Write files with workspace_write_file, then call app_open_workbench with workbench="workspace" so the user can see and run the project in Code Workspace.' } };
+    },
+  };
+  const listFiles: AgentTool<{ depth?: number; root?: string }> = {
     name: 'workspace_list_files', risk: 'read',
     description: 'List files and folders in the currently open Workspace project. Paths stay inside that project; hidden environment files are not returned.',
-    input: z.object({ depth: z.number().int().min(1).max(12).optional() }),
-    run: async ({ depth }, { signal }) => {
-      if (!openedFolder) throw new Error('Open a project folder in Workspace first.');
-      return { output: await workspaceRequest(`/api/workspace/tree?path=${encodeURIComponent(openedFolder)}&depth=${depth ?? 8}`, signal) };
+    input: z.object({ depth: z.number().int().min(1).max(12).optional(), root: z.string().trim().max(4096).optional() }),
+    run: async ({ depth, root: requestedRoot }, { signal }) => {
+      const root = attachedRoot(requestedRoot);
+      return { output: await workspaceRequest(`/api/workspace/tree?path=${encodeURIComponent(root)}&depth=${depth ?? 8}`, signal) };
     },
   };
-  const readFile: AgentTool<{ path: string }> = {
+  const readFile: AgentTool<{ path: string; root?: string }> = {
     name: 'workspace_read_file', risk: 'read',
     description: 'Read a text file from the currently open Workspace project. Use the relative path returned by workspace_list_files.',
-    input: z.object({ path: z.string().trim().min(1).max(4096) }),
-    run: async ({ path: filePath }, { signal }) => {
-      if (!openedFolder) throw new Error('Open a project folder in Workspace first.');
-      return { output: await workspaceRequest(`/api/workspace/file?root=${encodeURIComponent(openedFolder)}&path=${encodeURIComponent(filePath)}`, signal) };
+    input: z.object({ path: z.string().trim().min(1).max(4096), root: z.string().trim().max(4096).optional() }),
+    run: async ({ path: filePath, root: requestedRoot }, { signal }) => {
+      const root = attachedRoot(requestedRoot);
+      return { output: await workspaceRequest(`/api/workspace/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(filePath)}`, signal) };
     },
   };
-  const writeFile: AgentTool<{ path: string; content: string }> = {
+  const writeFile: AgentTool<{ path: string; content: string; root?: string }> = {
     name: 'workspace_write_file', risk: 'write',
     description: 'Create or update a text file inside the currently open Workspace project. Parent folders are created automatically; never write outside the project.',
-    input: z.object({ path: z.string().trim().min(1).max(4096), content: z.string().max(1_000_000) }),
+    input: z.object({ path: z.string().trim().min(1).max(4096), content: z.string().max(1_000_000), root: z.string().trim().max(4096).optional() }),
     preview: ({ path: filePath }) => `Write ${filePath} in the open Workspace project`,
-    run: async ({ path: filePath, content }, { signal }) => {
-      if (!openedFolder) throw new Error('Open a project folder in Workspace first.');
-      return { output: await workspaceRequest('/api/workspace/file', signal, { method: 'PUT', body: JSON.stringify({ root: openedFolder, path: filePath, content }) }) };
+    run: async ({ path: filePath, content, root: requestedRoot }, { signal }) => {
+      const root = attachedRoot(requestedRoot);
+      return { output: await workspaceRequest('/api/workspace/file', signal, { method: 'PUT', body: JSON.stringify({ root, path: filePath, content }) }) };
     },
   };
-  useAgentWorkbench('global', { label: 'VibeForge', context: () => ({ openProject: openedFolder || null, note: 'Global tools can hand work between workbenches and access the open Workspace project.' }), tools: [open, listFiles, readFile, writeFile] });
+  useAgentWorkbench('global', { label: 'VibeForge', context: () => ({ openProject: useUiStore.getState().openedFolder?.path || openedFolder || null, workspaceProjects: useUiStore.getState().workspaceFolders.map((folder) => ({ name: folder.name, path: folder.path })), note: 'Global tools can hand work between workbenches and access any attached Workspace root. Use app_open_workbench for the next area when the user asks for a cross-area workflow.' }), tools: [open, createProject, listFiles, readFile, writeFile] });
   return null;
 }
 

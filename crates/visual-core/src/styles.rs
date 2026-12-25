@@ -45,6 +45,26 @@ pub fn validate(styles: &BTreeMap<String, SharedStyle>) -> Result<()> {
                     && paragraph_spacing.is_finite()
                     && (0.0..=1000.0).contains(paragraph_spacing)
             }
+            StyleValue::Stroke {
+                stroke,
+                stroke_width,
+                stroke_weights,
+                dash,
+                ..
+            } => {
+                stroke.as_deref().is_none_or(hex_color)
+                    && stroke_width.is_finite()
+                    && (0.0..=1000.0).contains(stroke_width)
+                    && stroke_weights.is_none_or(|weights| weights.iter().all(|value| value.is_finite() && (0.0..=1000.0).contains(value)))
+                    && dash.len() <= 8
+                    && dash.iter().all(|value| value.is_finite() && *value > 0.0 && *value <= 1000.0)
+            }
+            StyleValue::Effect { shadows, blur, background_blur } => {
+                shadows.len() <= 8
+                    && shadows.iter().all(|shadow| shadow.blur.is_finite() && (0.0..=1000.0).contains(&shadow.blur) && shadow.spread.is_finite() && shadow.spread.abs() <= 1000.0 && hex_color(&shadow.color))
+                    && blur.is_finite() && (0.0..=1000.0).contains(blur)
+                    && background_blur.is_finite() && (0.0..=1000.0).contains(background_blur)
+            }
         };
         if !valid {
             return Err(CoreError::invalid(
@@ -73,11 +93,19 @@ pub fn check_link(document: &Document, node: &Node) -> Result<()> {
                 Some(StyleValue::Text { .. })
             )
     });
-    if paint && text {
+    let stroke = node.stroke_style.as_ref().is_none_or(|id| {
+        !matches!(node.kind, Kind::Group | Kind::Line)
+            && matches!(document.styles.get(id).map(|style| &style.value), Some(StyleValue::Stroke { .. }))
+    });
+    let effect = node.effect_style.as_ref().is_none_or(|id| {
+        !matches!(node.kind, Kind::Group | Kind::Line)
+            && matches!(document.styles.get(id).map(|style| &style.value), Some(StyleValue::Effect { .. }))
+    });
+    if paint && text && stroke && effect {
         Ok(())
     } else {
         Err(CoreError::invalid(
-            "Link an existing paint style to a shape, frame or text, or a text style to text; text takes solid colors.",
+            "Link an existing paint, stroke or effect style to a compatible layer, or a text style to text; text takes solid colors.",
         ))
     }
 }
@@ -118,6 +146,28 @@ pub fn resolve(document: &mut Document) {
                 node.paragraph_spacing = *paragraph_spacing;
             }
             Some(_) => node.text_style = None,
+            None => {}
+        }
+        match node.stroke_style.as_ref().map(|id| styles.get(id)) {
+            Some(Some(SharedStyle { value: StyleValue::Stroke { stroke, stroke_width, stroke_weights, stroke_align, stroke_join, stroke_cap, dash }, .. })) => {
+                node.stroke = stroke.clone();
+                node.stroke_width = *stroke_width;
+                node.stroke_weights = *stroke_weights;
+                node.stroke_align = *stroke_align;
+                node.stroke_join = *stroke_join;
+                node.stroke_cap = *stroke_cap;
+                node.dash = dash.clone();
+            }
+            Some(_) => node.stroke_style = None,
+            None => {}
+        }
+        match node.effect_style.as_ref().map(|id| styles.get(id)) {
+            Some(Some(SharedStyle { value: StyleValue::Effect { shadows, blur, background_blur }, .. })) => {
+                node.shadows = shadows.clone();
+                node.blur = *blur;
+                node.background_blur = *background_blur;
+            }
+            Some(_) => node.effect_style = None,
             None => {}
         }
     }

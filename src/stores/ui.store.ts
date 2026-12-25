@@ -16,6 +16,8 @@ interface UiState {
   activeProjectId: string | null;
   setActiveProjectId: (id: string | null) => void;
   openedFolder: OpenedFolder | null;
+  /** Folders attached to this Workspace window, with openedFolder as the active root. */
+  workspaceFolders: OpenedFolder[];
   recentFolders: OpenedFolder[];
   dockerContext: string | null;
   setDockerContext: (name: string) => void;
@@ -40,6 +42,7 @@ export const useUiStore = create<UiState>()(
       activeProjectId: null,
       setActiveProjectId: (id) => set({ activeProjectId: id }),
       openedFolder: null,
+      workspaceFolders: [],
       recentFolders: [],
       dockerContext: null,
       setDockerContext: (name) => set({ dockerContext: name }),
@@ -49,9 +52,13 @@ export const useUiStore = create<UiState>()(
       setImmersive: (immersive) => set((state) => ({ immersive, appNavigationOpen: immersive === state.immersive ? state.appNavigationOpen : false })),
       openFolder: (folder) => set((state) => ({
         openedFolder: folder,
+        workspaceFolders: [folder, ...(state.workspaceFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
         recentFolders: [folder, ...(state.recentFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
       })),
-      closeFolder: () => set({ openedFolder: null }),
+      closeFolder: () => set((state) => {
+        const remaining = (state.workspaceFolders || []).filter((item) => item.path !== state.openedFolder?.path);
+        return { workspaceFolders: remaining, openedFolder: remaining[0] ?? null };
+      }),
       isTaskDrawerOpen: false,
       activeTaskId: null,
       openTaskDrawer: (id) => set({ isTaskDrawerOpen: true, activeTaskId: id || null }),
@@ -82,6 +89,7 @@ export const useUiStore = create<UiState>()(
       partialize: (state) => ({
         activeProjectId: state.activeProjectId,
         openedFolder: state.openedFolder,
+        workspaceFolders: state.workspaceFolders,
         recentFolders: state.recentFolders,
         dockerContext: state.dockerContext,
         menuView: state.menuView,

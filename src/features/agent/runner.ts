@@ -7,6 +7,7 @@ import {
 import { needsPermission, sendable, withhold, type KeptMessage } from '@/lib/agent-history';
 import { withoutUnreadableHistory, type AcceptedKinds, type ChatAttachment } from '@/lib/ai/attachments';
 import type { ReasoningRequest } from '@/lib/ai/reasoning';
+import { deriveSessionTitle } from '@/lib/agent-session-title';
 import { useAgentRegistry, type AgentTool, type WorkbenchAgent } from './registry';
 import { approvals, undoHandlers, useAgentDock, type ActionEntry } from './store';
 
@@ -162,6 +163,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
   useAgentDock.setState((state) => ({ sendingTo: { ...state.sendingTo, [workbenchId]: providerId } }));
   store.update(sessionKey, (session) => ({
     ...session,
+    title: session.title ?? deriveSessionTitle(prompt),
     messages: [...session.messages, {
       id: crypto.randomUUID(), role: 'user', text: prompt,
       ...(attachments?.length ? { attachments: attachments.map((item) => ({ id: item.id, kind: item.kind, name: item.name, mimeType: item.mimeType, size: item.size, source: item.source, ...(item.kind === 'image' && item.size < 400_000 ? { preview: `data:${item.mimeType};base64,${item.data}` } : {}) })) } : {}),

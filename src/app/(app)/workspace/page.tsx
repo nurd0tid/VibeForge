@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useEffectEvent, useCallback, useRef, useSyncExternalStore } from 'react';
+import { Suspense, useState, useEffect, useEffectEvent, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { remoteProjectSnapshot, setRemoteProject, subscribeRemoteProject } from '@/lib/workspace-remote-project';
 import { useRouter } from 'next/navigation';
@@ -75,6 +75,11 @@ import {
   FlaskConical,
   Columns2,
   Settings2,
+  PanelLeft,
+  PanelRight,
+  PanelBottom,
+  Command,
+  ChevronDown,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { onAppCommand, takeQueuedCommand, WORKSPACE_COMMANDS } from '@/lib/app-commands';
@@ -121,6 +126,115 @@ const ACTIVITY_ITEMS = [
   { key: 'tests' as const, icon: FlaskConical, label: 'Testing' },
   { key: 'tasks' as const, icon: ListTodo, label: 'Tasks' },
 ] as const;
+
+type WorkbenchTitlebarProps = {
+  projectName: string;
+  sidebarOpen: boolean;
+  panelOpen: boolean;
+  agentOpen: boolean;
+  onOpenFolder: () => void;
+  onCloseProject: () => void;
+  onToggleSidebar: () => void;
+  onTogglePanel: () => void;
+  onToggleAgent: () => void;
+  onOpenExplorer: () => void;
+  onOpenSearch: () => void;
+  onOpenDebug: () => void;
+  onOpenTerminal: () => void;
+  onOpenSettings: () => void;
+};
+
+/**
+ * VS Code's workbench has a real chrome layer above the editor, rather than
+ * exposing every tool as an unrelated page toolbar. Keep this surface small
+ * and command-oriented so it remains useful in the desktop and web shells.
+ */
+function WorkbenchTitlebar({
+  projectName, sidebarOpen, panelOpen, agentOpen, onOpenFolder, onCloseProject,
+  onToggleSidebar, onTogglePanel, onToggleAgent, onOpenExplorer, onOpenSearch,
+  onOpenDebug, onOpenTerminal, onOpenSettings,
+}: WorkbenchTitlebarProps) {
+  const [menu, setMenu] = useState<string | null>(null);
+  const closeMenu = () => setMenu(null);
+  const action = (run: () => void) => { run(); closeMenu(); };
+  const menus = [
+    {
+      label: 'File',
+      items: [
+        { label: 'Open Folder…', run: onOpenFolder },
+        { label: 'Close Project', run: onCloseProject },
+        { label: 'Settings', run: onOpenSettings },
+      ],
+    },
+    {
+      label: 'Edit',
+      items: [
+        { label: 'Search in Files', run: onOpenSearch },
+        { label: 'Explorer', run: onOpenExplorer },
+      ],
+    },
+    {
+      label: 'View',
+      items: [
+        { label: sidebarOpen ? 'Hide Primary Side Bar' : 'Show Primary Side Bar', run: onToggleSidebar },
+        { label: panelOpen ? 'Hide Panel' : 'Show Panel', run: onTogglePanel },
+        { label: agentOpen ? 'Hide Secondary Side Bar' : 'Show Secondary Side Bar', run: onToggleAgent },
+      ],
+    },
+    {
+      label: 'Run',
+      items: [
+        { label: 'Run and Debug', run: onOpenDebug },
+        { label: 'Testing', run: onOpenDebug },
+      ],
+    },
+    {
+      label: 'Terminal',
+      items: [
+        { label: panelOpen ? 'Hide Terminal Panel' : 'Show Terminal Panel', run: onTogglePanel },
+        { label: 'Focus Terminal', run: onOpenTerminal },
+      ],
+    },
+    {
+      label: 'Help',
+      items: [{ label: 'Open VibeForge Settings', run: onOpenSettings }],
+    },
+  ];
+
+  return (
+    <div data-vscode-titlebar className="relative z-30 flex h-9 shrink-0 items-center border-b border-ws-ink/[0.08] bg-[var(--ws-181818)] px-1 text-[12px] text-[var(--ws-c5c5c5)]">
+      <button type="button" title="VibeForge workbench" className="flex h-7 items-center gap-1 rounded px-2 font-medium text-[var(--ws-e8e8e8)] hover:bg-ws-ink/[0.08]">
+        <span className="text-[var(--ws-8ec8ff)]">VibeForge</span>
+        <ChevronDown className="size-3 opacity-60" />
+      </button>
+      <div className="flex h-full items-center">
+        {menus.map((item) => (
+          <div key={item.label} className="relative h-full">
+            <button type="button" aria-expanded={menu === item.label} onClick={() => setMenu((current) => current === item.label ? null : item.label)} className={`flex h-full items-center rounded px-2 hover:bg-ws-ink/[0.08] ${menu === item.label ? 'bg-ws-ink/[0.1] text-white' : ''}`}>
+              {item.label}
+            </button>
+            {menu === item.label && (
+              <div role="menu" className="absolute left-0 top-8 z-50 min-w-48 rounded-md border border-ws-ink/15 bg-[var(--ws-252526)] p-1 text-[12px] shadow-2xl" onMouseLeave={closeMenu}>
+                {item.items.map((entry) => (
+                  <button key={entry.label} type="button" role="menuitem" className="block w-full rounded px-3 py-1.5 text-left hover:bg-ws-ink/10" onClick={() => action(entry.run)}>{entry.label}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="pointer-events-none absolute left-1/2 hidden w-[min(360px,36vw)] -translate-x-1/2 items-center justify-center gap-2 rounded border border-ws-ink/[0.1] bg-[var(--ws-202020)] px-3 py-1 text-[11px] text-[var(--ws-8a8a8a)] md:flex" title="Current workspace">
+        <Command className="size-3" />
+        <span className="truncate">{projectName} · Workspace</span>
+      </div>
+      <div className="ml-auto flex items-center gap-0.5">
+        <button type="button" title={sidebarOpen ? 'Hide Primary Side Bar' : 'Show Primary Side Bar'} aria-pressed={sidebarOpen} onClick={onToggleSidebar} className={`flex size-7 items-center justify-center rounded hover:bg-ws-ink/[0.08] ${sidebarOpen ? 'text-[var(--ws-8ec8ff)]' : ''}`}><PanelLeft className="size-3.5" /></button>
+        <button type="button" title={panelOpen ? 'Hide Panel' : 'Show Panel'} aria-pressed={panelOpen} onClick={onTogglePanel} className={`flex size-7 items-center justify-center rounded hover:bg-ws-ink/[0.08] ${panelOpen ? 'text-[var(--ws-8ec8ff)]' : ''}`}><PanelBottom className="size-3.5" /></button>
+        <button type="button" title={agentOpen ? 'Hide Secondary Side Bar' : 'Show Secondary Side Bar'} aria-pressed={agentOpen} onClick={onToggleAgent} className={`flex size-7 items-center justify-center rounded hover:bg-ws-ink/[0.08] ${agentOpen ? 'text-[var(--ws-8ec8ff)]' : ''}`}><PanelRight className="size-3.5" /></button>
+      </div>
+    </div>
+  );
+}
 
 function browserAddress(value: string) {
   const trimmed = value.trim();
@@ -235,11 +349,31 @@ let loadedDebug: typeof import('@/features/debug/debug.store') | undefined;
 
 export default function WorkspacePage() {
   const { resolvedTheme } = useTheme();
-  const { activeProjectId, openedFolder, openFolder, closeFolder, recentFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
+  const { activeProjectId, openedFolder, openFolder, closeFolder, recentFolders, workspaceFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
   const { data: project, isError: projectMissing } = useProject(activeProjectId);
   const storage = describeStorage(useNocoDBStatus());
   const savedPath = projectMissing ? '' : project?.local_path || (project as unknown as Record<string, string> | undefined)?.['Local Path'] || '';
   const projectPath = openedFolder?.path || savedPath || '';
+  // VS Code's multi-root workspace keeps every attached folder in one Explorer. The
+  // active root is still used for Git/debug actions, but files from every root must
+  // resolve their own root for read/write operations.
+  const workspaceRoots = useMemo(() => {
+    const roots = workspaceFolders.length ? workspaceFolders : (projectPath ? [{ path: projectPath, name: openedFolder?.name || project?.name || projectPath.split(/[/\\]/).pop() || 'Project' }] : []);
+    const seen = new Set<string>();
+    return roots.filter((root) => {
+      const key = root.path.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [workspaceFolders, projectPath, openedFolder?.name, project?.name]);
+  const rootForPath = useCallback((target: string) => {
+    const normalized = target.replaceAll('\\', '/').replace(/\/$/, '').toLowerCase();
+    return [...workspaceRoots].sort((left, right) => right.path.length - left.path.length).find((root) => {
+      const rootPath = root.path.replaceAll('\\', '/').replace(/\/$/, '').toLowerCase();
+      return normalized === rootPath || normalized.startsWith(`${rootPath}/`);
+    })?.path || projectPath;
+  }, [workspaceRoots, projectPath]);
   const router = useRouter();
   const projectPathRef = useRef(projectPath);
   useEffect(() => { projectPathRef.current = projectPath; }, [projectPath]);
@@ -643,15 +777,22 @@ export default function WorkspacePage() {
   }, [effectiveProviderId, effectiveModelId, aiMessagesLen]);
 
   const { data: fileTree = [], isLoading: isLoadingTree, refetch: refetchTree } = useQuery<FileNode[]>({
-    queryKey: ['workspace-tree', projectPath],
+    queryKey: ['workspace-tree', workspaceRoots.map((root) => root.path)],
     queryFn: async () => {
-      if (!projectPath) return [];
-      const res = await fetch(`/api/workspace/tree?path=${encodeURIComponent(projectPath)}`);
-      if (!res.ok) throw new Error('Failed to fetch tree');
-      const data = await res.json();
-      return Array.isArray(data) ? data : [];
+      if (!workspaceRoots.length) return [];
+      const trees = await Promise.all(workspaceRoots.map(async (root) => {
+        const res = await fetch(`/api/workspace/tree?path=${encodeURIComponent(root.path)}`);
+        if (!res.ok) return [] as FileNode[];
+        const data = await res.json();
+        return Array.isArray(data) ? data as FileNode[] : [];
+      }));
+      // A single folder keeps the compact Explorer layout. Once there are two or
+      // more roots, show each project as a real top-level folder like VS Code.
+      return workspaceRoots.length > 1
+        ? workspaceRoots.map((root, index) => ({ name: root.name, path: root.path, isDirectory: true, children: trees[index] ?? [] }))
+        : trees[0] ?? [];
     },
-    enabled: !!projectPath,
+    enabled: workspaceRoots.length > 0,
   });
 
   // Explorer file operations. Electron does not support window.prompt, so names are asked for in an in-app dialog;
@@ -667,20 +808,20 @@ export default function WorkspacePage() {
     const name = await askText(kind === 'file' ? 'New file' : 'New folder', { label: kind === 'file' ? 'File name' : 'Folder name', confirm: 'Create', check: checkEntryName });
     if (!name) return;
     const target = kind === 'file' ? `${dir}/${name}` : `${dir}/${name}/.gitkeep`;
-    await fileRequest({ method: 'PUT', body: JSON.stringify({ root: projectPath, path: target, content: '', createOnly: kind }) }, `${name} could not be created.`);
+    await fileRequest({ method: 'PUT', body: JSON.stringify({ root: rootForPath(dir), path: target, content: '', createOnly: kind }) }, `${name} could not be created.`);
   };
   const renameEntry = async (target: string) => {
     const parts = target.split(/[/\\]/);
     const oldName = parts[parts.length - 1];
     const newName = await askText(`Rename ${oldName}`, { label: 'New name', value: oldName, confirm: 'Rename', check: checkEntryName });
     if (!newName || newName === oldName) return;
-    await fileRequest({ method: 'PATCH', body: JSON.stringify({ root: projectPath, action: 'rename', source: target, destination: `${parts.slice(0, -1).join('/')}/${newName}` }) }, `${oldName} could not be renamed.`);
+    await fileRequest({ method: 'PATCH', body: JSON.stringify({ root: rootForPath(target), action: 'rename', source: target, destination: `${parts.slice(0, -1).join('/')}/${newName}` }) }, `${oldName} could not be renamed.`);
   };
   const deleteEntry = async (target: string) => {
     const name = target.split(/[/\\]/).pop();
     const { isConfirmed } = await confirmDelete(`Delete ${name}?`, 'It is removed from the disk. Use Git to restore it if the folder is a repository.');
     if (!isConfirmed) return;
-    await fileRequest({ method: 'DELETE', url: fileUrl(projectPath, target) }, `${name} could not be deleted.`);
+    await fileRequest({ method: 'DELETE', url: fileUrl(rootForPath(target), target) }, `${name} could not be deleted.`);
   };
 
   const { data: gitInfo } = useQuery<{ isRepo?: boolean; branch?: string; ahead?: number; behind?: number; branches?: string[]; changes?: { status: string; file: string }[] }>({
@@ -833,7 +974,7 @@ export default function WorkspacePage() {
       }
       try {
         const res = await fetch(
-          fileUrl(projectPath, filePath),
+          fileUrl(rootForPath(filePath), filePath),
           { signal, headers: fileHeaders }
         );
         if (!res.ok) {
@@ -846,14 +987,14 @@ export default function WorkspacePage() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [openFiles, projectPath]
+    [openFiles, rootForPath]
   );
 
   /** Reads an open file again when it changed on disk. Unsaved edits always stay. */
   async function refreshOpenFile(path: string) {
     const clean = () => useWorkspaceStore.getState().openFiles.find((entry) => entry.path === path && !entry.isDirty);
     if (!clean()) return;
-    const response = await fetch(fileUrl(projectPath, path), { headers: fileHeaders });
+    const response = await fetch(fileUrl(rootForPath(path), path), { headers: fileHeaders });
     if (!response.ok) return;
     const data = await response.json();
     const current = clean();
@@ -887,13 +1028,14 @@ export default function WorkspacePage() {
       void openAt(path, line, column);
     },
     readFile: async (path) => {
-      const response = await fetch(fileUrl(projectPath, path), { headers: fileHeaders }).catch(() => null);
+      const response = await fetch(fileUrl(rootForPath(path), path), { headers: fileHeaders }).catch(() => null);
       if (!response?.ok) return null;
       const data = await response.json().catch(() => null) as { content?: string } | null;
       return typeof data?.content === 'string' ? data.content : null;
     },
     writeFile: async (path, content) => {
-      const response = await fetch('/api/workspace/file', { method: 'PUT', headers: fileHeaders, body: JSON.stringify({ root: projectPath, path, content }) }).catch(() => null);
+      const root = rootForPath(path);
+      const response = await fetch('/api/workspace/file', { method: 'PUT', headers: fileHeaders, body: JSON.stringify({ root, path, content }) }).catch(() => null);
       if (response?.ok) void queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
       return Boolean(response?.ok);
     },
@@ -934,7 +1076,7 @@ export default function WorkspacePage() {
       setIsSaving(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectPath, formatOnSave]);
+  }, [projectPath, formatOnSave, rootForPath]);
 
   // Workspace editor commands: Quick Open, Go to Line, reopen a closed tab, split, search, Run and Debug keys.
   const reopenClosedFile = useCallback(() => {
@@ -1722,14 +1864,14 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
         return (
           <div className="flex h-full flex-col bg-[var(--ws-181818)]">
             <div className="group flex h-[22px] items-center px-3">
-              <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-[var(--ws-bbbbbb)]" title={projectPath}>
-                {projectPath ? (projectPath.split(/[/\\]/).pop() || 'Explorer') : 'Explorer'}
+              <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-[var(--ws-bbbbbb)]" title="Explorer">
+                Explorer
               </span>
               {projectPath && (
                 <div className="flex items-center">
                   <button
-                    title="Switch Project"
-                    aria-label="Switch Project"
+                    title="Add Folder to Workspace"
+                    aria-label="Add Folder to Workspace"
                     className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
                     onClick={openProjectPicker}
                   >
@@ -1743,7 +1885,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                   >
                     <FolderX className="size-3.5" />
                   </button>
-                  <div className="ml-0.5 flex items-center opacity-0 group-hover:opacity-100">
+                  <div className="ml-0.5 flex items-center">
                   <button
                     title="New File"
                     className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
@@ -1768,7 +1910,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                 </div>
               )}
             </div>
-
             {!projectPath ? (
               <div className="px-3 py-3 text-[13px] leading-5 text-[var(--ws-9a9a9a)]">
                 <p>No folder is open.</p>
@@ -1776,7 +1917,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
               </div>
             ) : (
               <>
-                <FileTreeContextMenu root={projectPath} className="flex-1 select-none overflow-y-auto" actions={{
+                <FileTreeContextMenu root={projectPath} rootForPath={rootForPath} className="flex-1 select-none overflow-y-auto" actions={{
                   newEntry: (folder, kind) => { void createEntry(folder, kind); },
                   rename: (target) => { void renameEntry(target); },
                   remove: (target) => { void deleteEntry(target); },
@@ -2097,15 +2238,31 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--ws-141414)] text-[var(--ws-e6e6e6)]">
+    <div data-vscode-workbench data-workbench-route="workspace" className="flex h-full w-full flex-col overflow-hidden bg-[var(--ws-141414)] text-[var(--ws-e6e6e6)]">
+      <WorkbenchTitlebar
+        projectName={openedFolder?.name || project?.name || projectPath.split(/[/\\]/).pop() || 'No folder'}
+        sidebarOpen={isSidebarOpen}
+        panelOpen={terminalOpen}
+        agentOpen={chatOpen}
+        onOpenFolder={() => setPickerOpen(true)}
+        onCloseProject={() => { closeFolder(); setTerminalOpen(false); }}
+        onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
+        onTogglePanel={() => setTerminalOpen((open) => !open)}
+        onToggleAgent={() => setChatOpen(!chatOpen)}
+        onOpenExplorer={() => { setActivePanel('explorer'); setIsSidebarOpen(true); }}
+        onOpenSearch={() => { setActivePanel('search'); setIsSidebarOpen(true); }}
+        onOpenDebug={() => { setActivePanel('debug'); setIsSidebarOpen(true); }}
+        onOpenTerminal={() => { setBottomTab('terminal'); setTerminalOpen(true); }}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
       <Suspense fallback={null}>
         <OpenFileFromLink projectPath={projectPath} projectId={openedFolder?.projectId} onOpen={(path, line, column) => { setGitComparison(undefined); void openAt(path, line, column); }} />
       </Suspense>
       <ResizablePanelGroup id="agent-shell-vertical-v2" direction="vertical" className="min-h-0 flex-1">
         <ResizablePanel id="agent-main-pane-v2" defaultSize="74%" minSize="35%">
       <div className="flex h-full min-h-0 min-w-0">
-        <div className={`flex shrink-0 flex-col overflow-hidden border-r border-ws-ink/[0.06] bg-[var(--ws-181818)] ${isSidebarOpen ? 'w-[260px]' : 'w-12'}`}>
-          <div className={`flex shrink-0 items-center ${isSidebarOpen ? 'h-9 gap-0.5 px-1.5' : 'flex-col gap-0.5 py-1'}`}>
+        <div data-vscode-activitybar className="flex w-12 shrink-0 flex-col border-r border-ws-ink/[0.08] bg-[var(--ws-181818)]">
+          <div className="flex flex-col items-center gap-1 py-2">
             {ACTIVITY_ITEMS.map((item) => {
               const on = activePanel === item.key && isSidebarOpen;
               return (
@@ -2119,33 +2276,21 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                 </button>
               );
             })}
-            <button
-              title="Terminal"
-              onClick={() => setTerminalOpen((open) => !open)}
-              className={`flex size-7 items-center justify-center rounded-md ${terminalOpen ? 'bg-ws-ink/10 text-ws-ink' : 'text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink'}`}
-            >
-              <Terminal className="size-4" />
-            </button>
-            <button
-              title={chatOpen ? 'Hide agents' : 'Show agents'}
-               onClick={() => setChatOpen(!chatOpen)}
-              className={`flex size-7 items-center justify-center rounded-md ${isSidebarOpen ? 'ml-auto' : ''} ${chatOpen ? 'bg-ws-ink/10 text-ws-ink' : 'text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink'}`}
-            >
-              <MessageSquare className="size-4" />
-            </button>
-            <button type="button" title="App navigation" aria-expanded={appNavigationOpen} onClick={() => setAppNavigationOpen(!appNavigationOpen)}
-              className={`flex size-7 items-center justify-center rounded-md text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink ${appNavigationOpen ? 'bg-ws-ink/10' : ''}`}>
-              <Menu className="size-4" />
-            </button>
           </div>
-          {isSidebarOpen && (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--ws-161616)]">
-              {renderSidebarContent()}
-            </div>
-          )}
+          <div className="mt-auto flex flex-col items-center gap-1 border-t border-ws-ink/[0.08] py-2">
+            <button type="button" title="Terminal" aria-label="Terminal" onClick={() => setTerminalOpen((open) => !open)} className={`flex size-7 items-center justify-center rounded-md ${terminalOpen ? 'bg-ws-ink/10 text-ws-ink' : 'text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink'}`}><Terminal className="size-4" /></button>
+            <button type="button" title="Open Browser" aria-label="Open Browser" onClick={() => { setBrowserOpen(true); setWorkTab('browser'); }} className={`flex size-7 items-center justify-center rounded-md ${browserOpen && workTab === 'browser' ? 'bg-ws-ink/10 text-ws-ink' : 'text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink'}`}><Globe className="size-4" /></button>
+            <button type="button" title={chatOpen ? 'Hide Agent' : 'Show Agent'} aria-label={chatOpen ? 'Hide Agent' : 'Show Agent'} onClick={() => setChatOpen(!chatOpen)} className={`flex size-7 items-center justify-center rounded-md ${chatOpen ? 'bg-ws-ink/10 text-ws-ink' : 'text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink'}`}><MessageSquare className="size-4" /></button>
+            <button type="button" title="App navigation" aria-label="App navigation" aria-expanded={appNavigationOpen} onClick={() => setAppNavigationOpen(!appNavigationOpen)} className={`flex size-7 items-center justify-center rounded-md text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink ${appNavigationOpen ? 'bg-ws-ink/10' : ''}`}><Menu className="size-4" /></button>
+          </div>
         </div>
+        {isSidebarOpen && (
+          <div data-vscode-primary-sidebar className="flex w-[260px] min-h-0 shrink-0 flex-col overflow-hidden border-r border-ws-ink/[0.06] bg-[var(--ws-161616)]">
+            {renderSidebarContent()}
+          </div>
+        )}
 
-        <div className="relative min-h-0 min-w-0 flex-1">
+        <div data-vscode-editor-region className="relative min-h-0 min-w-0 flex-1">
                 <div className="absolute inset-0">
                   <ResizablePanelGroup id="agent-shell-horizontal-v2" direction="horizontal" className="h-full">
                         <ResizablePanel id="agent-editor-pane-v2" defaultSize="100%" minSize="24%">
@@ -2359,7 +2504,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
             {/* Not `disabled`: react-resizable-panels drops a disabled separator from its map and keeps it out after it is enabled
                 ("Matching panels not found"). Invisible and inert while the terminal is closed instead. */}
             <ResizableHandle aria-label="Resize terminal" className={`h-px w-full bg-ws-ink/10 transition-colors hover:bg-ws-ink/40 after:left-0 after:top-1/2 after:h-2 after:w-full after:-translate-y-1/2 after:translate-x-0 ${terminalOpen ? '' : 'invisible pointer-events-none'}`} />
-            <ResizablePanel id="agent-terminal-pane-v2" panelRef={terminalPanel} collapsible collapsedSize="0%" defaultSize="0%" minSize="12%">
+            <ResizablePanel data-vscode-panel id="agent-terminal-pane-v2" panelRef={terminalPanel} collapsible collapsedSize="0%" defaultSize="0%" minSize="12%">
                   <div inert={!terminalOpen} className="relative h-full w-full bg-[var(--ws-1e1e1e)]">
                     {(terminalOpen || terminalStarted) && <WorkspaceBottom
                       tab={bottomTab}
@@ -2451,7 +2596,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
             </div>
           )}
 
-      <div className="relative flex h-[22px] shrink-0 items-center border-t border-ws-ink/[0.06] bg-[var(--ws-181818)] px-1 text-[12px] text-[var(--ws-cccccc)]">
+      <div data-vscode-statusbar className="relative flex h-[22px] shrink-0 items-center border-t border-ws-ink/[0.06] bg-[var(--ws-181818)] px-1 text-[12px] text-[var(--ws-cccccc)]">
         {gitInfo?.isRepo ? (
           <>
                     <button

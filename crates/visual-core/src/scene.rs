@@ -262,10 +262,13 @@ pub fn scene(document: &Document) -> Result<Scene<'_>> {
                 flip_y: node.flip_y,
                 corner_radius: node.corner_radius,
                 corner_radii: node.corner_radii,
+                corner_smoothing: node.corner_smoothing,
                 lock_aspect_ratio: node.lock_aspect_ratio,
                 clips_content: node.clips_content,
                 stroke: node.stroke.as_deref(),
                 stroke_width: node.stroke_width,
+                stroke_weights: node.stroke_weights,
+                stroke_style: node.stroke_style.as_deref(),
                 font_size: node.font_size,
                 font_weight: node.font_weight,
                 text_align: node.text_align,
@@ -320,6 +323,7 @@ pub fn scene(document: &Document) -> Result<Scene<'_>> {
                 annotations: &node.annotations,
                 mask_type: node.mask_type,
                 background_blur: node.background_blur,
+                effect_style: node.effect_style.as_deref(),
                 layout_grids: &node.layout_grids,
                 extra_fills: &node.extra_fills,
                 image_crop: node.image_crop,
@@ -560,7 +564,8 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
         let radius_valid = gradient.radius.is_none_or(|[x, y]| {
             x.is_finite() && y.is_finite() && x > 0.0 && y > 0.0 && x <= 100.0 && y <= 100.0
         });
-        if !center_valid || !radius_valid {
+        let handles_valid = gradient.handles.is_none_or(|handles| handles.iter().flatten().all(|value| value.is_finite() && (-100.0..=100.0).contains(value)));
+        if !center_valid || !radius_valid || !handles_valid {
             return Err(CoreError::invalid(
                 "A gradient center lies within ±10 box sizes and its radii are above 0 and up to 100 box sizes.",
             ));
@@ -746,6 +751,20 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
     if !node.stroke_width.is_finite() || node.stroke_width < 0.0 || node.stroke_width > 1000.0 {
         return Err(CoreError::invalid(
             "Stroke width must be between 0 and 1000.",
+        ));
+    }
+    if !node.corner_smoothing.is_finite() || !(0.0..=1.0).contains(&node.corner_smoothing) {
+        return Err(CoreError::invalid(
+            "Corner smoothing must be between 0 and 1.",
+        ));
+    }
+    if node.stroke_weights.is_some_and(|weights| {
+        weights
+            .iter()
+            .any(|weight| !weight.is_finite() || !(0.0..=1000.0).contains(weight))
+    }) {
+        return Err(CoreError::invalid(
+            "Independent stroke weights must each be between 0 and 1000.",
         ));
     }
     let text_style =

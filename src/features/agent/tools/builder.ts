@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { builderRequest, type BuilderView, type GenerateResult } from '@/features/flutter-builder/client';
 import { designRequest, type DesignView, type RecentDesign } from '@/features/design/client';
+import { flutterRequest, type FlutterPlatform } from '@/features/flutter/devices';
+import { useUiStore } from '@/stores/ui.store';
 import {
   applyOperations, BuilderError, insertionTarget, parentOf, registry, starterOperations, widgetDef,
   type BuilderDocument, type BuilderOperation, type Page, type PropValue,
@@ -279,7 +281,21 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
     },
   };
 
-  return [readPage, listTypes, analyze, addWidget, setProperty, setAction, generateCode, importDesign, runPreview, removeWidget];
+  const createFlutterProject: AgentTool<{ name: string; org?: string; platforms?: FlutterPlatform[] }> = {
+    name: 'builder_create_flutter_project', risk: 'write',
+    description: 'Create a Flutter project with the local Flutter SDK when this Builder has no project yet. The project is opened and attached to the shared Workspace so the next Builder/design/code step can continue without a manual folder dialog.',
+    input: z.object({ name: z.string().trim().min(1).max(80), org: z.string().trim().min(1).max(120).optional(), platforms: z.array(z.enum(['android', 'ios', 'web', 'macos', 'windows', 'linux'])).min(1).max(6).optional() }),
+    preview: ({ name }) => `Create Flutter project ${name}`,
+    run: async ({ name, org, platforms }, { signal }) => {
+      const created = await flutterRequest<{ path: string | null }>({ action: 'create-project', projectRoot: null, name, org: org ?? 'com.example', platforms: platforms ?? ['android', 'ios', 'web'] }, signal);
+      if (!created.path) throw new Error('Flutter did not return the created project path.');
+      const projectName = created.path.split(/[\\/]/).filter(Boolean).at(-1) || name;
+      useUiStore.getState().openFolder({ path: created.path, name: projectName });
+      return { output: { created: true, path: created.path, project: projectName, next: 'Continue with builder_import_design or builder_add_widget, then builder_generate_code.' } };
+    },
+  };
+
+  return [readPage, listTypes, analyze, addWidget, setProperty, setAction, generateCode, importDesign, runPreview, createFlutterProject, removeWidget];
 }
 
 export function useBuilderAgent(state: BuilderAgentState) {

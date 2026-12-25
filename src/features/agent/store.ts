@@ -50,6 +50,7 @@ const MAX_ACTIONS = 120;
 
 type DockState = {
   open: boolean;
+  maximized: boolean;
   chatMode: AgentChatMode;
   providerId: string;
   model: string;
@@ -62,6 +63,7 @@ type DockState = {
   /** The provider that receives what the agent reads in a workbench now, also while a task run works there. */
   sendingTo: Record<string, string>;
   setOpen: (open: boolean) => void;
+  setMaximized: (maximized: boolean) => void;
   setChatMode: (mode: AgentChatMode) => void;
   setProvider: (providerId: string, model?: string) => void;
   setModel: (model: string) => void;
@@ -81,6 +83,7 @@ const DEFAULT_SESSION_ID = 'shared-default';
 
 export const useAgentDock = create<DockState>()(persist((set, get) => ({
   open: false,
+  maximized: false,
   chatMode: 'agent',
   providerId: '',
   model: '',
@@ -92,6 +95,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   running: {},
   sendingTo: {},
   setOpen: (open) => set({ open }),
+  setMaximized: (maximized) => set({ maximized, open: true }),
   setChatMode: (chatMode) => set({ chatMode }),
   setProvider: (providerId, model = '') => set({ providerId, model }),
   setModel: (model) => set({ model }),
@@ -99,7 +103,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   update: (workbench, change) => set((state) => {
     const next = change(state.sessions[workbench] ?? emptySession());
     return { sessions: { ...state.sessions, [workbench]: {
-      messages: next.messages.slice(-MAX_MESSAGES), wire: next.wire.slice(-MAX_WIRE), actions: next.actions.slice(-MAX_ACTIONS),
+      messages: next.messages.slice(-MAX_MESSAGES), wire: next.wire.slice(-MAX_WIRE), actions: next.actions.slice(-MAX_ACTIONS), title: next.title ?? state.sessions[workbench]?.title,
     } } };
   }),
   setRunning: (workbench, running) => set((state) => ({ running: { ...state.running, [workbench]: running } })),
@@ -145,7 +149,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   // Running flags and pending approvals belong to this window only; a reload ends any turn.
   // Attachment bytes are not written to storage: after a reload the transcript keeps their names only.
   partialize: (state) => ({
-    open: state.open, chatMode: state.chatMode, providerId: state.providerId, model: state.model, activeSessionId: state.activeSessionId, openSessionIds: state.openSessionIds,
+    open: state.open, maximized: state.maximized, chatMode: state.chatMode, providerId: state.providerId, model: state.model, activeSessionId: state.activeSessionId, openSessionIds: state.openSessionIds,
     sessions: Object.fromEntries(Object.entries(state.sessions).map(([key, session]) => [key, {
       ...session,
       messages: session.messages.map((message) => message.attachments ? { ...message, attachments: message.attachments.map((meta) => ({ ...meta, preview: undefined })) } : message),

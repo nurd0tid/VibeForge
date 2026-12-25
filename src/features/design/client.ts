@@ -57,6 +57,8 @@ export type GradientKind = 'linear' | 'radial' | 'angular' | 'diamond';
 export type Gradient = {
   kind?: GradientKind; angle: number; stops: { color: string; position: number }[];
   center?: [number, number]; radius?: [number, number];
+  /** Figma's normalized gradient handles: start, end and the perpendicular axis handle. */
+  handles?: [[number, number], [number, number], [number, number]];
 };
 /** A fill painted over the base fill: one color or one gradient. */
 export type Paint = { fill?: string; gradient?: Gradient; hidden?: boolean };
@@ -65,7 +67,9 @@ export type ImageCrop = { zoom: number; x: number; y: number };
 /** A named paint or set of text properties that linked layers follow. */
 export type SharedStyle = { name: string; value:
   | { type: 'paint'; fill?: string; gradient?: Gradient }
-  | { type: 'text'; fontFamily?: string; fontWeight: number; fontSize: number; lineHeight?: number; letterSpacing?: number; paragraphSpacing?: number } };
+  | { type: 'text'; fontFamily?: string; fontWeight: number; fontSize: number; lineHeight?: number; letterSpacing?: number; paragraphSpacing?: number }
+  | { type: 'stroke'; stroke?: string; strokeWidth: number; strokeWeights?: [number, number, number, number]; strokeAlign?: StrokeAlign; strokeJoin?: StrokeJoin; strokeCap?: StrokeCap; dash?: number[] }
+  | { type: 'effect'; shadows?: Shadow[]; blur?: number; backgroundBlur?: number } };
 /** A ruler guide: vertical at an X position or horizontal at a Y position. */
 export type RulerGuide = { axis: 'x' | 'y'; position: number };
 /** A drop shadow, or with `inner` an inner shadow; `spread` grows or shrinks the shape before blurring. */
@@ -100,6 +104,8 @@ export type DesignNode = Geometry & {
   cornerRadius: number;
   /** Independent radii, clockwise from the top left; they replace `cornerRadius`. */
   cornerRadii?: [number, number, number, number];
+  /** Figma's corner smoothing, from 0 (round) to 1 (maximum smoothing). */
+  cornerSmoothing?: number;
   /** Keep the width to height ratio when one of them changes. */
   lockAspectRatio?: boolean;
   /** A frame that clips its descendants to its box. */
@@ -108,6 +114,8 @@ export type DesignNode = Geometry & {
   clipId?: string;
   stroke?: string | null;
   strokeWidth: number;
+  /** Independent border widths in Figma order: top, right, bottom, left. */
+  strokeWeights?: [number, number, number, number];
   fontSize?: number;
   fontWeight?: number;
   textAlign?: TextAlign;
@@ -200,6 +208,10 @@ export type DesignNode = Geometry & {
   imageCrop?: ImageCrop;
   /** The shared paint style the fill follows. */
   fillStyle?: string;
+  /** The shared stroke style this layer follows. */
+  strokeStyle?: string;
+  /** The shared effect style this layer follows. */
+  effectStyle?: string;
   textStyle?: string;
   /** World transform of the unrotated local box (0, 0, width, height). */
   matrix: Matrix;
@@ -211,7 +223,7 @@ export type DesignNode = Geometry & {
 
 export type DesignPatch = Partial<Geometry & {
   name: string; fill: string | null; text: string; visible: boolean; locked: boolean; opacity: number; rotation: number;
-  flipX: boolean; flipY: boolean; cornerRadius: number; cornerRadii: [number, number, number, number] | null; lockAspectRatio: boolean; clipsContent: boolean; stroke: string | null; strokeWidth: number;
+  flipX: boolean; flipY: boolean; cornerRadius: number; cornerRadii: [number, number, number, number] | null; cornerSmoothing: number; lockAspectRatio: boolean; clipsContent: boolean; stroke: string | null; strokeWidth: number; strokeWeights: [number, number, number, number] | null;
   fontSize: number | null; fontWeight: number | null; textAlign: TextAlign | null;
   pointCount: number; innerRadius: number; endArrow: boolean;
   path: PathPoint[]; closed: boolean; gradient: Gradient | null; shadows: Shadow[]; assetId: string | null;
@@ -224,7 +236,7 @@ export type DesignPatch = Partial<Geometry & {
   variant: Record<string, string>; componentProperties: Record<string, ComponentProperty>; propertyRefs: Record<string, string>;
   propertyValues: Record<string, string | boolean>; reactions: Reaction[]; overflow: 'vertical' | 'horizontal' | 'both' | null; textRanges: TextRange[];
   constraints: Constraints | null; textCase: TextCase | null; textResize: TextResize | null; textPath: TextPath | null; devStatus: 'ready' | 'completed' | null; annotations: string[]; maskType: MaskType | null; backgroundBlur: number; layoutGrids: LayoutGrid[];
-  extraFills: Paint[]; imageCrop: ImageCrop | null; fillStyle: string | null; textStyle: string | null;
+  extraFills: Paint[]; imageCrop: ImageCrop | null; fillStyle: string | null; strokeStyle: string | null; effectStyle: string | null; textStyle: string | null;
 }>;
 
 export type Constraint = 'min' | 'max' | 'center' | 'stretch' | 'scale';

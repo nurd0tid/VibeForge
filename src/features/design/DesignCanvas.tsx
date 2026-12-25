@@ -395,6 +395,9 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
     return () => { window.removeEventListener('keydown', track); window.removeEventListener('keyup', track); window.removeEventListener('blur', reset); };
   }, []);
   const [editing, setEditing] = useState<string>();
+  // Imported documents should open like a design editor: the first rendered scene is immediately visible.
+  // Keep this keyed to the scene identity so ordinary text/position edits do not keep fighting the user's view.
+  const fittedScene = useRef('');
   // The text being typed into a layer: the canvas paints it live, with its wrapping and styled ranges.
   const [liveText, setLiveText] = useState<string>();
   const [spacePan, setSpacePan] = useState(false);
@@ -610,6 +613,17 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
     const scale = clampScale(Math.min(8, (size.width - 80) / Math.max(1, maxX - minX), (size.height - 80) / Math.max(1, maxY - minY)));
     setView({ scale, x: size.width / 2 - ((minX + maxX) / 2) * scale, y: size.height / 2 - ((minY + maxY) / 2) * scale });
   }, [chosen, nodes, selection.length, size]);
+  useEffect(() => {
+    if (!nodes.length || !size.width || !size.height) {
+      if (!nodes.length) fittedScene.current = '';
+      return;
+    }
+    const signature = `${nodes.length}:${nodes[0]?.id ?? ''}:${nodes.at(-1)?.id ?? ''}`;
+    if (fittedScene.current === signature) return;
+    fittedScene.current = signature;
+    const frame = window.requestAnimationFrame(() => zoomToFit(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [nodes, size.height, size.width, zoomToFit]);
   const mac = useMemo(() => isMac(), []);
   useEffect(() => {
     // Reference zoom shortcuts: Cmd/Ctrl + and -, Shift+0 for 100% and Shift+1 to fit.
@@ -1546,7 +1560,12 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
           const inside = enterGroup(nodes, selected, deep);
           if (inside) { onSelect([inside.id]); return; }
           const target = clickTarget(nodes, deep, false);
-          if (target?.kind === 'text') setEditing(target.id);
+          if (target?.kind === 'text') {
+            // Figma-style direct editing: double-clicking a text layer selects it and opens the field,
+            // even when the layer was not selected in the Layers panel first.
+            onSelect([target.id]);
+            setEditing(target.id);
+          }
           // Double-click a vector to edit its path.
           const vector = deep?.kind === 'vector' ? deep : target?.kind === 'vector' ? target : undefined;
           if (vector) { onSelect([vector.id]); setPathEdit({ id: vector.id }); }

@@ -155,7 +155,7 @@ DESIGN STUDIO COORDINATE RULES:
 - Create tools use x/y relative to the supplied parentId, and page coordinates when there is no parentId.
 - Read and update tools expose x/y in page coordinates. The update tool converts those page coordinates back to the layer's local parent space.
 - After design_select, use design_read_selection; it returns the fresh selection and full geometry/style fields.
-- Never call app_open_workbench or design_create_design while continuing a multi-step Design Studio task. Keep the current document and finish the requested task first.` : '';
+- Finish the requested design artifact first. If the user's request also asks for code, Flutter, preview, API, or another area, then call app_open_workbench after the design is readable and saved, including the exact next action and artifact to inspect. Do not stop after merely describing what the next workbench should do.` : '';
   return `You are the VibeForge agent inside the ${workbench} workbench. You act only through the tools listed below, which run the same validated commands as the workbench's own controls.
 
 ${modeText}

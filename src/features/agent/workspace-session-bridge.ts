@@ -1,6 +1,7 @@
 import type { KeptMessage } from '@/lib/agent-history';
 import type { AgentStep, AiMessage, ChatSession } from '@/stores/workspace.store';
 import type { ActionEntry, AgentSession, DockMessage } from './store';
+import { deriveSessionTitle } from '@/lib/agent-session-title';
 
 function stableId(sessionId: string, index: number) {
   return `${sessionId}:message:${index}`;
@@ -65,7 +66,7 @@ export function dockSessionToWorkspace(id: string, session: AgentSession, previo
   const firstUser = messages.find((message) => message.role === 'user');
   return {
     id,
-    title: session.title || firstUser?.content.slice(0, 60) || previous?.title || 'New Agent',
+    title: session.title || (firstUser ? deriveSessionTitle(firstUser.content) : undefined) || previous?.title || 'New Agent',
     messages,
     createdAt: previous?.createdAt ?? new Date().toISOString(),
     planDraft: previous?.planDraft,

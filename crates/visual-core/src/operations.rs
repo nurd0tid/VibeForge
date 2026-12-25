@@ -211,11 +211,16 @@ pub struct NodePatch {
     corner_radius: Option<f64>,
     #[serde(default, deserialize_with = "text_override")]
     corner_radii: Option<Option<[f64; 4]>>,
+    corner_smoothing: Option<f64>,
     lock_aspect_ratio: Option<bool>,
     clips_content: Option<bool>,
     #[serde(default, deserialize_with = "text_override")]
     stroke: Option<Option<String>>,
     stroke_width: Option<f64>,
+    #[serde(default, deserialize_with = "text_override")]
+    stroke_weights: Option<Option<[f64; 4]>>,
+    #[serde(default, deserialize_with = "text_override")]
+    stroke_style: Option<Option<String>>,
     #[serde(default, deserialize_with = "text_override")]
     font_size: Option<Option<f64>>,
     #[serde(default, deserialize_with = "text_override")]
@@ -289,6 +294,8 @@ pub struct NodePatch {
     #[serde(default, deserialize_with = "text_override")]
     mask_type: Option<Option<MaskType>>,
     background_blur: Option<f64>,
+    #[serde(default, deserialize_with = "text_override")]
+    effect_style: Option<Option<String>>,
     layout_grids: Option<Vec<LayoutGrid>>,
     extra_fills: Option<Vec<Paint>>,
     #[serde(default, deserialize_with = "text_override")]
@@ -321,8 +328,8 @@ impl NodePatch {
         named!(
             "name" => name, "x" => x, "y" => y, "width" => width, "height" => height, "fill" => fill,
             "text" => text, "assetId" => asset_id, "visible" => visible, "opacity" => opacity,
-            "rotation" => rotation, "flipX" => flip_x, "flipY" => flip_y, "cornerRadius" => corner_radius, "cornerRadii" => corner_radii, "lockAspectRatio" => lock_aspect_ratio,
-            "clipsContent" => clips_content, "stroke" => stroke, "strokeWidth" => stroke_width,
+            "rotation" => rotation, "flipX" => flip_x, "flipY" => flip_y, "cornerRadius" => corner_radius, "cornerRadii" => corner_radii, "cornerSmoothing" => corner_smoothing, "lockAspectRatio" => lock_aspect_ratio,
+            "clipsContent" => clips_content, "stroke" => stroke, "strokeWidth" => stroke_width, "strokeWeights" => stroke_weights, "strokeStyle" => stroke_style,
             "fontSize" => font_size, "fontWeight" => font_weight, "textAlign" => text_align,
             "fontFamily" => font_family, "lineHeight" => line_height, "pointCount" => point_count,
             "innerRadius" => inner_radius, "endArrow" => end_arrow, "path" => path, "closed" => closed,
@@ -332,7 +339,7 @@ impl NodePatch {
             "contours" => contours, "branches" => branches, "fillRule" => fill_rule, "isMask" => is_mask,
             "propertyValues" => property_values, "reactions" => reactions, "overflow" => overflow,
             "textRanges" => text_ranges, "constraints" => constraints, "textCase" => text_case, "textResize" => text_resize, "textPath" => text_path, "devStatus" => dev_status, "annotations" => annotations,
-            "maskType" => mask_type, "backgroundBlur" => background_blur, "layoutGrids" => layout_grids, "extraFills" => extra_fills, "imageCrop" => image_crop,
+            "maskType" => mask_type, "backgroundBlur" => background_blur, "effectStyle" => effect_style, "layoutGrids" => layout_grids, "extraFills" => extra_fills, "imageCrop" => image_crop,
             "fillStyle" => fill_style, "textStyle" => text_style,
         );
         // A direct paint or text value breaks the link to the shared style that set it.
@@ -346,6 +353,9 @@ impl NodePatch {
         if self.fill_style.is_some() {
             names.extend(["fill", "gradient"]);
         }
+        if self.stroke_style.is_some() {
+            names.extend(["stroke", "strokeWidth", "strokeWeights", "strokeAlign", "strokeJoin", "strokeCap", "dash"]);
+        }
         if self.text_style.is_some() {
             names.extend([
                 "fontFamily",
@@ -355,6 +365,9 @@ impl NodePatch {
                 "letterSpacing",
                 "paragraphSpacing",
             ]);
+        }
+        if self.effect_style.is_some() {
+            names.extend(["shadows", "blur", "backgroundBlur"]);
         }
         // A resized vector also changes its path.
         if (self.width.is_some() || self.height.is_some()) && !names.contains(&"path") {
@@ -526,7 +539,8 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
                 patch.fill.is_some() || patch.gradient.is_some(),
                 patch.sets_text_style(),
             );
-            let links = patch.fill_style.is_some() || patch.text_style.is_some();
+            let effect_set = patch.shadows.is_some() || patch.blur.is_some() || patch.background_blur.is_some();
+            let links = patch.fill_style.is_some() || patch.text_style.is_some() || patch.stroke_style.is_some() || patch.effect_style.is_some();
             let mut pending_reactions: Option<String> = None;
             let node = node(document, &id)?;
             components::record_overrides(node, &names);
@@ -614,6 +628,9 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
             if let Some(value) = patch.corner_radii {
                 node.corner_radii = value;
             }
+            if let Some(value) = patch.corner_smoothing {
+                node.corner_smoothing = value;
+            }
             if let Some(value) = patch.lock_aspect_ratio {
                 node.lock_aspect_ratio = value;
             }
@@ -625,6 +642,9 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
             }
             if let Some(value) = patch.stroke_width {
                 node.stroke_width = value;
+            }
+            if let Some(value) = patch.stroke_weights {
+                node.stroke_weights = value;
             }
             if let Some(value) = patch.font_size {
                 node.font_size = value;
@@ -781,9 +801,19 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
                 None if paint_set => node.fill_style = None,
                 None => {}
             }
+            match patch.stroke_style {
+                Some(value) => node.stroke_style = value,
+                None if paint_set => node.stroke_style = None,
+                None => {}
+            }
             match patch.text_style {
                 Some(value) => node.text_style = value,
                 None if text_set => node.text_style = None,
+                None => {}
+            }
+            match patch.effect_style {
+                Some(value) => node.effect_style = value,
+                None if effect_set => node.effect_style = None,
                 None => {}
             }
             if let Some(value) = patch.variant {
@@ -1428,6 +1458,9 @@ fn scale_node(document: &mut Document, id: &str, factor: f64) -> Result<()> {
         node.corner_radii = node
             .corner_radii
             .map(|radii| radii.map(|radius| radius * factor));
+        node.stroke_weights = node
+            .stroke_weights
+            .map(|weights| weights.map(|weight| (weight * factor).min(1000.0)));
         for dash in &mut node.dash {
             *dash *= factor;
         }

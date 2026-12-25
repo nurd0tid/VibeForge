@@ -1,6 +1,6 @@
 // The Design Studio painter, shared by the canvas and image export so both render the same pixels.
 import { defaultPointCount, shapePath } from '@/lib/design-shapes';
-import { traceBox } from '@/lib/design-corners';
+import { cornersOf, traceBox } from '@/lib/design-corners';
 import { applyCase, caseChar } from '@/lib/design-text-case';
 import { branchPaths, networkOf } from '@/lib/design-network';
 import { placeOnPath } from '@/lib/design-text-path';
@@ -168,6 +168,10 @@ export function gradientPaint(context: Context, gradient: Gradient, width: numbe
     return result;
   };
   if (kind === 'linear') {
+    if (gradient.handles && gradient.handles.length >= 2) {
+      const [[sx, sy], [ex, ey]] = gradient.handles;
+      return { style: addStops(context.createLinearGradient(sx * width, sy * height, ex * width, ey * height)) };
+    }
     // Through the box center at a clockwise angle, spanning the box along that direction.
     const [dx, dy] = [Math.cos(radians), Math.sin(radians)];
     const half = Math.abs((width / 2) * dx) + Math.abs((height / 2) * dy);
@@ -377,6 +381,36 @@ function strokeStyle(node: DesignNode, open: boolean) {
   return { join, cap: open || dashed ? cap : 'butt' as CanvasLineCap, dash: node.dash ?? [] };
 }
 
+/** Paint Figma's independent rectangle borders without collapsing them to one width. */
+function strokeBoxSides(context: Context, node: DesignNode, style: ReturnType<typeof strokeStyle>) {
+  const [top, right, bottom, left] = node.strokeWeights ?? [node.strokeWidth, node.strokeWidth, node.strokeWidth, node.strokeWidth];
+  const weights = [top, right, bottom, left].map((value) => Math.max(0, value));
+  if (!weights.some(Boolean)) return;
+  const corners = cornersOf(node);
+  const [tl, tr, br, bl] = corners;
+  const { width, height } = node;
+  const sides: [number, [number, number], [number, number]][] = [
+    [top, [tl, 0], [width - tr, 0]],
+    [right, [width, tr], [width, height - br]],
+    [bottom, [width - br, height], [bl, height]],
+    [left, [0, height - bl], [0, tl]],
+  ];
+  context.save();
+  context.strokeStyle = node.stroke!;
+  context.lineJoin = style.join;
+  context.lineCap = style.cap;
+  context.setLineDash(style.dash);
+  for (const [weight, from, to] of sides) {
+    if (!weight) continue;
+    context.beginPath();
+    context.moveTo(from[0], from[1]);
+    context.lineTo(to[0], to[1]);
+    context.lineWidth = weight;
+    context.stroke();
+  }
+  context.restore();
+}
+
 function paintShape(context: Context, node: DesignNode, scale: number, images: ReadonlyMap<string, ImageSource>) {
   const { width, height } = node;
   if (node.kind === 'text') {
@@ -529,7 +563,10 @@ function paintShape(context: Context, node: DesignNode, scale: number, images: R
       context.lineWidth = node.strokeWidth;
       context.stroke();
     }
-    if (align === 'center') {
+    const independentBoxStroke = Boolean(node.strokeWeights && rectangular(node) && new Set(node.strokeWeights).size > 1);
+    if (independentBoxStroke) {
+      strokeBoxSides(context, node, style);
+    } else if (align === 'center') {
       outline();
       context.lineWidth = node.strokeWidth;
       context.stroke();

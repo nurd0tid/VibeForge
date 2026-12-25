@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { AgentTodoList, TodoStatus, Task } from '@/types';
 import { saveSessionsToIDB, deleteSessionFromIDB } from '@/lib/session-storage';
 import type { AgentFileChange } from '@/lib/agent-changes';
+import { deriveSessionTitle } from '@/lib/agent-session-title';
 
 export interface OpenFile {
   path: string;
@@ -400,7 +401,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (nonInitial.length === 0) return;
 
         const firstUser = aiMessages.find((m) => m.role === 'user');
-        const title = firstUser ? firstUser.content.slice(0, 60) : `Session ${new Date().toLocaleTimeString()}`;
+        const title = firstUser ? deriveSessionTitle(firstUser.content) : `Session ${new Date().toLocaleTimeString()}`;
 
         if (activeChatSessionId) {
           const newSessions = chatSessions.map((s) =>

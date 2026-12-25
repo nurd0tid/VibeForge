@@ -1,4 +1,4 @@
-/** Which agent session and tool set belongs to which route. Code Workspace keeps its own chat agent. */
+/** Which agent session and tool set belongs to which route. Every route uses the same AgentDock surface and session store. */
 export const workbenchRoutes = [
   { id: 'workspace', label: 'Code Workspace', route: '/workspace' },
   { id: 'design', label: 'Design Studio', route: '/design' },
@@ -29,9 +29,8 @@ export function normalizeWorkbenchId(value: string): string {
   return aliases[normalized] ?? normalized;
 }
 
-/** The workbench for a pathname, or null where the dock is not shown (Code Workspace has its own agent). */
+/** Resolve the active workbench. Code Workspace is a normal AgentDock host too. */
 export function workbenchFor(pathname: string): WorkbenchRoute | null {
-  if (pathname === '/workspace' || pathname.startsWith('/workspace/')) return null;
   const match = workbenchRoutes.find((entry) => pathname === entry.route || pathname.startsWith(`${entry.route}/`));
   if (match) return match;
   const segment = pathname.split('/').filter(Boolean)[0];

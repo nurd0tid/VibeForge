@@ -153,10 +153,13 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const approvalMode = useWorkspaceStore((state) => state.approvalMode);
   const setApprovalMode = useWorkspaceStore((state) => state.setApprovalMode);
   const registered = useAgentRegistry((state) => state.workbenches[workbench.id]);
-  const toolCount = registered?.tools().length ?? 0;
+  const globalRegistered = useAgentRegistry((state) => state.workbenches.global);
+  const toolOwner = registered ?? globalRegistered;
+  const toolCount = toolOwner?.tools().length ?? 0;
   const [input, setInput] = useState('');
   const [handoffPrompt, setHandoffPrompt] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const handoffConsumed = useRef('');
   const list = useRef<HTMLOListElement>(null);
   const tabStrip = useRef<HTMLDivElement>(null);
@@ -197,6 +200,14 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   useEffect(() => {
     list.current?.lastElementChild?.scrollIntoView({ block: 'end' });
   }, [messages.length, actions.length, lastLength]);
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', onKey); };
+  }, [contextMenu]);
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
@@ -268,9 +279,9 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
         ) : (
           <>
             <div className="relative flex h-9 shrink-0 border-b border-ws-ink/[0.06] bg-[var(--ws-181818)]">
-              <div ref={tabStrip} className="flex min-w-0 flex-1 touch-pan-x items-stretch overflow-x-auto overscroll-x-contain" aria-label="Agent sessions"
+              <div ref={tabStrip} className="scrollbar-hover flex min-w-0 flex-1 touch-pan-x items-stretch overflow-x-auto overscroll-x-contain" aria-label="Agent sessions"
                 onWheel={(event) => { if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && tabStrip.current) tabStrip.current.scrollLeft += event.deltaY; }}
-                onPointerDown={(event) => { if (event.button === 0 && tabStrip.current) { tabDrag.current = { x: event.clientX, scrollLeft: tabStrip.current.scrollLeft }; tabStrip.current.setPointerCapture(event.pointerId); } }}
+                onPointerDown={(event) => { if (event.button === 0 && !(event.target as HTMLElement).closest('button') && tabStrip.current) { tabDrag.current = { x: event.clientX, scrollLeft: tabStrip.current.scrollLeft }; tabStrip.current.setPointerCapture(event.pointerId); } }}
                 onPointerMove={(event) => { if (tabDrag.current && tabStrip.current) tabStrip.current.scrollLeft = tabDrag.current.scrollLeft - (event.clientX - tabDrag.current.x); }}
                 onPointerUp={(event) => { tabDrag.current = null; tabStrip.current?.releasePointerCapture(event.pointerId); }}
                 onPointerCancel={() => { tabDrag.current = null; }}>
@@ -279,7 +290,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                   const firstPrompt = activeSession?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' ');
                   const title = activeSession?.title || (firstPrompt ? firstPrompt.slice(0, 28) : (id === 'shared-default' ? 'New Agent' : `Session ${index}`));
                   const active = id === activeSessionId;
-                  return <div key={id} data-agent-session-tab={id} className={`group flex w-[168px] shrink-0 items-center border-r border-ws-ink/[0.06] text-[13px] ${active ? 'bg-[var(--ws-1c1c1c)] text-[var(--ws-f3f3f3)]' : 'text-[var(--ws-8d8d8d)] hover:text-[var(--ws-d0d0d0)]'}`}>
+                  return <div key={id} data-agent-session-tab={id} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ id, x: event.clientX, y: event.clientY }); }} className={`group flex w-[168px] shrink-0 items-center border-r border-ws-ink/[0.06] text-[13px] ${active ? 'bg-[var(--ws-1c1c1c)] text-[var(--ws-f3f3f3)]' : 'text-[var(--ws-8d8d8d)] hover:text-[var(--ws-d0d0d0)]'}`}>
                     <button type="button" className="min-w-0 flex-1 truncate px-3 text-left" aria-label={`Open session ${title}`} aria-pressed={active}
                       onDoubleClick={() => {
                         const next = window.prompt('Rename session', title);
@@ -290,7 +301,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                         <span className="truncate">{title || 'New Agent'}</span>
                       </span>
                     </button>
-                    <button type="button" className="mr-1 hidden size-6 shrink-0 items-center justify-center rounded text-[var(--ws-8a8a8a)] hover:bg-ws-ink/10 hover:text-ws-ink group-hover:flex" aria-label={`Close session ${title}`} title="Close session (keeps it in history)" disabled={Boolean(useAgentDock.getState().running[id])} onClick={() => closeSession(id)}><X className="size-3" /></button>
+                    <button type="button" className={`mr-1 flex size-6 shrink-0 items-center justify-center rounded text-[var(--ws-8a8a8a)] hover:bg-ws-ink/10 hover:text-ws-ink focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--ws-8ec8ff)] ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`} aria-label={`Close session ${title}`} title="Close session (keeps it in history)" disabled={Boolean(useAgentDock.getState().running[id])} onPointerDown={(event) => { event.stopPropagation(); }} onClick={(event) => { event.preventDefault(); event.stopPropagation(); closeSession(id); }}><X className="size-3" /></button>
                   </div>;
                 })}
               </div>
@@ -298,6 +309,19 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
               <button type="button" title="New agent" aria-label="New agent session" disabled={running} onClick={() => newSession()} className="flex size-9 shrink-0 items-center justify-center border-l border-ws-ink/[0.06] text-[var(--ws-9a9a9a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink disabled:opacity-40">
                 <Plus className="size-3.5" />
               </button>
+              {contextMenu && (() => {
+                const stored = sessionMap[contextMenu.id];
+                const firstPrompt = stored?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' ');
+                const title = stored?.title || firstPrompt?.slice(0, 40) || 'New Agent';
+                const closeFromMenu = () => { closeSession(contextMenu.id); setContextMenu(null); };
+                const renameFromMenu = () => { const next = window.prompt('Rename session', title); if (next?.trim()) renameSession(contextMenu.id, next); setContextMenu(null); };
+                const deleteFromMenu = () => { if (window.confirm(`Delete “${title}” permanently?`)) deleteSession(contextMenu.id); setContextMenu(null); };
+                return <div role="menu" aria-label={`Actions for ${title}`} className="fixed z-[400] min-w-44 rounded-lg border border-ws-ink/15 bg-[var(--ws-242424)] p-1.5 shadow-2xl" style={{ left: contextMenu.x, top: contextMenu.y }} onPointerDown={(event) => event.stopPropagation()}>
+                  <button type="button" role="menuitem" className="block w-full rounded px-2 py-1.5 text-left text-[12px] hover:bg-ws-ink/10" onClick={renameFromMenu}><Pencil className="mr-2 inline size-3" />Rename</button>
+                  {sessionIds.includes(contextMenu.id) && <button type="button" role="menuitem" disabled={Boolean(useAgentDock.getState().running[contextMenu.id])} className="block w-full rounded px-2 py-1.5 text-left text-[12px] hover:bg-ws-ink/10 disabled:opacity-40" onClick={closeFromMenu}><X className="mr-2 inline size-3" />Close tab</button>}
+                  <button type="button" role="menuitem" className="block w-full rounded px-2 py-1.5 text-left text-[12px] text-[var(--ws-ffb4ab)] hover:bg-ws-ink/10" onClick={deleteFromMenu}><Trash2 className="mr-2 inline size-3" />Delete permanently</button>
+                </div>;
+              })()}
               {historyOpen && <div role="dialog" aria-label="Session history" className="absolute right-0 top-full z-[250] w-80 max-w-[calc(100vw-1rem)] rounded-b-lg border border-ws-ink/10 bg-[var(--ws-242424)] p-2 shadow-2xl">
                 <div className="mb-1 flex items-center justify-between px-1"><span className="text-[11px] font-medium uppercase tracking-wide text-[var(--ws-8a8a8a)]">Closed sessions</span><button type="button" aria-label="Close session history" onClick={() => setHistoryOpen(false)}><X className="size-3" /></button></div>
                 {closedSessionIds.length ? <ul className="max-h-64 space-y-1 overflow-y-auto">{closedSessionIds.map((id) => {
@@ -386,8 +410,7 @@ export function AgentDock() {
   }, [workbench, setOpen]);
   return (
     <>
-      {/* Global tools must be registered even on Code Workspace. Workspace keeps its richer editor chat surface,
-          but project-file access and cross-workbench handoff are one global agent contract. */}
+      {/* Global tools are registered once and are available from every AgentDock host, including Workspace. */}
       <GlobalAgent />
       {(!workbench || !ready) ? null : <>
       {workbench.id === 'docker' && <DockerAgent />}
@@ -398,7 +421,7 @@ export function AgentDock() {
       {workbench.id === 'projects' && <ProjectsAgent />}
       {workbench.id === 'planner' && <PlannerAgent />}
       {(workbench.id === 'settings' || workbench.id === 'setup') && <SetupAgent />}
-      {open ? <DockPanel key={workbench.id} workbench={workbench} /> : (
+      {open ? <DockPanel workbench={workbench} /> : (
         // Collapsed, the launcher is a narrow strip in the shell's row beside the workbench: it takes its own 28 px and
         // never floats over editor controls (a floating button covered inspector buttons at the bottom right).
         <button type="button" aria-label={`Open AI agent for ${workbench.label}`} title={`AI agent (${isMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})${awaiting ? ' · needs you' : running ? ' · working' : ''}`} data-agent-launcher

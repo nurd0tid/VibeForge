@@ -155,6 +155,32 @@
   }
 }
 
+/* Keep horizontal session/tab strips compact without taking away scrolling.
+   The scrollbar is available on hover/focus, but does not permanently consume
+   the strip's height. */
+@utility scrollbar-hover {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    height: 0;
+    width: 0;
+  }
+  &:hover,
+  &:focus-within {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--ws-8a8a8a) 55%, transparent) transparent;
+  }
+  &:hover::-webkit-scrollbar,
+  &:focus-within::-webkit-scrollbar {
+    height: 5px;
+    width: 5px;
+  }
+  &:hover::-webkit-scrollbar-thumb,
+  &:focus-within::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ws-8a8a8a) 55%, transparent);
+  }
+}
+
 [data-panel] {
   min-width: 0;
   min-height: 0;

@@ -1,8 +1,8 @@
 'use client';
 
 import { Suspense, useState, useEffect, useEffectEvent, useCallback, useRef, useSyncExternalStore } from 'react';
-import { remoteProjectSnapshot, setRemoteProject, subscribeRemoteProject } from '@/lib/workspace-remote-project';
 import dynamic from 'next/dynamic';
+import { remoteProjectSnapshot, setRemoteProject, subscribeRemoteProject } from '@/lib/workspace-remote-project';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUiStore } from '@/stores/ui.store';
@@ -36,7 +36,6 @@ import { OpenFileFromLink } from './components/OpenFileFromLink';
 import { builderWidgetAt, isBuilderFile } from '@/lib/workspace-link';
 import { collectAgentChanges } from '@/lib/agent-changes';
 import type { AgentFileChange } from '@/lib/agent-changes';
-import { WorkspaceComposer } from './components/WorkspaceComposer';
 import { attachmentsOf, rememberAttachments, useWorkspaceAttachmentDraft } from '@/features/agent/attachments-client';
 import { acceptedKinds, attachmentGate, reasoningFor, useModelCapabilities } from '@/features/agent/model-settings';
 import { hasKind, withoutUnreadableHistory } from '@/lib/ai/attachments';
@@ -113,7 +112,6 @@ const WorkspaceBrowser = dynamic(() => import('./components/WorkspaceBrowser').t
 const RenamePreviewDialog = dynamic(() => import('@/features/code-intelligence/CodeIntelligenceDialogs').then((m) => m.RenamePreviewDialog), { ssr: false });
 const SymbolPalette = dynamic(() => import('@/features/code-intelligence/CodeIntelligenceDialogs').then((m) => m.SymbolPalette), { ssr: false });
 const RemoteWorkspace = dynamic(() => import('./components/RemoteWorkspace').then((m) => m.RemoteWorkspace), { ssr: false });
-const WorkspaceChatPane = dynamic(() => import('./components/WorkspaceChatPane').then((m) => m.WorkspaceChatPane), { ssr: false });
 
 const ACTIVITY_ITEMS = [
   { key: 'explorer' as const, icon: Files, label: 'Explorer' },
@@ -326,19 +324,23 @@ export default function WorkspacePage() {
       synchronizing = false;
     };
     const syncWorkspaceToDock = (workspaceState: ReturnType<typeof useWorkspaceStore.getState>) => {
-      const id = workspaceState.activeChatSessionId || useAgentDock.getState().activeSessionId;
+      const dockState = useAgentDock.getState();
+      // AgentDock owns the active session globally. The legacy Workspace store
+      // mirrors it for editor integrations and must never switch the session
+      // merely because this route mounted or restored IndexedDB state.
+      const id = dockState.activeSessionId || workspaceState.activeChatSessionId;
       if (!id) return;
       const active = workspaceState.chatSessions.find((session) => session.id === id)
         ?? { id, title: 'Workspace', messages: workspaceState.aiMessages, createdAt: new Date().toISOString(), planDraft: workspaceState.planDraft };
       const activeDock = workspaceSessionToDock(active);
-      const dockState = useAgentDock.getState();
       const sessions = { ...dockState.sessions };
       for (const session of workspaceState.chatSessions) {
         if (!sessions[session.id] || session.id === id) sessions[session.id] = workspaceSessionToDock(session);
       }
       sessions[id] = activeDock;
       synchronizing = true;
-      useAgentDock.setState({ sessions, activeSessionId: id });
+      const openSessionIds = [...new Set([...dockState.openSessionIds.filter((sessionId) => sessions[sessionId]), id])];
+      useAgentDock.setState({ sessions, openSessionIds, activeSessionId: id });
       synchronizing = false;
     };
 
@@ -349,11 +351,13 @@ export default function WorkspacePage() {
       const existing = merged[session.id];
       if (!existing || session.id === workspace.activeChatSessionId || !hasContent(existing)) merged[session.id] = workspaceSessionToDock(session);
     }
+    const dockActive = dock.activeSessionId && merged[dock.activeSessionId] ? dock.activeSessionId : '';
     const workspaceActive = workspace.activeChatSessionId && merged[workspace.activeChatSessionId] ? workspace.activeChatSessionId : '';
-    const dockActive = dock.activeSessionId && merged[dock.activeSessionId] && hasContent(merged[dock.activeSessionId]) ? dock.activeSessionId : '';
-    const activeId = workspaceActive || dockActive || dock.activeSessionId || 'shared-default';
+    const activeId = dockActive || workspaceActive || 'shared-default';
     if (!merged[activeId]) merged[activeId] = workspaceTranscriptToDock(workspace.aiMessages, activeId);
-    useAgentDock.setState({ sessions: merged, activeSessionId: activeId });
+    const legacyOpenIds = workspace.chatSessions.filter((session) => !dock.sessions[session.id]).map((session) => session.id);
+    const openSessionIds = [...new Set([...dock.openSessionIds.filter((id) => merged[id]), ...legacyOpenIds, activeId])];
+    useAgentDock.setState({ sessions: merged, openSessionIds, activeSessionId: activeId });
     syncDockToWorkspace(useAgentDock.getState());
     ready = true;
 
@@ -375,9 +379,9 @@ export default function WorkspacePage() {
     openFile, closeFile, closeAllFiles, closeOtherFiles, setActiveFile,
     updateFileContent, markFileSaved, markFileDeleted, markFileTag, setActivePanel, setBottomTab,
     addAiMessage, updateAiMessage, clearAiMessages,
-    triggerCollapseAll, loadChatSession, deleteChatSession, newChatSession, saveChatSession,
+    triggerCollapseAll, saveChatSession,
     setAgentRunning, setAgentStatusText, setApprovalMode, setContextUsage,
-    setAutoCompactEnabled, setPlanDraft
+    setPlanDraft
   } = useWorkspaceStore.getState();
 
   const [aiInput, setAiInput] = useState('');
@@ -390,10 +394,11 @@ export default function WorkspacePage() {
   const sendFollowUpRef = useRef<(text: string) => void>(() => {});
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [chatOpen, setChatOpen] = useState(false);
+  const chatOpen = useAgentDock(s => s.open);
+  const setChatOpen = useAgentDock(s => s.setOpen);
   const [editorOpen, setEditorOpen] = useState(true);
   const [browserOpen, setBrowserOpen] = useState(false);
-  const [controlRequest, setControlRequest] = useState<{ title: string; reason: string; url: string } | null>(null);
+  const [, setControlRequest] = useState<{ title: string; reason: string; url: string } | null>(null);
   const [browserUrl, setBrowserUrl] = useState('');
   const [browserDraft, setBrowserDraft] = useState('');
   const [workTab, setWorkTab] = useState<'code' | 'browser'>('code');
@@ -408,7 +413,6 @@ export default function WorkspacePage() {
   // Pending agent changes are reviewed explicitly from the Changes list; opening a file normally stays editable.
   const [reviewPath, setReviewPath] = useState<string>();
   const gitRequest = useRef<AbortController | null>(null);
-  const [isRestoringChanges, setIsRestoringChanges] = useState(false);
   const [docView, setDocView] = useState<'preview' | 'markdown'>('preview');
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [skillQuery, setSkillQuery] = useState('');
@@ -421,8 +425,7 @@ export default function WorkspacePage() {
   const [cursorPos, setCursorPos] = useState({ line: 1, column: 1 });
   const queryClient = useQueryClient();
   const [fileSearchQuery, setFileSearchQuery] = useState('');
-  const [showInterruptedBanner, setShowInterruptedBanner] = useState(false);
-  const aiEndRef = useRef<HTMLDivElement>(null);
+  const [, setShowInterruptedBanner] = useState(false);
   const aiScrollContainerRef = useRef<HTMLDivElement>(null);
   const aiTextareaRef = useRef<HTMLTextAreaElement>(null);
   const activeRunRef = useRef<AbortController | null>(null);
@@ -431,7 +434,7 @@ export default function WorkspacePage() {
   const [handoffPrompt, setHandoffPrompt] = useState('');
   // The check of a played task, which starts when its agent run has already ended. Stop cancels it too.
   const playReviewRef = useRef<AbortController | null>(null);
-  const [checkingTask, setCheckingTask] = useState('');
+  const [, setCheckingTask] = useState('');
   const pageUnloadingRef = useRef(false);
   useEffect(() => {
     const onUnload = () => { pageUnloadingRef.current = true; };
@@ -1041,28 +1044,20 @@ export default function WorkspacePage() {
 
   const startNewAgent = () => {
     resetChatControls();
-    newChatSession();
+    useAgentDock.getState().newSession();
     setChatOpen(true);
     setTimeout(() => aiTextareaRef.current?.focus(), 30);
   };
 
   const selectChatSession = (id: string) => {
-    if (useWorkspaceStore.getState().activeChatSessionId !== id) {
-      resetChatControls();
-      saveChatSession();
-      loadChatSession(id);
-    }
+    resetChatControls();
+    useAgentDock.getState().selectSession(id);
     setChatOpen(true);
   };
 
   const clearActiveChat = () => {
     resetChatControls();
     clearAiMessages();
-  };
-
-  const closeChatSession = (id: string) => {
-    if (useWorkspaceStore.getState().activeChatSessionId === id) resetChatControls();
-    deleteChatSession(id);
   };
 
   useEffect(() => {
@@ -1356,38 +1351,6 @@ export default function WorkspacePage() {
         if (followUp) sendFollowUpRef.current(followUp);
       }
     }
-  };
-
-  const handleResumeTask = async () => {
-    if (activeRunRef.current) return;
-    const msgs = useWorkspaceStore.getState().aiMessages;
-    if (msgs.length < 2) return;
-    const lastMsg = msgs[msgs.length - 1];
-    const secondLast = msgs[msgs.length - 2];
-
-    let messagesToRun = [...msgs];
-    let skill = '';
-
-    const interrupted = lastMsg.status === 'running' || (!lastMsg.status && !lastMsg.content);
-    const usedTools = lastMsg.steps?.some((step) => step.type === 'tool_call');
-    if (lastMsg.role === 'assistant' && interrupted && !usedTools && secondLast.role === 'user') {
-      messagesToRun = msgs.slice(0, -1);
-      const lcMsg = secondLast.content.toLowerCase().trim();
-      if (lcMsg === 'umb' || lcMsg === 'update memory' || lcMsg === 'sync memory' || lcMsg === 'update memory bank') {
-        skill = 'update-memory-bank';
-      }
-      const skillMatch = secondLast.content.match(/@([\w-]+)/);
-      if (skillMatch) skill = skillMatch[1];
-    } else {
-      toast.error('Nothing to resume');
-      return;
-    }
-
-    useWorkspaceStore.setState({ aiMessages: messagesToRun });
-    setShowInterruptedBanner(false);
-    const mode = lastMsg.mode || agentMode;
-    setAgentMode(mode);
-    await runAiStream(messagesToRun, skill, mode);
   };
 
   const checkingPlay = useRef(false);
@@ -1740,14 +1703,14 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     setChatOpen(true);
     const timer = window.setTimeout(() => sendHandoffPrompt(handoffPrompt), 300);
     return () => window.clearTimeout(timer);
-  }, [handoffPrompt, projectPath, effectiveProviderId, isAgentRunning]);
+  }, [handoffPrompt, projectPath, effectiveProviderId, isAgentRunning, setChatOpen]);
   useEffect(() => {
     if (!handoffPrompt || projectPath || handoffConsumedRef.current === handoffPrompt) return;
     handoffConsumedRef.current = handoffPrompt;
     window.history.replaceState(null, '', '/workspace');
     setAgentStatusText('Open a project folder to continue the handoff from the other workbench.');
     setChatOpen(true);
-  }, [handoffPrompt, projectPath, setAgentStatusText]);
+  }, [handoffPrompt, projectPath, setAgentStatusText, setChatOpen]);
   // Latest-callback ref: a finished turn sends its follow-up with the current handler (updated after every render).
   useEffect(() => {
     sendFollowUpRef.current = (text) => { void handleSendAiMessage(text); };
@@ -1886,9 +1849,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
 
   const stockGreeting = "Hello! I'm ready to help you with the current project. What would you like to build?";
   const visibleMessages = aiMessages.filter((m) => !(m.role === 'assistant' && m.content === stockGreeting && (!m.steps || m.steps.length === 0)));
-  const isEmptyChat = visibleMessages.length === 0;
-  const activeSession = chatSessions.find((s) => s.id === activeChatSessionId);
-  const chatTitle = activeSession?.title || visibleMessages.find((m) => m.role === 'user')?.content.slice(0, 72) || 'New Agent';
   const showEditor = editorOpen && openFiles.length > 0;
   const showWorkSurface = showEditor || browserOpen;
   const modelLabel = effectiveModelId || (providers.length === 0 ? 'Connect model' : 'Select model');
@@ -1901,15 +1861,12 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     }
   };
 
-  const activitySteps = [...visibleMessages].reverse().find((message) => message.role === 'assistant')?.steps || [];
-  const terminalSteps = activitySteps.filter((step) => step.toolName === 'run_command');
   const changesInChat = visibleMessages.flatMap((message) => message.steps?.flatMap((step) =>
     step.fileChange && !step.reviewStatus ? [step.fileChange] : []
   ) ?? []);
   const pendingDiffs = collectAgentChanges(changesInChat);
   const reviewFiles = Array.from(pendingDiffs.keys());
   const activeDiff = activeFile && (gitComparison?.path === activeFile.path ? gitComparison : reviewPath === activeFile.path ? pendingDiffs.get(activeFile.path) : undefined);
-  const showActivity = isAgentRunning || reviewFiles.length > 0 || terminalSteps.length > 0;
 
   const openChange = (change: AgentFileChange) => {
     gitRequest.current?.abort();
@@ -1921,11 +1878,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     setEditorOpen(true);
     setWorkTab('code');
     setRevealTarget({ path: change.path, line: change.line ?? 1 });
-  };
-
-  const openReview = (path = reviewFiles[0]) => {
-    const change = pendingDiffs.get(path);
-    if (change) openChange(change);
   };
 
   /** Open tabs without unsaved edits pick up files changed on disk (after a workspace replace or its undo). */
@@ -1979,87 +1931,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
       if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : 'Could not open the Git diff.');
     }
   }
-
-  const showAgentTerminal = () => {
-    setTerminalOpen(true);
-    setBottomTab('terminal');
-    setAgentTerminalSequence((value) => value + 1);
-  };
-
-  async function revertChanges(changes: AgentFileChange[]) {
-    const store = useWorkspaceStore.getState();
-    const sessionId = store.activeChatSessionId;
-    const candidates = Array.from(collectAgentChanges(changes).values());
-    const reversible = candidates.filter((change) => !change.conflicted &&
-      !store.openFiles.some((file) => file.path === change.path && file.isDirty));
-    if (!candidates.length) return true;
-    if (isRestoringChanges) return false;
-
-    setIsRestoringChanges(true);
-    try {
-      const res = await fetch('/api/workspace/apply-tool', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'revert_changes', projectPath, changes: reversible }),
-      });
-      if (!res.ok) throw new Error('Could not undo the selected changes.');
-      const { restored }: { restored: string[] } = await res.json();
-      const restoredPaths = new Set(restored);
-      for (const change of reversible) {
-        if (!restoredPaths.has(change.path)) continue;
-        const open = useWorkspaceStore.getState().openFiles.find((file) => file.path === change.path);
-        if (!open || open.isDirty) continue;
-        if (change.before === null) store.closeFile(change.path);
-        else {
-          store.updateFileContent(change.path, change.before);
-          store.markFileSaved(change.path);
-        }
-      }
-      store.markAgentChanges(sessionId, new Set(changes.filter((change) => restoredPaths.has(change.path))), 'reverted');
-      if (restored.length) {
-        toast.success(restored.length === 1 ? 'Undid 1 file.' : `Undid ${restored.length} files.`);
-        void refetchTree();
-        void queryClient.invalidateQueries({ queryKey: ['git-status', projectPath] });
-      }
-      const skipped = candidates.length - restored.length;
-      if (skipped) toast.error(`Could not undo ${skipped} file${skipped === 1 ? '' : 's'} with other changes.`);
-      return skipped === 0 && useWorkspaceStore.getState().activeChatSessionId === sessionId;
-    } catch {
-      toast.error('Could not undo the selected changes.');
-      return false;
-    } finally {
-      setIsRestoringChanges(false);
-    }
-  }
-
-  function keepAllEdits() {
-    const store = useWorkspaceStore.getState();
-    store.markAgentChanges(store.activeChatSessionId, new Set(changesInChat), 'kept');
-    for (const path of reviewFiles) store.markFileTag(path, null);
-  }
-
-  async function rewindChat(index: number, mode: 'keep' | 'revert') {
-    resetChatControls();
-    if (mode === 'revert') {
-      const changes = visibleMessages.slice(index + 1).flatMap((message) => message.steps?.flatMap((step) =>
-        step.fileChange && step.reviewStatus !== 'reverted' ? [step.fileChange] : []
-      ) ?? []);
-      if (!await revertChanges(changes)) return;
-    }
-    const kept = visibleMessages.slice(0, index + 1);
-    const text = kept.at(-1)?.role === 'user' ? kept.at(-1)?.content || '' : '';
-    useWorkspaceStore.setState({ aiMessages: kept });
-    setAiInput(text);
-    saveChatSession();
-    setTimeout(() => aiTextareaRef.current?.focus(), 40);
-  }
-
-  const interruptWithFollowUp = (text: string) => {
-    if (!activeRunRef.current) return;
-    followUpRef.current = text;
-    setAiInput('');
-    activeRunRef.current.abort();
-  };
 
   useEffect(() => {
     commandRef.current = (command) => {
@@ -2125,68 +1996,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     if (!(session && session.state !== 'ended' && session.root === projectPath)) setActivePanel('explorer');
   }, [projectPath, setActivePanel]);
 
-const composer = (
-    <WorkspaceComposer
-      commandMenuOpen={commandMenuOpen}
-      setCommandMenuOpen={setCommandMenuOpen}
-      aiInput={aiInput}
-      setAiInput={setAiInput}
-      startNewAgent={startNewAgent}
-      setSessionsMenuOpen={setSessionsMenuOpen}
-      clearAiMessages={clearActiveChat}
-      aiTextareaRef={aiTextareaRef}
-      sessionsMenuOpen={sessionsMenuOpen}
-      chatSessions={chatSessions}
-      loadChatSession={selectChatSession}
-      skillMenuOpen={skillMenuOpen}
-      setSkillMenuOpen={setSkillMenuOpen}
-      skillQuery={skillQuery}
-      setSkillQuery={setSkillQuery}
-      fileTree={fileTree}
-      fileSearchOpen={fileSearchOpen}
-      setFileSearchOpen={setFileSearchOpen}
-      fileSearchQuery={fileSearchQuery}
-      setFileSearchQuery={setFileSearchQuery}
-      isAgentRunning={isAgentRunning}
-      agentStatusText={agentStatusText}
-      planDraft={planDraft}
-      approvalMode={approvalMode}
-      setApprovalMode={setApprovalMode}
-      showAgentTerminal={showAgentTerminal}
-      setPlanDraft={setPlanDraft}
-      setAgentMode={setAgentMode}
-      handleSendAiMessage={handleSendAiMessage}
-      showActivity={showActivity}
-      terminalSteps={terminalSteps}
-      setActivityTermOpen={setActivityTermOpen}
-      activityTermOpen={activityTermOpen}
-      changedFiles={reviewFiles}
-      setActivityFilesOpen={setActivityFilesOpen}
-      activityFilesOpen={activityFilesOpen}
-      stopAgent={stopAgent}
-      openReview={openReview}
-      undoAll={() => { void revertChanges(changesInChat); }}
-      isRestoringChanges={isRestoringChanges}
-      keepAll={keepAllEdits}
-      interruptWithFollowUp={interruptWithFollowUp}
-      agentMode={agentMode}
-      isEmptyChat={isEmptyChat}
-      modeMenuOpen={modeMenuOpen}
-      setModeMenuOpen={setModeMenuOpen}
-      modelPopoverOpen={modelPopoverOpen}
-      setModelPopoverOpen={setModelPopoverOpen}
-      modelLabel={modelLabel}
-      providers={providers}
-      activeProviders={activeProviders}
-      effectiveProviderId={effectiveProviderId}
-      activeModels={activeModels}
-      effectiveModelId={effectiveModelId}
-      setSelectedProviderId={setSelectedProviderId}
-      setSelectedModelId={setSelectedModelId}
-      contextUsedTokens={contextUsedTokens}
-      contextLimit={contextLimit}
-    />
-  );
   function handleSplitMount(editor: EditorInstance, monaco: MonacoInstance) {
     splitEditorRef.current = editor;
     if (!monacoRef.current) monacoRef.current = monaco;
@@ -2319,7 +2128,7 @@ const composer = (
             </button>
             <button
               title={chatOpen ? 'Hide agents' : 'Show agents'}
-              onClick={() => setChatOpen((open) => !open)}
+               onClick={() => setChatOpen(!chatOpen)}
               className={`flex size-7 items-center justify-center rounded-md ${isSidebarOpen ? 'ml-auto' : ''} ${chatOpen ? 'bg-ws-ink/10 text-ws-ink' : 'text-[var(--ws-8a8a8a)] hover:bg-ws-ink/[0.06] hover:text-ws-ink'}`}
             >
               <MessageSquare className="size-4" />
@@ -2339,7 +2148,7 @@ const composer = (
         <div className="relative min-h-0 min-w-0 flex-1">
                 <div className="absolute inset-0">
                   <ResizablePanelGroup id="agent-shell-horizontal-v2" direction="horizontal" className="h-full">
-                        <ResizablePanel id="agent-editor-pane-v2" defaultSize={chatOpen ? '64%' : '100%'} minSize="24%">
+                        <ResizablePanel id="agent-editor-pane-v2" defaultSize="100%" minSize="24%">
                           <div className="relative h-full w-full bg-[var(--ws-1e1e1e)]">
                             <div className="absolute inset-0 flex flex-col">
                               {!showWorkSurface ? (
@@ -2540,62 +2349,6 @@ const composer = (
                 </div>
                           </div>
                         </ResizablePanel>
-                        {chatOpen && <ResizableHandle className="w-px bg-ws-ink/10 transition-colors hover:bg-ws-ink/40" />}
-                    {chatOpen && <MarkdownOpenContext.Provider value={{ open: openLinkedFile }}><WorkspaceChatPane
-                      isEmptyChat={isEmptyChat}
-                      chatTitle={chatTitle}
-                      isAgentRunning={isAgentRunning}
-                      toggleTool={toggleTool}
-                      showEditor={showEditor}
-                      openFiles={openFiles}
-                      setEditorOpen={setEditorOpen}
-                      browserOpen={browserOpen}
-                      setBrowserOpen={setBrowserOpen}
-                      setWorkTab={setWorkTab}
-                      workTab={workTab}
-                      terminalOpen={terminalOpen}
-                      setTerminalOpen={setTerminalOpen}
-                      approvalMode={approvalMode}
-                      setApprovalMode={setApprovalMode}
-                      isAutoCompactEnabled={isAutoCompactEnabled}
-                      setAutoCompactEnabled={setAutoCompactEnabled}
-                      clearAiMessages={clearActiveChat}
-                      projectName={project?.name || 'VibeForge'}
-                      composer={<>
-                        {/* The agent is done here, so the composer is free again: say that the task is still being checked. */}
-                        {checkingTask && (
-                          <div role="status" data-play-check className="mb-2 flex items-center gap-2 rounded-lg border border-ws-ink/10 px-3 py-1.5 text-[13px] text-[var(--ws-8a8a8a)]">
-                            <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                            <span className="min-w-0 flex-1 truncate" title={checkingTask}>Checking the result of “{checkingTask}”</span>
-                            <button type="button" title="Stop the check" onClick={stopAgent} className="shrink-0 rounded-md px-2 py-0.5 text-ws-ink hover:bg-ws-ink/10">Stop</button>
-                          </div>
-                        )}
-                        {composer}
-                      </>}
-                      aiScrollContainerRef={aiScrollContainerRef}
-                      visibleMessages={visibleMessages}
-                      setAgentMode={setAgentMode}
-                      planDraft={planDraft}
-                      handleSendAiMessage={handleSendAiMessage}
-                      agentStatusText={agentStatusText}
-                      aiEndRef={aiEndRef}
-                      controlRequest={controlRequest}
-                      setControlRequest={setControlRequest}
-                      setBrowserUrl={setBrowserUrl}
-                      setBrowserDraft={setBrowserDraft}
-                      aiMessages={aiMessages}
-                      showInterruptedBanner={showInterruptedBanner}
-                      handleResumeTask={handleResumeTask}
-                      setShowInterruptedBanner={setShowInterruptedBanner}
-                      onClose={() => setChatOpen(false)}
-                      sessions={chatSessions}
-                      activeSessionId={activeChatSessionId}
-                      onSelectSession={selectChatSession}
-                      onCloseSession={closeChatSession}
-                      onNewAgent={startNewAgent}
-                      onRewind={rewindChat}
-                      onOpenChange={openChange}
-                    /></MarkdownOpenContext.Provider>}
 
                   </ResizablePanelGroup>
                   </div>

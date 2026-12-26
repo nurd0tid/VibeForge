@@ -39,4 +39,4 @@ export function browserAddress(value: string, projectRoot?: string): string {
   const host = trimmed.split('/')[0]?.split('@').pop()?.split(':')[0] || '';
   const local = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host.endsWith('.local') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
   return `${local ? 'http' : 'https'}://${trimmed}`;
-}\n
+}

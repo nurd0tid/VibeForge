@@ -22,4 +22,4 @@ test('workspace browser: pasted file URLs stay direct file URLs', () => {
   const file = 'file:///C:/Users/mnur2/Downloads/Foodieland%20Web/index.html';
   assert.equal(browserAddress(file), file);
   assert.equal(browserAddress('C:\\Users\\mnur2\\Downloads\\notes.pdf'), 'file:///C:/Users/mnur2/Downloads/notes.pdf');
-});\n
+});

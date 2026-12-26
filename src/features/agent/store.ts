@@ -39,9 +39,11 @@ export type DockMessage = {
   attachments?: AttachmentMeta[];
   /** Reasoning text the provider streamed separately from the answer. */
   reasoning?: string;
+  /** Cross-workbench continuation metadata. The user prompt remains visible in the transcript. */
+  handoff?: { from: string; to: string };
 };
 
-export type AgentSession = { messages: DockMessage[]; wire: KeptMessage[]; actions: ActionEntry[]; title?: string };
+export type AgentSession = { messages: DockMessage[]; wire: KeptMessage[]; actions: ActionEntry[]; title?: string; titleSource?: 'auto' | 'manual' };
 
 const emptySession = (): AgentSession => ({ messages: [], wire: [], actions: [] });
 const MAX_MESSAGES = 60;
@@ -77,6 +79,7 @@ type DockState = {
   reopenSession: (sessionId: string) => void;
   renameSession: (sessionId: string, title: string) => void;
   deleteSession: (sessionId: string) => void;
+  clearAllSessions: () => boolean;
 };
 
 const DEFAULT_SESSION_ID = 'shared-default';
@@ -103,7 +106,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   update: (workbench, change) => set((state) => {
     const next = change(state.sessions[workbench] ?? emptySession());
     return { sessions: { ...state.sessions, [workbench]: {
-      messages: next.messages.slice(-MAX_MESSAGES), wire: next.wire.slice(-MAX_WIRE), actions: next.actions.slice(-MAX_ACTIONS), title: next.title ?? state.sessions[workbench]?.title,
+      messages: next.messages.slice(-MAX_MESSAGES), wire: next.wire.slice(-MAX_WIRE), actions: next.actions.slice(-MAX_ACTIONS), title: next.title ?? state.sessions[workbench]?.title, titleSource: next.titleSource ?? state.sessions[workbench]?.titleSource,
     } } };
   }),
   setRunning: (workbench, running) => set((state) => ({ running: { ...state.running, [workbench]: running } })),
@@ -130,7 +133,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   reopenSession: (sessionId) => set((state) => state.sessions[sessionId] && !state.openSessionIds.includes(sessionId)
     ? { openSessionIds: [...state.openSessionIds, sessionId], activeSessionId: sessionId }
     : { activeSessionId: sessionId }),
-  renameSession: (sessionId, title) => set((state) => ({ sessions: { ...state.sessions, [sessionId]: { ...(state.sessions[sessionId] ?? emptySession()), title: title.trim().slice(0, 80) } } })),
+  renameSession: (sessionId, title) => set((state) => ({ sessions: { ...state.sessions, [sessionId]: { ...(state.sessions[sessionId] ?? emptySession()), title: title.trim().slice(0, 80), titleSource: 'manual' } } })),
   deleteSession: (sessionId) => set((state) => {
     if (state.running[sessionId]) return state;
     const sessions = { ...state.sessions };
@@ -142,6 +145,12 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
     if (!sessions[activeSessionId]) sessions[activeSessionId] = emptySession();
     return { sessions, openSessionIds, activeSessionId };
   }),
+  clearAllSessions: () => {
+    if (Object.values(get().running).some(Boolean)) return false;
+    const sessionId = `session-${crypto.randomUUID()}`;
+    set({ sessions: { [sessionId]: emptySession() }, openSessionIds: [sessionId], activeSessionId: sessionId });
+    return true;
+  },
 }), {
   name: 'vibeforge-agent-dock',
   version: 1,
@@ -185,3 +194,21 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
 /** Pending Allow / Deny decisions and undo handlers live only in this window. */
 export const approvals = new Map<string, (allow: boolean) => void>();
 export const undoHandlers = new Map<string, () => Promise<string>>();
+
+/** Remove the old implicit canvas capture from live transcripts and provider history. */
+export function removeLegacyCanvasCaptures() {
+  useAgentDock.setState((state) => ({
+    ...state,
+    sessions: Object.fromEntries(Object.entries(state.sessions).map(([id, session]) => [id, {
+      ...session,
+      messages: session.messages.map((message) => {
+        const attachments = message.attachments?.filter((item) => !(item.source === 'screenshot' && item.name.toLowerCase() === 'design-canvas.jpg'));
+        return attachments?.length ? { ...message, attachments } : { ...message, attachments: undefined };
+      }),
+      wire: session.wire.map((message) => {
+        const attachments = message.attachments?.filter((item) => !(item.source === 'screenshot' && item.name.toLowerCase() === 'design-canvas.jpg'));
+        return attachments?.length ? { ...message, attachments } : { ...message, attachments: undefined };
+      }),
+    }]))
+  }));
+}

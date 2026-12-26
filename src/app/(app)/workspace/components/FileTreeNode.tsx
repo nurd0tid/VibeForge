@@ -212,6 +212,7 @@ export type FileTreeMenuActions = {
   newEntry: (folder: string, kind: 'file' | 'folder') => void;
   rename: (path: string) => void;
   remove: (path: string) => void;
+  removeRoot?: (path: string) => void;
   copyPath: (path: string) => void;
   reveal?: (path: string) => void;
 };
@@ -247,6 +248,8 @@ export function FileTreeContextMenu({ root, rootForPath, actions, className, chi
         {target.isDir && <ContextMenuItem onClick={() => actions.newEntry(target.path, 'file')}>New File…</ContextMenuItem>}
         {target.isDir && <ContextMenuItem onClick={() => actions.newEntry(target.path, 'folder')}>New Folder…</ContextMenuItem>}
         {target.isDir && <ContextMenuSeparator />}
+        {target.isRoot && actions.removeRoot && <ContextMenuItem onClick={() => actions.removeRoot?.(target.path)}>Remove Folder from Workspace</ContextMenuItem>}
+        {target.isRoot && actions.removeRoot && <ContextMenuSeparator />}
         <ContextMenuItem onClick={() => actions.copyPath(target.path)}>Copy Path</ContextMenuItem>
         {!target.isRoot && <ContextMenuItem onClick={() => actions.copyPath(target.path.startsWith(target.root) ? target.path.slice(target.root.length).replace(/^[\\/]/, '') : target.path)}>Copy Relative Path</ContextMenuItem>}
         {!target.isRoot && (

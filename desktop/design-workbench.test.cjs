@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -46,6 +47,20 @@ async function setup(t) {
 }
 
 const rename = (id, revision, name) => ({ action: 'apply', id, revision, operations: [{ type: 'renameDocument', name }] });
+
+test('Figma import stores and reopens embedded images larger than 8 MB', async (t) => {
+  const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-design-large-image-'));
+  t.after(() => fs.rm(userData, { recursive: true, force: true }));
+  const workbench = makeDesignWorkbench(() => '/engine', fakeEngine(), { getUserData: () => userData });
+  const bytes = Buffer.alloc(9 * 1024 * 1024);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const document = { version: 1, revision: 0, name: 'Large image', pages: [{ id: 'p', name: 'Page 1', children: [] }], nodes: {}, assets: { [sha256]: { sha256, mediaType: 'image/png', byteLength: bytes.length } } };
+  const view = await workbench.importDocument({ kind: 'library' }, 'Large image', JSON.stringify(document), [{ sha256, bytes }]);
+  const image = await workbench.handle({ action: 'get-image', location: { kind: 'library' }, id: view.id, sha256 });
+  assert.ok(image.data, image.error);
+  assert.equal(Buffer.from(image.data.data, 'base64').length, bytes.length);
+});
 
 test('undo and redo restore saved snapshots as new monotonic revisions', async (t) => {
   const { projectPath, ok, call } = await setup(t);

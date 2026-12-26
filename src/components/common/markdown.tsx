@@ -54,15 +54,28 @@ export function resolveLink(href: string, from = '') {
 // files open where the page can show them, and the rest is shown as text.
 function MarkdownLink({ href = '', children }: ComponentProps<'a'>) {
   const opener = useContext(MarkdownOpenContext);
-  if (/^(https?:|mailto:)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+  const linkClass = 'font-medium text-[var(--ws-8ec8ff)] underline decoration-current/40 underline-offset-2 transition-colors hover:decoration-current';
+  if (/^(https?:|mailto:)/i.test(href)) return <a className={linkClass} href={href} target="_blank" rel="noreferrer">{children}</a>;
   if (href.startsWith('#')) return <>{children}</>;
   const path = href && resolveLink(href, opener?.from);
   if (!path || !opener || opener.canOpen?.(path) === false) return <span title={href || undefined}>{children}</span>;
-  return <a href={href} title={path} onClick={(event) => { event.preventDefault(); opener.open(path); }}>{children}</a>;
+  return <a className={linkClass} href={href} title={path} onClick={(event) => { event.preventDefault(); opener.open(path); }}>{children}</a>;
 }
 
 export const markdownComponents: Components = {
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
+  h1: ({ children }) => <h1 className="mb-3 mt-5 text-xl font-semibold leading-tight tracking-tight first:mt-0">{children}</h1>,
+  h2: ({ children }) => <h2 className="mb-2 mt-5 text-lg font-semibold leading-snug tracking-tight first:mt-0">{children}</h2>,
+  h3: ({ children }) => <h3 className="mb-2 mt-4 text-base font-semibold leading-snug first:mt-0">{children}</h3>,
+  p: ({ children }) => <p className="my-2 leading-7">{children}</p>,
+  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 marker:text-[var(--ws-8a8a8a)]">{children}</ul>,
+  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5 marker:text-[var(--ws-8a8a8a)]">{children}</ol>,
+  li: ({ children }) => <li className="pl-0.5 leading-7">{children}</li>,
+  blockquote: ({ children }) => <blockquote className="my-3 border-l-2 border-ws-ink/20 pl-3 text-[var(--ws-bdbdbd)]">{children}</blockquote>,
+  hr: () => <hr className="my-4 border-ws-ink/10" />,
+  table: ({ children }) => <div className="my-3 max-w-full overflow-x-auto"><table className="w-full border-collapse text-left">{children}</table></div>,
+  th: ({ children }) => <th className="border-b border-ws-ink/15 px-3 py-2 text-xs font-semibold">{children}</th>,
+  td: ({ children }) => <td className="border-b border-ws-ink/10 px-3 py-2 align-top">{children}</td>,
   pre: MarkdownPre,
   // Task list boxes only show a state, so they are drawn as a mark instead of a dead checkbox.
   input: ({ checked }) => <span role="img" aria-label={checked ? 'Done' : 'Not done'} className="mr-1">{checked ? '☑' : '☐'}</span>,

@@ -22,6 +22,8 @@ interface UiState {
   dockerContext: string | null;
   setDockerContext: (name: string) => void;
   openFolder: (folder: OpenedFolder) => void;
+  addWorkspaceFolder: (folder: OpenedFolder) => void;
+  removeWorkspaceFolder: (path: string) => void;
   closeFolder: () => void;
   appNavigationOpen: boolean;
   setAppNavigationOpen: (open: boolean) => void;
@@ -52,9 +54,18 @@ export const useUiStore = create<UiState>()(
       setImmersive: (immersive) => set((state) => ({ immersive, appNavigationOpen: immersive === state.immersive ? state.appNavigationOpen : false })),
       openFolder: (folder) => set((state) => ({
         openedFolder: folder,
-        workspaceFolders: [folder, ...(state.workspaceFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
+        workspaceFolders: [folder, ...(state.workspaceFolders || []).filter((item) => item.path !== folder.path)],
         recentFolders: [folder, ...(state.recentFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
       })),
+      addWorkspaceFolder: (folder) => set((state) => ({
+        workspaceFolders: [...(state.workspaceFolders || []).filter((item) => item.path !== folder.path), folder],
+        recentFolders: [folder, ...(state.recentFolders || []).filter((item) => item.path !== folder.path)].slice(0, 12),
+      })),
+      removeWorkspaceFolder: (path) => set((state) => {
+        const remaining = (state.workspaceFolders || []).filter((item) => item.path !== path);
+        const openedFolder = state.openedFolder?.path === path ? remaining[0] ?? null : state.openedFolder;
+        return { workspaceFolders: remaining, openedFolder };
+      }),
       closeFolder: () => set((state) => {
         const remaining = (state.workspaceFolders || []).filter((item) => item.path !== state.openedFolder?.path);
         return { workspaceFolders: remaining, openedFolder: remaining[0] ?? null };

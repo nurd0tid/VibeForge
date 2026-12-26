@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DesignNode, SharedStyle } from '@/features/design/client';
-import { autoLayout, layerPatch, normalizeCreatePosition, pageToParentPosition, sharedStyle, toLayout, toPatch, toStyle } from './design-agent.ts';
+import { autoLayout, designFrameOutline, layerPatch, listDesignFramePage, listDesignLayerPage, normalizeCreatePosition, pageToParentPosition, sharedStyle, toLayout, toPatch, toStyle } from './design-agent.ts';
 import { z } from 'zod';
 
 const node = (patch: Partial<DesignNode>) => ({ id: 'n', name: 'Layer', kind: 'frame', ...patch }) as DesignNode;
@@ -9,6 +9,47 @@ const styles: Record<string, SharedStyle> = {
   brand: { name: 'Brand', value: { type: 'paint', fill: '#112233' } },
   title: { name: 'Title', value: { type: 'text', fontWeight: 700, fontSize: 24, lineHeight: 30 } },
 };
+
+test('design agent: layer listing paginates the whole scene and filters a parent or image layers', () => {
+  const nodes = [
+    node({ id: 'a', parentId: null }),
+    node({ id: 'b', parentId: 'a', assetId: 'asset-1' }),
+    node({ id: 'c', parentId: 'a' }),
+    node({ id: 'd', parentId: null, assetId: 'asset-2' }),
+  ];
+  assert.deepEqual(listDesignLayerPage(nodes, { offset: 0, limit: 2 }), { count: 4, offset: 0, layers: nodes.slice(0, 2), nextOffset: 2 });
+  assert.deepEqual(listDesignLayerPage(nodes, { offset: 2, limit: 2 }), { count: 4, offset: 2, layers: nodes.slice(2), nextOffset: null });
+  assert.deepEqual(listDesignLayerPage(nodes, { parentId: 'a', imagesOnly: true }), { count: 1, offset: 0, layers: [nodes[1]], nextOffset: null });
+  assert.deepEqual(listDesignLayerPage(nodes, { parentId: '', imagesOnly: true }), { count: 2, offset: 0, layers: [nodes[1], nodes[3]], nextOffset: null });
+});
+
+test('design agent: frame inspection returns its full nested subtree in scene order', () => {
+  const nodes = [
+    node({ id: 'frame', name: 'Home', kind: 'frame', pageId: 'p' }),
+    node({ id: 'section', name: 'Hero', kind: 'frame', pageId: 'p', parentId: 'frame' }),
+    node({ id: 'heading', name: 'Title', kind: 'text', pageId: 'p', parentId: 'section' }),
+    node({ id: 'outside', name: 'Other', kind: 'frame', pageId: 'p' }),
+  ];
+  assert.deepEqual(listDesignFramePage(nodes, 'frame', { limit: 2 }), { count: 3, offset: 0, layers: nodes.slice(0, 2), nextOffset: 2 });
+  assert.deepEqual(listDesignFramePage(nodes, 'frame', { offset: 2, limit: 2 }), { count: 3, offset: 2, layers: [nodes[2]], nextOffset: null });
+  assert.equal(listDesignFramePage(nodes, 'missing').count, 0);
+});
+
+test('design agent: frame outline gives each visible top-level section geometry, representative copy and image names', () => {
+  const nodes = [
+    node({ id: 'frame', name: 'Home', kind: 'frame', pageId: 'p' }),
+    node({ id: 'hero', name: 'Hero', kind: 'frame', pageId: 'p', parentId: 'frame', x: 0, y: 80, width: 1440, height: 620, fill: '#e7f7fa' }),
+    node({ id: 'title', name: 'Headline', kind: 'text', pageId: 'p', parentId: 'hero', text: 'Fresh recipes for everyone' }),
+    node({ id: 'photo', name: 'Chicken photo', kind: 'rectangle', pageId: 'p', parentId: 'hero', assetId: 'image-1', width: 640, height: 620 }),
+    node({ id: 'hidden', name: 'Hidden image', kind: 'rectangle', pageId: 'p', parentId: 'hero', assetId: 'image-2', visible: false }),
+    node({ id: 'footer', name: 'Footer', kind: 'frame', pageId: 'p', parentId: 'frame', x: 0, y: 620, width: 1440, height: 200 }),
+    node({ id: 'outside', name: 'Other page', kind: 'frame', pageId: 'other' }),
+  ];
+  assert.deepEqual(designFrameOutline(nodes, 'frame'), [
+    { id: 'hero', name: 'Hero', kind: 'frame', x: 0, y: 80, width: 1440, height: 620, fill: '#e7f7fa', textCount: 1, text: ['Fresh recipes for everyone'], imageCount: 1, images: [{ id: 'photo', name: 'Chicken photo', width: 640, height: 620 }] },
+    { id: 'footer', name: 'Footer', kind: 'frame', x: 0, y: 620, width: 1440, height: 200, textCount: 0, text: [], imageCount: 0, images: [] },
+  ]);
+});
 
 test('design agent: auto layout accepts baseline, wrapping and grid columns, and explains what conflicts', () => {
   assert.deepEqual(toLayout(autoLayout.parse({ direction: 'horizontal', columns: 3, counterGap: 12, padding: [1, 2, 3, 4] })),

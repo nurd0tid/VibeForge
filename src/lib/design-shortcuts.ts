@@ -48,6 +48,7 @@ export const shortcuts: Shortcut[] = [
   { group: 'View', label: commandLabels.toggleDevMode, mac: '⇧D', other: 'Shift+D', command: 'toggleDevMode' },
   { group: 'View', label: 'Go to the toolbar', mac: 'F6', other: 'Ctrl+F6' },
   { group: 'View', label: commandLabels.toggleLayoutGrids, mac: shortcutLabel('toggleLayoutGrids', true)!, other: shortcutLabel('toggleLayoutGrids', false)!, command: 'toggleLayoutGrids' },
+  { group: 'View', label: commandLabels.toggleOutlineMode, mac: shortcutLabel('toggleOutlineMode', true)!, other: shortcutLabel('toggleOutlineMode', false)!, command: 'toggleOutlineMode' },
   { group: 'View', label: 'Rulers', mac: '⇧R', other: 'Shift+R' },
   { group: 'View', label: 'Comments', mac: '⇧C', other: 'Shift+C' },
   { group: 'View', label: 'Panels', mac: '⌘\\', other: 'Ctrl+\\' },

@@ -13,3 +13,10 @@ test('XWB-0010: a failed page names the host and says whether the network or a l
   assert.match(describeLoadError(-102, 'http://localhost:3000/', false)!.title, /Nothing is running at localhost:3000/);
   assert.match(describeLoadError(-102, 'http://example.com/')!.title, /did not load/);
 });
+
+test('failed local files name the path instead of showing an empty host', () => {
+  const file = 'file:///C:/Users/me/Downloads/Foodieland%20Web/index.html';
+  assert.match(describeLoadError(-6, file)!.title, /Local file not found/);
+  assert.match(describeLoadError(-6, file)!.detail, /C:\\Users\\me\\Downloads\\Foodieland Web\\index.html/);
+  assert.match(describeLoadError(-10, file)!.title, /access was blocked/);
+});

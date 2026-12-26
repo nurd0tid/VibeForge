@@ -46,6 +46,7 @@ import { GitBranchPicker } from './components/git/GitBranchPicker';
 import type { BlameController } from './components/git/blame';
 import { toast } from 'sonner';
 import { OPEN_BROWSER_EVENT, takeBrowserHandOff } from '@/lib/open-in-browser';
+import { browserAddress } from '@/lib/browser-address';
 import { workbenchRoutes } from '@/features/agent/workbenches';
 import { askText, checkEntryName } from '@/lib/ask-text';
 import { confirmDelete } from '@/lib/confirm-delete';
@@ -55,7 +56,6 @@ import Link from 'next/link';
 import {
   Files,
   FolderOpen,
-  FolderX,
   Search,
   GitBranch,
   ListTodo,
@@ -65,8 +65,6 @@ import {
   RefreshCw,
   Terminal,
   ChevronsDownUp,
-  FilePlus,
-  FolderPlus,
   Menu,
   Globe,
   RotateCw,
@@ -78,14 +76,13 @@ import {
   PanelLeft,
   PanelRight,
   PanelBottom,
-  Command,
-  ChevronDown,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { onAppCommand, takeQueuedCommand, WORKSPACE_COMMANDS } from '@/lib/app-commands';
 import { MarkdownOpenContext } from '@/components/common/markdown';
 import { useAgentDock } from '@/features/agent/store';
 import { dockSessionToWorkspace, workspaceSessionToDock, workspaceTranscriptToDock } from '@/features/agent/workspace-session-bridge';
+import { visibleAgentSessionIds } from '@/features/agent/session-visibility';
 
 const MonacoEditor = dynamic(
   () => import('@/components/common/monaco').then((m) => m.Editor),
@@ -114,6 +111,7 @@ const GitSourceControl = dynamic(() => import('./components/GitSourceControl').t
 const WorkspaceSearch = dynamic(() => import('./components/WorkspaceSearch').then((m) => m.WorkspaceSearch), { ssr: false });
 const WorkspaceTaskPanel = dynamic(() => import('./components/WorkspaceTaskPanel').then((m) => m.WorkspaceTaskPanel), { ssr: false });
 const WorkspaceBrowser = dynamic(() => import('./components/WorkspaceBrowser').then((m) => m.WorkspaceBrowser), { ssr: false });
+const WorkspaceImagePreview = dynamic(() => import('./components/WorkspaceImagePreview').then((m) => m.WorkspaceImagePreview), { ssr: false });
 const RenamePreviewDialog = dynamic(() => import('@/features/code-intelligence/CodeIntelligenceDialogs').then((m) => m.RenamePreviewDialog), { ssr: false });
 const SymbolPalette = dynamic(() => import('@/features/code-intelligence/CodeIntelligenceDialogs').then((m) => m.SymbolPalette), { ssr: false });
 const RemoteWorkspace = dynamic(() => import('./components/RemoteWorkspace').then((m) => m.RemoteWorkspace), { ssr: false });
@@ -128,20 +126,12 @@ const ACTIVITY_ITEMS = [
 ] as const;
 
 type WorkbenchTitlebarProps = {
-  projectName: string;
   sidebarOpen: boolean;
   panelOpen: boolean;
   agentOpen: boolean;
-  onOpenFolder: () => void;
-  onCloseProject: () => void;
   onToggleSidebar: () => void;
   onTogglePanel: () => void;
   onToggleAgent: () => void;
-  onOpenExplorer: () => void;
-  onOpenSearch: () => void;
-  onOpenDebug: () => void;
-  onOpenTerminal: () => void;
-  onOpenSettings: () => void;
 };
 
 /**
@@ -150,83 +140,11 @@ type WorkbenchTitlebarProps = {
  * and command-oriented so it remains useful in the desktop and web shells.
  */
 function WorkbenchTitlebar({
-  projectName, sidebarOpen, panelOpen, agentOpen, onOpenFolder, onCloseProject,
-  onToggleSidebar, onTogglePanel, onToggleAgent, onOpenExplorer, onOpenSearch,
-  onOpenDebug, onOpenTerminal, onOpenSettings,
+  sidebarOpen, panelOpen, agentOpen,
+  onToggleSidebar, onTogglePanel, onToggleAgent,
 }: WorkbenchTitlebarProps) {
-  const [menu, setMenu] = useState<string | null>(null);
-  const closeMenu = () => setMenu(null);
-  const action = (run: () => void) => { run(); closeMenu(); };
-  const menus = [
-    {
-      label: 'File',
-      items: [
-        { label: 'Open Folder…', run: onOpenFolder },
-        { label: 'Close Project', run: onCloseProject },
-        { label: 'Settings', run: onOpenSettings },
-      ],
-    },
-    {
-      label: 'Edit',
-      items: [
-        { label: 'Search in Files', run: onOpenSearch },
-        { label: 'Explorer', run: onOpenExplorer },
-      ],
-    },
-    {
-      label: 'View',
-      items: [
-        { label: sidebarOpen ? 'Hide Primary Side Bar' : 'Show Primary Side Bar', run: onToggleSidebar },
-        { label: panelOpen ? 'Hide Panel' : 'Show Panel', run: onTogglePanel },
-        { label: agentOpen ? 'Hide Secondary Side Bar' : 'Show Secondary Side Bar', run: onToggleAgent },
-      ],
-    },
-    {
-      label: 'Run',
-      items: [
-        { label: 'Run and Debug', run: onOpenDebug },
-        { label: 'Testing', run: onOpenDebug },
-      ],
-    },
-    {
-      label: 'Terminal',
-      items: [
-        { label: panelOpen ? 'Hide Terminal Panel' : 'Show Terminal Panel', run: onTogglePanel },
-        { label: 'Focus Terminal', run: onOpenTerminal },
-      ],
-    },
-    {
-      label: 'Help',
-      items: [{ label: 'Open VibeForge Settings', run: onOpenSettings }],
-    },
-  ];
-
   return (
-    <div data-vscode-titlebar className="relative z-30 flex h-9 shrink-0 items-center border-b border-ws-ink/[0.08] bg-[var(--ws-181818)] px-1 text-[12px] text-[var(--ws-c5c5c5)]">
-      <button type="button" title="VibeForge workbench" className="flex h-7 items-center gap-1 rounded px-2 font-medium text-[var(--ws-e8e8e8)] hover:bg-ws-ink/[0.08]">
-        <span className="text-[var(--ws-8ec8ff)]">VibeForge</span>
-        <ChevronDown className="size-3 opacity-60" />
-      </button>
-      <div className="flex h-full items-center">
-        {menus.map((item) => (
-          <div key={item.label} className="relative h-full">
-            <button type="button" aria-expanded={menu === item.label} onClick={() => setMenu((current) => current === item.label ? null : item.label)} className={`flex h-full items-center rounded px-2 hover:bg-ws-ink/[0.08] ${menu === item.label ? 'bg-ws-ink/[0.1] text-white' : ''}`}>
-              {item.label}
-            </button>
-            {menu === item.label && (
-              <div role="menu" className="absolute left-0 top-8 z-50 min-w-48 rounded-md border border-ws-ink/15 bg-[var(--ws-252526)] p-1 text-[12px] shadow-2xl" onMouseLeave={closeMenu}>
-                {item.items.map((entry) => (
-                  <button key={entry.label} type="button" role="menuitem" className="block w-full rounded px-3 py-1.5 text-left hover:bg-ws-ink/10" onClick={() => action(entry.run)}>{entry.label}</button>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="pointer-events-none absolute left-1/2 hidden w-[min(360px,36vw)] -translate-x-1/2 items-center justify-center gap-2 rounded border border-ws-ink/[0.1] bg-[var(--ws-202020)] px-3 py-1 text-[11px] text-[var(--ws-8a8a8a)] md:flex" title="Current workspace">
-        <Command className="size-3" />
-        <span className="truncate">{projectName} · Workspace</span>
-      </div>
+    <div data-vscode-titlebar className="relative z-30 flex h-8 shrink-0 items-center border-b border-ws-ink/[0.08] bg-[var(--ws-181818)] px-2 text-[12px] text-[var(--ws-c5c5c5)]">
       <div className="ml-auto flex items-center gap-0.5">
         <button type="button" title={sidebarOpen ? 'Hide Primary Side Bar' : 'Show Primary Side Bar'} aria-pressed={sidebarOpen} onClick={onToggleSidebar} className={`flex size-7 items-center justify-center rounded hover:bg-ws-ink/[0.08] ${sidebarOpen ? 'text-[var(--ws-8ec8ff)]' : ''}`}><PanelLeft className="size-3.5" /></button>
         <button type="button" title={panelOpen ? 'Hide Panel' : 'Show Panel'} aria-pressed={panelOpen} onClick={onTogglePanel} className={`flex size-7 items-center justify-center rounded hover:bg-ws-ink/[0.08] ${panelOpen ? 'text-[var(--ws-8ec8ff)]' : ''}`}><PanelBottom className="size-3.5" /></button>
@@ -235,16 +153,6 @@ function WorkbenchTitlebar({
     </div>
   );
 }
-
-function browserAddress(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return '';
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed;
-  const host = trimmed.split('/')[0]?.split('@').pop()?.split(':')[0] || '';
-  const local = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host.endsWith('.local') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
-  return `${local ? 'http' : 'https'}://${trimmed}`;
-}
-
 
 function toolActivity(name: string, args?: Record<string, unknown>) {
   const raw = String(args?.path || args?.command || args?.url || '');
@@ -272,6 +180,8 @@ function workReport(content: string) {
 // The file API acts only inside the open project folder and only for the app's own window (see workspace-file-access.ts).
 const fileHeaders = { 'Content-Type': 'application/json', 'X-VibeForge-Client': 'workbench' };
 const fileUrl = (root: string, target: string) => `/api/workspace/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(target)}`;
+const imagePreviewUrl = (root: string, target: string) => `/api/workspace/asset?root=${encodeURIComponent(root)}&path=${encodeURIComponent(target)}`;
+const isImageFile = (name: string) => /\.(?:png|jpe?g|gif|webp|avif|bmp|tiff?)$/i.test(name);
 const sameEditorPath = (left: string, right: string) => {
   const normalize = (value: string) => value.replaceAll('\\', '/').replace(/\/$/, '');
   const a = normalize(left);
@@ -349,7 +259,7 @@ let loadedDebug: typeof import('@/features/debug/debug.store') | undefined;
 
 export default function WorkspacePage() {
   const { resolvedTheme } = useTheme();
-  const { activeProjectId, openedFolder, openFolder, closeFolder, recentFolders, workspaceFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
+  const { activeProjectId, openedFolder, openFolder, addWorkspaceFolder, closeFolder, removeWorkspaceFolder, recentFolders, workspaceFolders, appNavigationOpen, setAppNavigationOpen, setActiveProjectId } = useUiStore();
   const { data: project, isError: projectMissing } = useProject(activeProjectId);
   const storage = describeStorage(useNocoDBStatus());
   const savedPath = projectMissing ? '' : project?.local_path || (project as unknown as Record<string, string> | undefined)?.['Local Path'] || '';
@@ -389,11 +299,13 @@ export default function WorkspacePage() {
   const checks = useWorkspaceChecks(projectPath);
   const [editorDiagnostics, setEditorDiagnostics] = useState<Record<string, WorkspaceProblem[]>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [addingWorkspaceFolder, setAddingWorkspaceFolder] = useState(false);
   // Remote development: a folder on a saved VPS profile replaces the local workspace view until it is closed.
   const remoteProject = useSyncExternalStore(subscribeRemoteProject, remoteProjectSnapshot, () => null);
   const openRemoteProject = setRemoteProject;
   const projectDefaultBranch = project?.default_branch || (project as unknown as Record<string, string>)?.['Default Branch'] || 'main';
   const openFiles = useWorkspaceStore(s => s.openFiles);
+  const agentToolChanges = useWorkspaceStore(s => s.agentToolChanges);
   const activeFilePath = useWorkspaceStore(s => s.activeFilePath);
   const split = useWorkspaceStore(s => s.split);
   const storedSettings = useWorkspaceStore(s => s.editorSettings);
@@ -444,7 +356,8 @@ export default function WorkspacePage() {
       if (!shared) return;
       const current = useWorkspaceStore.getState();
       const previous = new Map(current.chatSessions.map((session) => [session.id, session]));
-      const allSessions = Object.entries(dockState.sessions).map(([sessionId, dockSession]) => dockSessionToWorkspace(sessionId, dockSession, previous.get(sessionId)));
+      const allSessions = visibleAgentSessionIds(Object.keys(dockState.sessions), dockState.sessions, id)
+        .map((sessionId) => dockSessionToWorkspace(sessionId, dockState.sessions[sessionId], previous.get(sessionId)));
       const session = allSessions.find((item) => item.id === id) ?? dockSessionToWorkspace(id, shared, previous.get(id));
       const rest = allSessions.filter((item) => item.id !== id);
       synchronizing = true;
@@ -465,7 +378,7 @@ export default function WorkspacePage() {
       const id = dockState.activeSessionId || workspaceState.activeChatSessionId;
       if (!id) return;
       const active = workspaceState.chatSessions.find((session) => session.id === id)
-        ?? { id, title: 'Workspace', messages: workspaceState.aiMessages, createdAt: new Date().toISOString(), planDraft: workspaceState.planDraft };
+        ?? { id, title: '', messages: workspaceState.aiMessages, createdAt: new Date().toISOString(), planDraft: workspaceState.planDraft };
       const activeDock = workspaceSessionToDock(active);
       const sessions = { ...dockState.sessions };
       for (const session of workspaceState.chatSessions) {
@@ -564,8 +477,6 @@ export default function WorkspacePage() {
   const aiTextareaRef = useRef<HTMLTextAreaElement>(null);
   const activeRunRef = useRef<AbortController | null>(null);
   const workspaceHandoffRef = useRef<{ id: string; instruction: string } | null>(null);
-  const handoffConsumedRef = useRef('');
-  const [handoffPrompt, setHandoffPrompt] = useState('');
   // The check of a played task, which starts when its agent run has already ended. Stop cancels it too.
   const playReviewRef = useRef<AbortController | null>(null);
   const [, setCheckingTask] = useState('');
@@ -585,6 +496,8 @@ export default function WorkspacePage() {
   const [tabContextMenu, setTabContextMenu] = useState<{ path: string; x: number; y: number } | null>(null);
 
   const activeFile = openFiles.find((f) => f.path === activeFilePath);
+  const primaryEditorFiles = split ? openFiles.filter((file) => !split.paths.includes(file.path)) : openFiles;
+  const primaryEditorPath = primaryEditorFiles.some((file) => file.path === activeFilePath) ? activeFilePath : primaryEditorFiles[0]?.path ?? null;
   const activeFilePathRef = useRef(activeFilePath);
   useEffect(() => { activeFilePathRef.current = activeFilePath; }, [activeFilePath]);
 
@@ -641,8 +554,24 @@ export default function WorkspacePage() {
     openFolder(folder);
     setPickerOpen(false);
   }, [openFolder, setActiveProjectId]);
+  const attachLocalFolder = useCallback((folder: Parameters<typeof openFolder>[0]) => {
+    addWorkspaceFolder(folder);
+    setAddingWorkspaceFolder(false);
+    setPickerOpen(false);
+  }, [addWorkspaceFolder]);
+  const addFolderToWorkspace = useCallback(async () => {
+    const desktop = (window as Window & { vibeforgeDesktop?: { openFolder?: () => Promise<string | null> } }).vibeforgeDesktop;
+    if (desktop?.openFolder) {
+      const path = await desktop.openFolder();
+      if (path) attachLocalFolder({ path, name: path.split(/[/\\]/).filter(Boolean).pop() || path });
+      return;
+    }
+    setAddingWorkspaceFolder(true);
+    setPickerOpen(true);
+  }, [attachLocalFolder]);
   const openProjectPicker = useCallback(() => {
     cancelAgentRun();
+    setAddingWorkspaceFolder(false);
     setPickerOpen(true);
   }, [cancelAgentRun]);
   const closeProject = useCallback(() => {
@@ -788,9 +717,7 @@ export default function WorkspacePage() {
       }));
       // A single folder keeps the compact Explorer layout. Once there are two or
       // more roots, show each project as a real top-level folder like VS Code.
-      return workspaceRoots.length > 1
-        ? workspaceRoots.map((root, index) => ({ name: root.name, path: root.path, isDirectory: true, children: trees[index] ?? [] }))
-        : trees[0] ?? [];
+      return workspaceRoots.map((root, index) => ({ name: root.name, path: root.path, isDirectory: true, children: trees[index] ?? [] }));
     },
     enabled: workspaceRoots.length > 0,
   });
@@ -972,6 +899,10 @@ export default function WorkspacePage() {
         setActiveFile(filePath);
         return;
       }
+      if (isImageFile(fileName)) {
+        openFile(filePath, fileName, '');
+        return;
+      }
       try {
         const res = await fetch(
           fileUrl(rootForPath(filePath), filePath),
@@ -982,7 +913,7 @@ export default function WorkspacePage() {
           return;
         }
         const data = await res.json();
-        if (!signal?.aborted) openFile(filePath, fileName, data.content || '');
+        if (!signal?.aborted) openFile(filePath, fileName, data.content || '', data.isBinary === true);
       } catch {
       }
     },
@@ -1219,13 +1150,6 @@ export default function WorkspacePage() {
     return () => window.removeEventListener('keydown', handler, true);
   }, []);
 
-  useEffect(() => {
-    const prompt = new URLSearchParams(window.location.search).get('agentPrompt')?.trim() || '';
-    if (!prompt) return;
-    const timer = window.setTimeout(() => setHandoffPrompt(prompt), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
   const runAiStream = async (messagesToRun: { role: string; content: string; model?: string; provider?: string; steps?: AgentStep[] }[], skill: string = '', mode: 'agent' | 'plan' | 'ask' | 'debug' = 'agent') => {
     if (activeRunRef.current) return false;
     const controller = new AbortController();
@@ -1358,7 +1282,11 @@ export default function WorkspacePage() {
                     try {
                       const parsed = new URL(rawUrl);
                       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') nextUrl = parsed.toString();
+                      else if (parsed.protocol === 'file:') nextUrl = parsed.toString();
                     } catch { /* ask with the current address */ }
+                  }
+                  if (!nextUrl && rawUrl && !/^[a-z][a-z0-9+.-]*:/i.test(rawUrl)) {
+                    try { nextUrl = browserAddress(rawUrl, projectPath); } catch { /* invalid address */ }
                   }
                   const autoOpen = useWorkspaceStore.getState().approvalMode === 'auto' && !!nextUrl;
                   if (autoOpen) {
@@ -1637,7 +1565,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
   // any other address only after the user confirms it (here, or already in the workbench that sent it).
   useEffect(() => {
     const openHandOff = () => {
-      const target = takeBrowserHandOff(sessionStorage);
+      const target = takeBrowserHandOff(sessionStorage, workspaceFolders.map((folder) => folder.path));
       if (!target) return;
       const open = () => { setBrowserUrl(target.url); setBrowserDraft(target.url); setBrowserOpen(true); setWorkTab('browser'); };
       if (target.local || target.confirmed) { open(); return; }
@@ -1646,7 +1574,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     openHandOff();
     window.addEventListener(OPEN_BROWSER_EVENT, openHandOff);
     return () => window.removeEventListener(OPEN_BROWSER_EVENT, openHandOff);
-  }, []);
+  }, [workspaceFolders]);
 
   const stopAgent = () => {
     if (cancelAgentRun()) {
@@ -1835,24 +1763,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     setShowInterruptedBanner(false);
     await runAiStream(useWorkspaceStore.getState().aiMessages, skill, outboundMode);
   };
-  const sendHandoffPrompt = useEffectEvent((prompt: string) => {
-    void handleSendAiMessage(prompt, 'agent');
-  });
-  useEffect(() => {
-    if (!handoffPrompt || handoffConsumedRef.current === handoffPrompt || !projectPath || !effectiveProviderId || isAgentRunning || activeRunRef.current) return;
-    handoffConsumedRef.current = handoffPrompt;
-    window.history.replaceState(null, '', '/workspace');
-    setChatOpen(true);
-    const timer = window.setTimeout(() => sendHandoffPrompt(handoffPrompt), 300);
-    return () => window.clearTimeout(timer);
-  }, [handoffPrompt, projectPath, effectiveProviderId, isAgentRunning, setChatOpen]);
-  useEffect(() => {
-    if (!handoffPrompt || projectPath || handoffConsumedRef.current === handoffPrompt) return;
-    handoffConsumedRef.current = handoffPrompt;
-    window.history.replaceState(null, '', '/workspace');
-    setAgentStatusText('Open a project folder to continue the handoff from the other workbench.');
-    setChatOpen(true);
-  }, [handoffPrompt, projectPath, setAgentStatusText, setChatOpen]);
   // Latest-callback ref: a finished turn sends its follow-up with the current handler (updated after every render).
   useEffect(() => {
     sendFollowUpRef.current = (text) => { void handleSendAiMessage(text); };
@@ -1873,32 +1783,9 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                     title="Add Folder to Workspace"
                     aria-label="Add Folder to Workspace"
                     className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
-                    onClick={openProjectPicker}
+                    onClick={() => void addFolderToWorkspace()}
                   >
                     <FolderOpen className="size-3.5" />
-                  </button>
-                  <button
-                    title="Close Project"
-                    aria-label="Close Project"
-                    className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
-                    onClick={closeProject}
-                  >
-                    <FolderX className="size-3.5" />
-                  </button>
-                  <div className="ml-0.5 flex items-center">
-                  <button
-                    title="New File"
-                    className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
-                    onClick={() => void createEntry(projectPath, 'file')}
-                  >
-                    <FilePlus className="size-4" />
-                  </button>
-                  <button
-                    title="New Folder"
-                    className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"
-                    onClick={() => void createEntry(projectPath, 'folder')}
-                  >
-                    <FolderPlus className="size-4" />
                   </button>
                   <button title="Refresh Explorer" onClick={() => refetchTree()} className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]">
                     <RefreshCw className="size-3.5" />
@@ -1906,7 +1793,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                   <button title="Collapse Folders in Explorer" onClick={triggerCollapseAll} className="flex size-[22px] items-center justify-center text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]">
                     <ChevronsDownUp className="size-3.5" />
                   </button>
-                  </div>
                 </div>
               )}
             </div>
@@ -1921,6 +1807,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                   newEntry: (folder, kind) => { void createEntry(folder, kind); },
                   rename: (target) => { void renameEntry(target); },
                   remove: (target) => { void deleteEntry(target); },
+                  removeRoot: (path) => removeWorkspaceFolder(path),
                   copyPath: (text) => { void navigator.clipboard.writeText(text); },
                 }}>
                   {isLoadingTree ? (
@@ -2005,11 +1892,10 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
   const changesInChat = visibleMessages.flatMap((message) => message.steps?.flatMap((step) =>
     step.fileChange && !step.reviewStatus ? [step.fileChange] : []
   ) ?? []);
-  const pendingDiffs = collectAgentChanges(changesInChat);
-  const reviewFiles = Array.from(pendingDiffs.keys());
+  const pendingDiffs = collectAgentChanges([...changesInChat, ...agentToolChanges]);
   const activeDiff = activeFile && (gitComparison?.path === activeFile.path ? gitComparison : reviewPath === activeFile.path ? pendingDiffs.get(activeFile.path) : undefined);
 
-  const openChange = (change: AgentFileChange) => {
+  const openChange = useCallback((change: AgentFileChange) => {
     gitRequest.current?.abort();
     setGitComparison(undefined);
     setReviewPath(change.path);
@@ -2019,7 +1905,15 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     setEditorOpen(true);
     setWorkTab('code');
     setRevealTarget({ path: change.path, line: change.line ?? 1 });
-  };
+  }, [setEditorOpen, setGitComparison, setReviewPath, setRevealTarget, setWorkTab]);
+
+  const lastOpenedAgentToolChange = useRef<string | null>(null);
+  useEffect(() => {
+    const change = agentToolChanges.at(-1);
+    if (!change || change.id === lastOpenedAgentToolChange.current || rootForPath(change.path) !== change.root) return;
+    lastOpenedAgentToolChange.current = change.id;
+    openChange(change);
+  }, [agentToolChanges, openChange, projectPath, rootForPath]);
 
   /** Open tabs without unsaved edits pick up files changed on disk (after a workspace replace or its undo). */
   function reloadOpenFiles(paths: string[]) {
@@ -2157,16 +2051,32 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     const store = useWorkspaceStore.getState();
     return (
       <div className="flex min-w-0 flex-1 flex-col border-l border-ws-ink/10" data-editor-group="secondary" onFocusCapture={() => setFocusedGroup('secondary')}>
-        <div className="flex h-[35px] shrink-0 overflow-x-auto bg-[var(--ws-181818)] scrollbar-none">
+        <div className="flex h-[35px] shrink-0 overflow-x-auto bg-[var(--ws-181818)] scrollbar-none"
+          onDragOver={(event) => { if (event.dataTransfer.types.includes('application/x-vibeforge-editor-tab')) event.preventDefault(); }}
+            onDrop={(event) => {
+              const path = event.dataTransfer.getData('application/x-vibeforge-editor-tab');
+              if (!path || split?.paths.includes(path)) return;
+              event.preventDefault();
+              store.moveFileToSplit(path);
+              setWorkTab('code');
+              setFocusedGroup('secondary');
+            }}>
           <EditorTabs group="secondary" files={splitFiles} activePath={file?.path ?? null} focused={focusedGroup === 'secondary'}
             marked={(item) => item.isDirty} onSelect={(path) => { store.setSplitActive(path); setFocusedGroup('secondary'); }}
-            onClose={(path) => store.closeInSplit(path)} onTogglePin={(path) => store.togglePinFile(path)}
+            onClose={(path) => store.closeFile(path)} onTogglePin={(path) => store.togglePinFile(path)}
             onContextMenu={(path, x, y) => { setTabContextGroup('secondary'); setTabContextMenu({ path, x, y }); }} />
           <button type="button" title="Close Editor Group" aria-label="Close Editor Group" data-editor-action="close-group" onClick={() => { store.closeSplit(); setFocusedGroup('primary'); }}
             className="sticky right-0 ml-auto flex h-[35px] w-8 shrink-0 items-center justify-center bg-[var(--ws-181818)] text-[var(--ws-c5c5c5)] hover:bg-[var(--ws-2a2d2e)]"><X className="size-3.5" /></button>
         </div>
         <div className="relative min-h-0 flex-1">
-          {file && (
+          {file && (isImageFile(file.name) ? (
+            <WorkspaceImagePreview src={imagePreviewUrl(rootForPath(file.path), file.path)} alt={file.name} />
+          ) : file.isBinary ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center" data-workspace-binary-preview>
+              <p className="text-sm font-medium">{file.name}</p>
+              <p className="max-w-md text-xs text-[var(--ws-8a8a8a)]">This is a binary file. VibeForge keeps its original bytes intact and does not display them as source text.</p>
+            </div>
+          ) : (
             <MonacoEditor
               height="100%"
               path={file.path}
@@ -2178,7 +2088,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
               onMount={handleSplitMount}
               options={editorOptions}
             />
-          )}
+          ))}
         </div>
       </div>
     );
@@ -2225,7 +2135,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     return <RemoteWorkspace project={remoteProject} onClose={() => openRemoteProject(null)} />;
   }
 
-  if (!projectPath || pickerOpen) {
+  if (!projectPath) {
     return (
       <div className="relative h-full w-full">
         <ProjectHome
@@ -2238,22 +2148,14 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
   }
 
   return (
-    <div data-vscode-workbench data-workbench-route="workspace" className="flex h-full w-full flex-col overflow-hidden bg-[var(--ws-141414)] text-[var(--ws-e6e6e6)]">
+    <div data-vscode-workbench data-workbench-route="workspace" className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--ws-141414)] font-sans text-[var(--ws-e6e6e6)]" style={{ fontFamily: 'Inter, "Segoe UI", sans-serif' }}>
       <WorkbenchTitlebar
-        projectName={openedFolder?.name || project?.name || projectPath.split(/[/\\]/).pop() || 'No folder'}
         sidebarOpen={isSidebarOpen}
         panelOpen={terminalOpen}
         agentOpen={chatOpen}
-        onOpenFolder={() => setPickerOpen(true)}
-        onCloseProject={() => { closeFolder(); setTerminalOpen(false); }}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
         onTogglePanel={() => setTerminalOpen((open) => !open)}
         onToggleAgent={() => setChatOpen(!chatOpen)}
-        onOpenExplorer={() => { setActivePanel('explorer'); setIsSidebarOpen(true); }}
-        onOpenSearch={() => { setActivePanel('search'); setIsSidebarOpen(true); }}
-        onOpenDebug={() => { setActivePanel('debug'); setIsSidebarOpen(true); }}
-        onOpenTerminal={() => { setBottomTab('terminal'); setTerminalOpen(true); }}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
       <Suspense fallback={null}>
         <OpenFileFromLink projectPath={projectPath} projectId={openedFolder?.projectId} onOpen={(path, line, column) => { setGitComparison(undefined); void openAt(path, line, column); }} />
@@ -2290,15 +2192,14 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
           </div>
         )}
 
-        <div data-vscode-editor-region className="relative min-h-0 min-w-0 flex-1">
+        <div data-vscode-editor-region className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                 <div className="absolute inset-0">
-                  <ResizablePanelGroup id="agent-shell-horizontal-v2" direction="horizontal" className="h-full">
-                        <ResizablePanel id="agent-editor-pane-v2" defaultSize="100%" minSize="24%">
-                          <div className="relative h-full w-full bg-[var(--ws-1e1e1e)]">
+                  <ResizablePanelGroup id="agent-shell-horizontal-v2" direction="horizontal" className="h-full min-w-0 max-w-full overflow-hidden">
+                        <ResizablePanel id="agent-editor-pane-v2" defaultSize="100%" minSize="24%" className="min-w-0 overflow-hidden">
+                          <div className="relative h-full min-w-0 w-full overflow-hidden bg-[var(--ws-1e1e1e)]">
                             <div className="absolute inset-0 flex flex-col">
                               {!showWorkSurface ? (
                                 <WorkspaceEditorEmpty
-                                  folderName={openedFolder?.name || project?.name || 'No folder'}
                                   onNewAgent={startNewAgent}
                                   onTerminal={() => setTerminalOpen(true)}
                                   onSearch={() => { setActivePanel('search'); setIsSidebarOpen(true); }}
@@ -2307,8 +2208,19 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                               ) : (
                               <div className="flex min-h-0 flex-1">
                               <div className="flex min-w-0 flex-1 flex-col" onFocusCapture={() => { if (workTab === 'code') setFocusedGroup('primary'); }}>
-                              <div className="flex h-[35px] shrink-0 overflow-x-auto bg-[var(--ws-181818)] scrollbar-none">
-                  <EditorTabs group="primary" files={openFiles} activePath={activeFilePath} focused={workTab === 'code' && (!split || focusedGroup === 'primary')}
+                              <div className="flex h-[35px] shrink-0 overflow-x-auto bg-[var(--ws-181818)] scrollbar-none"
+                                onDragOver={(event) => { if (event.dataTransfer.types.includes('application/x-vibeforge-editor-tab')) event.preventDefault(); }}
+                                onDrop={(event) => {
+                                  const path = event.dataTransfer.getData('application/x-vibeforge-editor-tab');
+                                  if (!path || !split?.paths.includes(path)) return;
+                                  event.preventDefault();
+                                  const store = useWorkspaceStore.getState();
+                                  store.closeInSplit(path);
+                                  store.setActiveFile(path);
+                                  setWorkTab('code');
+                                  setFocusedGroup('primary');
+                                }}>
+                  <EditorTabs group="primary" files={primaryEditorFiles} activePath={primaryEditorPath} focused={workTab === 'code' && (!split || focusedGroup === 'primary')}
                     marked={(file) => file.isDirty || pendingDiffs.has(file.path)}
                     onSelect={(path) => { setWorkTab('code'); setActiveFile(path); setFocusedGroup('primary'); }}
                     onClose={closeFile} onTogglePin={(path) => useWorkspaceStore.getState().togglePinFile(path)}
@@ -2343,14 +2255,14 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                                 )}
                               </div>
                               {workTab === 'browser' ? (
-                                <div className="flex min-h-0 flex-1 flex-col bg-[var(--ws-1e1e1e)]">
+                                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--ws-1e1e1e)]">
                                   <form
                                     className="flex h-8 shrink-0 items-center gap-1 border-b border-ws-ink/[0.06] px-2"
                                     onSubmit={(e) => {
                                       e.preventDefault();
-                                      const next = browserAddress(browserDraft);
-                                      setBrowserDraft(next);
-                                      setBrowserUrl(next);
+                                      const address = browserAddress(browserDraft, projectPath);
+                                      setBrowserDraft(address);
+                                      setBrowserUrl(address);
                                     }}
                                   >
                                     <button type="button" title="Reload" className="rounded p-1 text-[var(--ws-858585)] hover:bg-ws-ink/10 hover:text-ws-ink" onClick={() => setBrowserUrl((url) => `${url.split('#')[0]}${url.includes('?') ? '&' : '?'}_r=${Date.now()}`)}>
@@ -2401,7 +2313,14 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                 )}
                               <div className="relative min-h-0 flex-1">
                   {activeFile ? (
-                    /\.mdx?$/i.test(activeFile.name) && docView === 'preview' && !activeDiff ? (
+                    isImageFile(activeFile.name) ? (
+                      <WorkspaceImagePreview src={imagePreviewUrl(rootForPath(activeFile.path), activeFile.path)} alt={activeFile.name} />
+                    ) : activeFile.isBinary ? (
+                      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center" data-workspace-binary-preview>
+                        <p className="text-sm font-medium">{activeFile.name}</p>
+                        <p className="max-w-md text-xs text-[var(--ws-8a8a8a)]">This is a binary file. VibeForge keeps its original bytes intact and does not display them as source text.</p>
+                      </div>
+                    ) : /\.mdx?$/i.test(activeFile.name) && docView === 'preview' && !activeDiff ? (
                       <MarkdownOpenContext.Provider value={{ open: openLinkedFile, from: activeFile.path }}>
                         <MarkdownDocument content={activeFile.content} />
                       </MarkdownOpenContext.Provider>
@@ -2496,6 +2415,9 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
                         </ResizablePanel>
 
                   </ResizablePanelGroup>
+      {pickerOpen && <div className="absolute inset-8 z-[250] overflow-hidden rounded-xl border border-ws-ink/15 bg-[var(--ws-141414)] shadow-2xl" role="dialog" aria-modal="true" aria-label={addingWorkspaceFolder ? 'Add folder to workspace' : 'Open project'}>
+        <ProjectHome onOpened={addingWorkspaceFolder ? attachLocalFolder : openLocalFolder} onClose={() => { setPickerOpen(false); setAddingWorkspaceFolder(false); }} />
+      </div>}
                   </div>
                 </div>
               </div>

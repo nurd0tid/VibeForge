@@ -3,7 +3,7 @@ import { compositing, type Composite } from '@/lib/design-compositing';
 import { traceBox } from '@/lib/design-corners';
 import { apply } from '@/lib/design-geometry';
 import type { DesignNode, Matrix } from './client';
-import { clipToMask, compositeFor, paintNode, paintSoftMasked, releaseScratch, scratchCanvas, type Backdrop, type ImageSource, type SoftMask } from './paint';
+import { clipToMask, compositeFor, paintNode, paintSoftMasked, paintWireframeNode, releaseScratch, scratchCanvas, type Backdrop, type ImageSource, type SoftMask } from './paint';
 import { textOverflow } from './text-fit';
 
 type Context = CanvasRenderingContext2D;
@@ -42,6 +42,8 @@ export type PaintLayers = {
   matrixOf: (node: DesignNode) => Matrix;
   scale: number;
   images: ReadonlyMap<string, ImageSource>;
+  /** Draw layer paths and text glyph contours without fills, images, or effects. */
+  wireframe?: boolean;
   /** Paint only this layer and what it holds; opacity, clips and masks around it do not apply. */
   rootId?: string;
   /** Layers outside the view, left out. */
@@ -53,7 +55,7 @@ export type PaintLayers = {
 };
 
 export function paintLayers(context: Context, nodes: readonly DesignNode[], options: PaintLayers) {
-  const { matrixOf, scale, images, rootId, skip, shown = (node) => node, after } = options;
+  const { matrixOf, scale, images, rootId, skip, shown = (node) => node, after, wireframe = false } = options;
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const inside = (node: DesignNode) => {
     if (!rootId) return true;
@@ -152,7 +154,7 @@ export function paintLayers(context: Context, nodes: readonly DesignNode[], opti
       const backdrop: Backdrop[] = [root, ...stack].map((entry) => ({ canvas: entry.context.canvas, x: entry.left - target.left, y: entry.top - target.top }));
       const blend = self ? 'source-over' : compositeFor(node.blendMode);
       restricted(target, node, self ? node : chain.at(-1)?.node, matrixOf(node), blend, self ? 1 : plan.opacity(node), (to) =>
-        paintNode(to, live, scale, images, { blend: 'normal', blur: self ? 0 : node.blur ?? 0, ...(to === target.context ? { backdrop } : {}) }));
+        wireframe ? paintWireframeNode(to, live, scale) : paintNode(to, live, scale, images, { blend: 'normal', blur: self ? 0 : node.blur ?? 0, ...(to === target.context ? { backdrop } : {}) }));
     }
     if (after) {
       context.save();

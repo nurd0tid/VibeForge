@@ -1,12 +1,18 @@
 'use client';
 
 import { z } from 'zod';
+import { useEffect } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { designRequest, isLibraryPage, locationKey, type DesignLocation, type DesignNode, type DesignOperation, type DesignPatch, type DesignRef, type DesignView } from '@/features/design/client';
 import { askDesignConsent, mayShareDesign, requireDesignConsent } from '@/features/design/AgentConsent';
 import { applyDesign } from '@/features/design/text-fit';
-import { autoLayout, color, coordinate, layerPatch, normalizeCreatePosition, pageToParentPosition, rulerGuides, sharedStyle, size, toLayout, toPatch, toStyle, type AutoLayoutInput, type GuidesInput, type LayerPatchInput, type SharedStyleInput } from '@/lib/design-agent';
+import { autoLayout, color, coordinate, designFrameOutline, layerPatch, listDesignFramePage, listDesignLayerPage, normalizeCreatePosition, pageToParentPosition, rulerGuides, sharedStyle, size, toLayout, toPatch, toStyle, type AutoLayoutInput, type GuidesInput, type LayerPatchInput, type SharedStyleInput } from '@/lib/design-agent';
 import { useAgentWorkbench, type AgentTool, type ToolOutcome } from '../registry';
+import { designImageAttachment } from './design-image-attachments';
+import { useUiStore } from '@/stores/ui.store';
+import { resolveAttachedProjectRoot, workspaceProjectRoots } from '../workbenches';
+import { designExportImagesInput, registerDesignImageExporter, type DesignExportImagesInput } from '../design-export-bridge';
+import type { ToolRunContext } from '../registry';
 
 /** Agent tools for Design Studio. Every change goes through the same `apply` / `undo` document commands as the canvas. */
 type DesignAgentState = {
@@ -16,6 +22,7 @@ type DesignAgentState = {
   pageId: string | undefined;
   selection: string[];
   setSelection: (ids: string[]) => void;
+  setPage: (id: string) => void;
   openDesign: (view: DesignView, location: DesignLocation) => void;
 };
 
@@ -34,6 +41,16 @@ function summary(node: DesignNode) {
     ...(node.fillStyle ? { fillStyle: node.fillStyle } : {}), ...(node.textStyle ? { textStyle: node.textStyle } : {}),
     ...(node.devStatus ? { devStatus: node.devStatus } : {}), ...(node.annotations?.length ? { annotations: node.annotations } : {}),
     ...(node.layout ? { autoLayout: node.layout } : {}), ...(node.visible ? {} : { hidden: true }), ...(node.locked ? { locked: true } : {}),
+  };
+}
+
+function layerListing(node: DesignNode) {
+  return {
+    id: node.id, name: node.name, kind: node.kind, parentId: node.parentId ?? null,
+    x: Math.round(node.x), y: Math.round(node.y), width: Math.round(node.width), height: Math.round(node.height),
+    ...(node.text !== undefined ? { text: node.text.slice(0, 160) } : {}),
+    ...(node.assetId ? { hasImage: true } : {}),
+    ...(node.visible ? {} : { hidden: true }),
   };
 }
 
@@ -63,7 +80,14 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
     }));
   }
   const latest = () => queryClient.getQueryData<DesignView>(documentKey(current)) ?? state.view;
-  const nodesOnPage = () => (latest()?.scene.nodes ?? []).filter((node) => node.pageId === state.pageId);
+  const nodesOnPage = (pageId = state.pageId) => (latest()?.scene.nodes ?? []).filter((node) => node.pageId === pageId);
+  // A fresh native inspect is used for asset reads. The editor query can hold a view reconstructed from
+  // incremental scene changes; image fills are authoritative in the native scene returned by `open`.
+  const inspectCurrent = async () => {
+    const view = latest();
+    if (!view) throw new Error('No design is open.');
+    return designRequest<DesignView>({ action: 'open', location: view.location ?? current.location, id: view.id });
+  };
   const findNode = (id: string) => {
     const node = latest()?.scene.nodes.find((candidate) => candidate.id === id);
     if (!node) throw new Error(`No layer with id ${id} in this design.`);
@@ -264,13 +288,101 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
     },
   };
 
-  const listLayers: AgentTool<{ limit?: number }> = {
+  const listPages: AgentTool<Record<string, never>> = {
+    name: 'design_list_pages', risk: 'read',
+    description: 'Inspect every non-library page in the open design in one call: page id/name, layer count, and top-level frame names and sizes. Use this first for a multi-page design to identify the real design page; then use design_list_layers with its pageId and paginate nextOffset when a complete tree is needed. Do not repeat an unchanged page listing.',
+    input: z.object({}),
+    run: async () => {
+      const view = latest();
+      if (!view) throw new Error('No design is open.');
+      const pages = view.document.pages.filter((page) => !isLibraryPage(page.id));
+      return { output: { currentPageId: state.pageId, pages: pages.map((page) => {
+        const nodes = view.scene.nodes.filter((node) => node.pageId === page.id);
+        return { id: page.id, name: page.name, layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).slice(0, 20).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text.slice(0, 120) } : {}) })) };
+      }) } };
+    },
+  };
+
+  const openPage: AgentTool<{ pageId: string }> = {
+    name: 'design_open_page', risk: 'read',
+    description: 'Show a page from the current design in the Design Studio canvas by its page id. Use design_list_pages first when the user did not name a page. This changes navigation only, not design content.',
+    input: z.object({ pageId: z.string().min(1).max(80) }),
+    run: async ({ pageId }) => {
+      const page = latest()?.document.pages.find((candidate) => candidate.id === pageId && !isLibraryPage(candidate.id));
+      if (!page) throw new Error(`Page ${pageId} was not found in this design.`);
+      state.setPage(page.id);
+      return { output: { openedPage: { id: page.id, name: page.name } } };
+    },
+  };
+
+  const listLayers: AgentTool<{ pageId?: string; parentId?: string; offset?: number; limit?: number; imagesOnly?: boolean }> = {
     name: 'design_list_layers', risk: 'read',
-    description: 'List the layers on the current page (id, name, kind, parent, geometry, fill, text).',
-    input: z.object({ limit: z.number().int().min(1).max(300).optional() }),
-    run: async ({ limit }) => {
-      const nodes = nodesOnPage();
-      return { output: { count: nodes.length, layers: nodes.slice(0, limit ?? 150).map(summary) } };
+    description: 'Read a compact, paginated layer listing for one page. Pass pageId for a non-active page. Follow nextOffset until null to inspect every layer, or pass parentId to inspect only the direct children of one frame/group. Set imagesOnly=true to find image-filled nodes without dumping unrelated layers.',
+    input: z.object({ pageId: z.string().max(80).optional(), parentId: z.string().max(80).optional(), offset: z.number().int().min(0).max(10_000).optional(), limit: z.number().int().min(1).max(100).optional(), imagesOnly: z.boolean().optional() }),
+    run: async ({ pageId = state.pageId, parentId, offset = 0, limit = 20, imagesOnly = false }) => {
+      const targetParentId = parentId?.trim() || undefined;
+      const view = imagesOnly ? await inspectCurrent() : latest();
+      const page = view?.document.pages.find((candidate) => candidate.id === pageId);
+      if (!page || isLibraryPage(page.id)) throw new Error(`Page ${pageId ?? '(none)'} was not found in this design.`);
+      const pageNodes = (view?.scene.nodes ?? []).filter((node) => node.pageId === pageId);
+      const pageSlice = listDesignLayerPage(pageNodes, { parentId: targetParentId, offset, limit, imagesOnly });
+      return { output: { pageId: page.id, page: page.name, pageNodeCount: pageNodes.length, imageNodeCount: pageNodes.filter((node) => node.assetId).length, ...(targetParentId ? { parentId: targetParentId } : {}), imagesOnly, count: pageSlice.count, offset: pageSlice.offset, layers: pageSlice.layers.map(layerListing), nextOffset: pageSlice.nextOffset } };
+    },
+  };
+
+  const inspectFrame: AgentTool<{ frameName: string; pageId?: string; offset?: number; limit?: number; imageOffset?: number; imageLimit?: number }> = {
+    name: 'design_inspect_frame', risk: 'read',
+    description: 'Read one named Figma frame as a paginated subtree: exact frame dimensions, a compact ordered outline of its direct sections (with representative visible text and image names), nested text/layer geometry and styles, and embedded image fills as image attachments. Use this to reproduce the named frame in code. Match frameName against the real frame name shown by design_list_pages; include pageId if names collide. Read 80 layers per page by default; continue with returned nextOffset until complete. Image batches use nextImageOffset.',
+    input: z.object({ frameName: z.string().trim().min(1).max(160), pageId: z.string().max(80).optional(), offset: z.number().int().min(0).max(20_000).optional(), limit: z.number().int().min(1).max(800).optional(), imageOffset: z.number().int().min(0).max(20_000).optional(), imageLimit: z.number().int().min(0).max(6).optional() }),
+    run: async ({ frameName, pageId, offset = 0, limit = 80, imageOffset = 0, imageLimit = 6 }, context) => {
+      const view = await inspectCurrent();
+      const pages = view.document.pages.filter((page) => !isLibraryPage(page.id) && (!pageId || page.id === pageId));
+      const pageNodes = view.scene.nodes.filter((node) => pages.some((page) => page.id === node.pageId));
+      const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+      const requestedName = normalize(frameName);
+      const candidates = pageNodes.filter((node) => frameLike.has(node.kind) && normalize(node.name) === requestedName);
+      const matches = candidates.length ? candidates : pageNodes.filter((node) => frameLike.has(node.kind) && normalize(node.name).includes(requestedName));
+      if (matches.length !== 1) {
+        return { output: { found: matches.length, candidates: matches.slice(0, 30).map((node) => ({ id: node.id, name: node.name, pageId: node.pageId, page: pages.find((page) => page.id === node.pageId)?.name, width: Math.round(node.width), height: Math.round(node.height) })), note: matches.length ? 'Several frames match. Call again with a more specific exact frameName and pageId.' : 'No frame matched. Use the exact frame name from design_list_pages.' } };
+      }
+      const frame = matches[0];
+      const page = view.document.pages.find((candidate) => candidate.id === frame.pageId)!;
+      const scopedNodes = view.scene.nodes.filter((node) => node.pageId === frame.pageId);
+      const framePage = listDesignFramePage(scopedNodes, frame.id, { offset, limit });
+      const allFrameNodes = listDesignFramePage(scopedNodes, frame.id, { limit: 20_000 }).layers;
+      const images = allFrameNodes.filter((node) => node.assetId);
+      const uniqueImages = [...new Map(images.map((node) => [node.assetId!, node])).values()];
+      const imageBatch = uniqueImages.slice(imageOffset, imageOffset + imageLimit);
+      const attachments = [];
+      const returned: { nodeId: string; layer: string; file: string; size: number; mediaType: string }[] = [];
+      const unavailable: { nodeId: string; layer: string; reason: string }[] = [];
+      if (imageLimit > 0 && !context.accepts?.image) {
+        unavailable.push(...imageBatch.map((node) => ({ nodeId: node.id, layer: node.name, reason: 'The selected model is not verified to accept image input; no image data was sent.' })));
+      } else {
+        for (const node of imageBatch) {
+          try {
+            const asset = await designRequest<{ mediaType: string; data: string }>({ action: 'get-image', location: view.location ?? current!.location, id: view.id, sha256: node.assetId! });
+            const attachment = await designImageAttachment({ id: node.assetId!, name: node.name, mediaType: asset.mediaType, data: asset.data });
+            attachments.push(attachment);
+            returned.push({ nodeId: node.id, layer: node.name, file: attachment.name, size: attachment.size, mediaType: attachment.mimeType });
+          } catch (error) {
+            unavailable.push({ nodeId: node.id, layer: node.name, reason: error instanceof Error ? error.message : String(error) });
+          }
+        }
+      }
+      return {
+        output: {
+          page: page.name, pageId: page.id,
+          frame: summary(frame), frameLayerCount: framePage.count,
+          sectionOutline: designFrameOutline(scopedNodes, frame.id),
+          offset, layers: framePage.layers.map(summary), nextOffset: framePage.nextOffset,
+          imageNodeCount: images.length, uniqueImageCount: uniqueImages.length, imageOffset,
+          returnedImages: returned, unavailableImages: unavailable,
+          nextImageOffset: imageOffset + imageBatch.length < uniqueImages.length ? imageOffset + imageBatch.length : null,
+          note: 'Layer geometry, visible text and styles are from the imported Figma document. Returned image attachments contain original embedded image pixels, not a generated canvas screenshot.',
+        },
+        ...(attachments.length ? { attachments } : {}),
+      };
     },
   };
 
@@ -281,6 +393,103 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
     run: async () => {
       const nodes = nodesOnPage();
       return { output: { selected: selectedIds.map((id) => nodes.find((node) => node.id === id)).filter(Boolean).map((node) => summary(node!)) } };
+    },
+  };
+
+  const readImages: AgentTool<{ pageId?: string; nodeIds?: string[]; offset?: number; limit?: number }> = {
+    name: 'design_read_images', risk: 'read',
+    description: 'Read the actual embedded Figma image fills as multimodal image attachments so you can inspect what each photo depicts. Use only when the user asks about visual image contents or when matching a design to code; first identify the relevant page/layers with design_list_pages/design_list_layers. Supports one page, optional exact layer nodeIds, and pagination. Sends the original embedded assets (resized only when needed for the 5 MB attachment limit), never a screenshot of the canvas. Do not call repeatedly for the same page and range.',
+    input: z.object({ pageId: z.string().max(80).optional(), nodeIds: z.array(z.string().max(80)).max(30).optional(), offset: z.number().int().min(0).max(500).optional(), limit: z.number().int().min(1).max(6).optional() }),
+    run: async ({ pageId = state.pageId, nodeIds, offset = 0, limit = 4 }, context) => {
+      if (!context.accepts?.image) throw new Error('The selected model is not verified to accept image input. Choose a vision-capable model to inspect embedded Figma images; no image data was sent.');
+      const view = await inspectCurrent();
+      const page = view?.document.pages.find((candidate) => candidate.id === pageId && !isLibraryPage(candidate.id));
+      if (!view || !page) throw new Error(`Page ${pageId ?? '(none)'} was not found in this design.`);
+      // Models may serialize an omitted optional ID filter as an empty array. Treat that as no filter,
+      // otherwise a perfectly valid offset/limit batch is silently reported as having zero images.
+      const requested = nodeIds?.length ? new Set(nodeIds) : null;
+      const pageNodes = view.scene.nodes.filter((node) => node.pageId === page.id);
+      const imageNodes = pageNodes.filter((node) => node.assetId);
+      const candidates = imageNodes.filter((node) => !requested || requested.has(node.id));
+      const unique = [...new Map(candidates.map((node) => [node.assetId!, node])).values()];
+      const batch = unique.slice(offset, offset + limit);
+      const attachments = [];
+      const returned: { nodeId: string; layer: string; file: string; size: number; mediaType: string }[] = [];
+      const unavailable: { id: string; name: string; reason: string }[] = [];
+      for (const node of batch) {
+        try {
+          const asset = await designRequest<{ mediaType: string; data: string }>({ action: 'get-image', location: view.location ?? current!.location, id: view.id, sha256: node.assetId! });
+          const attachment = await designImageAttachment({ id: node.assetId!, name: node.name, mediaType: asset.mediaType, data: asset.data });
+          attachments.push(attachment);
+          returned.push({ nodeId: node.id, layer: node.name, file: attachment.name, size: attachment.size, mediaType: attachment.mimeType });
+        } catch (error) {
+          unavailable.push({ id: node.id, name: node.name, reason: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return {
+        output: {
+          page: page.name, pageId: page.id, pageNodeCount: pageNodes.length, imageNodeCount: imageNodes.length,
+          imageCount: unique.length, offset, ...(nodeIds ? { requestedNodeIds: nodeIds, matchedNodeIds: candidates.map((node) => node.id), missingNodeIds: nodeIds.filter((id) => !candidates.some((node) => node.id === id)) } : {}),
+          returned, unavailable, nextOffset: offset + batch.length < unique.length ? offset + batch.length : null,
+          note: attachments.length ? 'The returned image attachments contain pixels from the embedded Figma assets.' : unique.length ? 'Image nodes were found, but no image attachment could be read in this range; see unavailable for exact failures.' : 'No nodes with embedded image asset IDs matched this page and request. This reports scene data, not whether pixels appear elsewhere in the canvas.',
+        },
+        ...(attachments.length ? { attachments } : {}),
+      };
+    },
+  };
+
+  const exportImages: AgentTool<{ pageId?: string; frameName?: string; nodeIds?: string[]; root?: string; folder?: string }> = {
+    name: 'design_export_images', risk: 'write',
+    description: 'Export the original embedded image assets from the requested Figma page or named frame into the attached Workspace project. Defaults to the current Design Studio page and the project assets/ folder. Saves real image bytes with usable filenames and returns their relative paths so generated HTML can reference them. This is a file export, not a canvas screenshot.',
+    input: designExportImagesInput,
+    preview: ({ frameName, folder }) => `Export embedded Figma images${frameName ? ` from ${frameName}` : ''} to ${folder || 'assets'}/`,
+    run: async ({ pageId = state.pageId, frameName, nodeIds, root: requestedRoot, folder = 'assets' }, { signal }) => {
+      const view = await inspectCurrent();
+      const page = view.document.pages.find((candidate) => candidate.id === pageId && !isLibraryPage(candidate.id));
+      if (!page) throw new Error(`The requested Design Studio page could not be found.`);
+      const pageNodes = view.scene.nodes.filter((node) => node.pageId === page.id);
+      let scope = pageNodes;
+      if (frameName) {
+        const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+        const wanted = normalize(frameName);
+        const matches = pageNodes.filter((node) => frameLike.has(node.kind) && normalize(node.name) === wanted);
+        if (matches.length !== 1) throw new Error(matches.length ? `More than one frame is named “${frameName}”; provide a page with a unique frame name.` : `Frame “${frameName}” was not found on ${page.name}.`);
+        const frame = matches[0];
+        scope = listDesignFramePage(pageNodes, frame.id, { limit: 20_000 }).layers;
+      }
+      const requested = nodeIds?.length ? new Set(nodeIds) : null;
+      const candidates = scope.filter((node) => node.assetId && (!requested || requested.has(node.id)));
+      const unique = [...new Map(candidates.map((node) => [node.assetId!, node])).values()];
+      if (!unique.length) return { output: { page: page.name, frame: frameName ?? null, exported: [], unavailable: [], note: requested ? 'No matching image layers were found in this page or frame.' : 'This page or frame has no embedded image assets.' } };
+
+      const ui = useUiStore.getState();
+      const roots = workspaceProjectRoots(ui.openedFolder, null, ui.workspaceFolders);
+      const projectRoot = resolveAttachedProjectRoot(requestedRoot, ui.openedFolder?.path ?? roots[0]?.path, roots);
+      if (!projectRoot) throw new Error('Open or attach the destination project in Workspace before exporting Figma assets.');
+      const safeFolder = folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!safeFolder || safeFolder.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error('Choose a folder path inside the project, such as assets.');
+      const safeStem = (name: string) => name.normalize('NFKD').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'figma-image';
+      const extension = (mime: string) => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp', 'image/tiff': 'tiff' } as Record<string, string>)[mime.toLowerCase()] ?? null;
+      const exported: { layer: string; nodeId: string; path: string; bytes: number; sha256: string; unchanged?: boolean }[] = [];
+      const unavailable: { layer: string; nodeId: string; reason: string }[] = [];
+      for (const node of unique) {
+        if (signal.aborted) throw new Error('Image export was stopped.');
+        try {
+          const asset = await designRequest<{ mediaType: string; data: string }>({ action: 'get-image', location: view.location ?? current!.location, id: view.id, sha256: node.assetId! });
+          const ext = extension(asset.mediaType);
+          if (!ext) throw new Error(`The embedded asset format ${asset.mediaType} cannot be saved as a supported image file.`);
+          const bytes = Uint8Array.from(atob(asset.data), (character) => character.charCodeAt(0));
+          const filename = `${safeStem(node.name)}-${node.assetId!.slice(0, 12)}.${ext}`;
+          const relativePath = `${safeFolder}/${filename}`;
+          const response = await fetch(`/api/workspace/asset?root=${encodeURIComponent(projectRoot)}&path=${encodeURIComponent(relativePath)}`, { method: 'PUT', headers: { 'Content-Type': asset.mediaType, 'X-VibeForge-Client': 'workbench' }, body: bytes, signal });
+          const result = await response.json().catch(() => ({})) as { error?: string; path?: string; bytes?: number; sha256?: string; unchanged?: boolean };
+          if (!response.ok) throw new Error(result.error ?? `Workspace rejected the asset (${response.status}).`);
+          exported.push({ layer: node.name, nodeId: node.id, path: result.path ?? relativePath, bytes: result.bytes ?? bytes.byteLength, sha256: result.sha256 ?? node.assetId!, ...(result.unchanged ? { unchanged: true } : {}) });
+        } catch (error) {
+          unavailable.push({ layer: node.name, nodeId: node.id, reason: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return { output: { page: page.name, frame: frameName ?? null, project: projectRoot, exported, unavailable, exportedCount: exported.length, unavailableCount: unavailable.length, note: unavailable.length ? 'Each exported path is a real embedded Figma image. Unavailable entries include the exact failure; no placeholder image was created.' : 'Original embedded image bytes were saved in the Workspace project and can be referenced by the returned relative paths.' } };
     },
   };
 
@@ -299,7 +508,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   };
 
   // Every tool answers the model with parts of the design, so each one waits for the user's permission first.
-  return [readSelection, listLayers, select, createFrame, createRectangle, createText, updateLayer, setAutoLayout, deleteLayer, listStyles, setStyle, deleteStyle, setGuides].map((tool): AgentTool => ({
+  return [listPages, openPage, readSelection, listLayers, inspectFrame, readImages, exportImages, select, createFrame, createRectangle, createText, updateLayer, setAutoLayout, deleteLayer, listStyles, setStyle, deleteStyle, setGuides].map((tool): AgentTool => ({
     ...tool,
     run: async (input, context) => {
       await requireDesignConsent(queryClient, context.signal, context.providerId);
@@ -310,6 +519,10 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
 
 export function useDesignAgent(state: DesignAgentState) {
   const queryClient = useQueryClient();
+  useEffect(() => {
+    const exporter = designTools(state, queryClient).find((tool) => tool.name === 'design_export_images');
+    registerDesignImageExporter(exporter?.run as ((input: DesignExportImagesInput, context: ToolRunContext) => Promise<ToolOutcome>) | undefined);
+  });
   useAgentWorkbench('design', {
     label: 'Design Studio',
     sharing: { allowed: (providerId) => mayShareDesign(queryClient, providerId), ask: (signal, providerId) => askDesignConsent(queryClient, signal, providerId, true) },
@@ -320,7 +533,12 @@ export function useDesignAgent(state: DesignAgentState) {
       const page = view.document.pages.find((candidate) => candidate.id === state.pageId);
       const nodes = view.scene.nodes.filter((node) => node.pageId === state.pageId);
       return {
-        design: view.document.name, revision: view.document.revision, page: page?.name, pages: view.document.pages.filter((candidate) => !isLibraryPage(candidate.id)).map((candidate) => candidate.name),
+        design: view.document.name, revision: view.document.revision, page: page?.name,
+        visualInspection: 'For questions about what embedded photos/images depict or for design-to-code fidelity, use design_read_images on relevant page/layers. Layer metadata alone does not reveal image pixels; only claim visual inspection after that tool returns actual embedded image attachments.',
+        pages: view.document.pages.filter((candidate) => !isLibraryPage(candidate.id)).map((candidate) => {
+          const pageNodes = view.scene.nodes.filter((node) => node.pageId === candidate.id);
+          return { id: candidate.id, name: candidate.name, layerCount: pageNodes.length, topLevel: pageNodes.filter((node) => !node.parentId).slice(0, 12).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text.slice(0, 100) } : {}) })) };
+        }),
         layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).slice(0, 30).map(summary),
         selection: state.selection.map((id) => nodes.find((node) => node.id === id)).filter(Boolean).map((node) => summary(node!)),
         canUndo: view.history.canUndo,

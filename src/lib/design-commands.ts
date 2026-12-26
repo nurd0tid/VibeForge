@@ -29,7 +29,7 @@ export type DesignCommand =
   | 'selectAll' | 'group' | 'ungroup' | 'frameSelection'
   | 'createComponent' | 'detachInstance' | 'resetOverrides' | 'addAutoLayout' | 'removeAutoLayout' | 'copyProperties' | 'pasteProperties' | AlignCommand
   | 'copy' | 'cut' | 'paste' | 'pasteOver' | 'pasteReplace' | 'copyAsPng' | 'placeImage' | 'selectInverse' | 'selectMatching' | 'selectNext' | 'selectPrevious' | 'swapFillStroke' | 'toggleDevMode' | TextStepCommand
-  | BooleanCommand | 'flatten' | 'outlineStroke' | 'useAsMask' | 'combineAsVariants' | 'toggleLayoutGrids';
+  | BooleanCommand | 'flatten' | 'outlineStroke' | 'useAsMask' | 'combineAsVariants' | 'toggleLayoutGrids' | 'toggleOutlineMode';
 
 /** Text property steps: [property, change per step]. */
 export const textSteps = {
@@ -79,6 +79,7 @@ export const commandLabels: Record<DesignCommand, string> = {
   union: 'Union selection', subtract: 'Subtract selection', intersect: 'Intersect selection', exclude: 'Exclude selection',
   flatten: 'Flatten', outlineStroke: 'Outline stroke', useAsMask: 'Use as mask', combineAsVariants: 'Combine as variants',
   toggleLayoutGrids: 'Layout grids',
+  toggleOutlineMode: 'Outline mode',
   copy: 'Copy', cut: 'Cut', paste: 'Paste', pasteOver: 'Paste over selection', pasteReplace: 'Paste to replace', copyAsPng: 'Copy as PNG', placeImage: 'Place image',
   selectInverse: 'Select inverse', selectMatching: 'Select matching layers', selectNext: 'Select next sibling', selectPrevious: 'Select previous sibling',
   swapFillStroke: 'Swap fill and stroke', toggleDevMode: 'Dev Mode',
@@ -103,6 +104,7 @@ export function shortcutLabel(command: DesignCommand, mac: boolean): string | un
     union: `${alt}${shift}U`, subtract: `${alt}${shift}S`, intersect: `${alt}${shift}I`, exclude: `${alt}${shift}E`,
     flatten: `${mod}E`, outlineStroke: `${alt}${mod}O`, useAsMask: mac ? '⌃⌘M' : 'Ctrl+Alt+M',
     toggleLayoutGrids: mac ? '⌃G' : 'Ctrl+Shift+4',
+    toggleOutlineMode: mac ? '⌃⇧O' : 'Ctrl+Shift+O',
     copy: `${mod}C`, cut: `${mod}X`, paste: `${mod}V`, pasteOver: `${shift}${mod}V`, pasteReplace: `${shift}${mod}R`, copyAsPng: `${shift}${mod}C`, placeImage: `${shift}${mod}K`,
     selectInverse: `${shift}${mod}A`, selectMatching: `${alt}${mod}A`, selectNext: 'Tab', selectPrevious: `${shift}Tab`, swapFillStroke: `${shift}X`, toggleDevMode: `${shift}D`,
     fontSizeUp: `${shift}${mod}>`, fontSizeDown: `${shift}${mod}<`, fontWeightUp: `${alt}${mod}>`, fontWeightDown: `${alt}${mod}<`,
@@ -115,6 +117,7 @@ export function shortcutLabel(command: DesignCommand, mac: boolean): string | un
 export function commandForKey(event: Key, mac: boolean): { command: DesignCommand; amount?: number } | undefined {
   const primary = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if ((key === 'o' || event.code === 'KeyO') && event.shiftKey && event.ctrlKey && !event.metaKey && !event.altKey) return { command: 'toggleOutlineMode' };
   // Use as mask: Ctrl+Cmd+M on macOS, Ctrl+Alt+M elsewhere.
   if ((key === 'm' || event.code === 'KeyM') && !event.shiftKey && (mac ? event.metaKey && event.ctrlKey && !event.altKey : event.ctrlKey && event.altKey && !event.metaKey)) return { command: 'useAsMask' };
   // Show or hide layout grids: Ctrl+G on macOS, Ctrl+Shift+4 elsewhere.
@@ -284,7 +287,7 @@ export function availableCommands(selected: Pick<CommandNode, 'kind' | 'layout' 
   return all.filter((command) => {
     if (command === 'undo') return history.canUndo;
     if (command === 'redo') return history.canRedo;
-    if (['selectAll', 'toggleLayoutGrids', 'selectInverse', 'paste', 'placeImage', 'toggleDevMode'].includes(command)) return true;
+    if (['selectAll', 'toggleLayoutGrids', 'toggleOutlineMode', 'selectInverse', 'paste', 'placeImage', 'toggleDevMode'].includes(command)) return true;
     if (!count) return false;
     if (isTextStep(command)) return selected.some((node) => node.kind === 'text');
     if (command === 'ungroup') return selected.some((node) => node.kind === 'group');

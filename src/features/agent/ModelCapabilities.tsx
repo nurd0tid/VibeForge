@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button';
 import { STATUS_LABELS, type CapabilityStatus } from '@/lib/ai/capabilities';
 import type { CapabilityKey } from '@/lib/ai/model-catalog';
-import { describeSetting, reasoningOptions, sameSetting, type ReasoningRequest } from '@/lib/ai/reasoning';
+import { describeSetting, openAiCompatibleReasoningOverride, reasoningOptions, sameSetting, type ReasoningRequest } from '@/lib/ai/reasoning';
 import { modelKey, useModelCapabilities, useModelSettings, type CapabilitiesView, type CapabilityView } from './model-settings';
 
 const statusTone: Record<CapabilityStatus, string> = {
@@ -138,7 +138,8 @@ export function ReasoningPicker({ providerId, view, disabled, className = '' }: 
   const model = view?.model ?? '';
   const saved = useModelSettings((state) => state.reasoning[modelKey(providerId, model)]);
   const setReasoning = useModelSettings((state) => state.setReasoning);
-  const control = view?.reasoningControl ?? null;
+  const compatibleOverride = view?.family === 'custom';
+  const control = view?.reasoningControl ?? (compatibleOverride ? openAiCompatibleReasoningOverride() : null);
   const options = reasoningOptions(control);
   if (!view || options.length < 2) {
     const note = control?.style === 'fixed' ? control.note : 'This model has no reasoning setting VibeForge can send here.';

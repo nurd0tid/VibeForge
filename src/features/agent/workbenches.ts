@@ -18,6 +18,8 @@ export const workbenchRoutes = [
 
 export type WorkbenchRoute = { id: string; label: string; route: string };
 
+export const workbenchOpenToolDescription = `Open a VibeForge workbench: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. The conversation is shared across areas. Move to another area whenever its controls help complete the user's task, and pass the task and relevant context in instruction. You may move between areas more than once as needed. If the requested area is already active, continue using its tools. For navigation only, omit instruction.`;
+
 /** Models sometimes return a human label instead of the stable route id. */
 export function normalizeWorkbenchId(value: string): string {
   const normalized = value.trim().toLowerCase().replace(/[._\s]+/g, '-');
@@ -36,4 +38,67 @@ export function workbenchFor(pathname: string): WorkbenchRoute | null {
   const segment = pathname.split('/').filter(Boolean)[0];
   if (!segment) return { id: 'dashboard', label: 'Dashboard', route: '/' };
   return { id: segment.replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'general', label: segment.replace(/-/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase()), route: `/${segment}` };
+}
+
+/** A handoff to the already active workbench must continue in place, not reload and enqueue itself. */
+export function isActiveWorkbench(pathname: string, requested: string): boolean {
+  return workbenchFor(pathname)?.id === normalizeWorkbenchId(requested);
+}
+
+/** Resolve an attached project by its visible workspace name, ignoring Windows case. */
+export function attachedProjectByName<T extends { name: string }>(projects: readonly T[], name: string): T | undefined {
+  const normalized = name.trim().toLocaleLowerCase();
+  return projects.find((project) => project.name.trim().toLocaleLowerCase() === normalized);
+}
+
+/**
+ * Build the roots exposed to shared agent tools. The open Explorer folder is
+ * authoritative; a persisted project record can lag behind it during folder
+ * switches and must not become a competing default target.
+ */
+export function workspaceProjectRoots<T extends { name: string; path: string }>(
+  opened: T | null | undefined,
+  persistedProject: T | null | undefined,
+  attached: readonly T[],
+): T[] {
+  // Persisted project metadata is only a bootstrap fallback. Once Explorer has
+  // attached any folder, it must never introduce a competing stale root.
+  const candidates = [opened, ...attached, ...(!opened && attached.length === 0 ? [persistedProject] : [])]
+    .filter((project): project is T => Boolean(project?.path));
+  return [...new Map(candidates.map((project) => [project.path.replace(/[\\/]+$/, '').toLocaleLowerCase(), project])).values()];
+}
+
+/** Resolve a requested root only to an attached folder; stale or invented roots fall back to the active attached folder. */
+export function resolveAttachedProjectRoot(
+  requested: string | undefined,
+  active: string | undefined,
+  projects: readonly { name: string; path: string }[],
+): string | undefined {
+  const value = requested?.trim();
+  if (!value || value === '.' || value === './') {
+    const activePath = active?.replace(/[\\/]+$/, '').toLocaleLowerCase();
+    return projects.find((project) => project.path.replace(/[\\/]+$/, '').toLocaleLowerCase() === activePath)?.path
+      ?? projects[0]?.path;
+  }
+  const normalized = value.replace(/[\\/]+$/, '').toLocaleLowerCase();
+  const requestedProject = projects.find((project) => {
+    const path = project.path.replace(/[\\/]+$/, '').toLocaleLowerCase();
+    const name = project.name.trim().toLocaleLowerCase();
+    const basename = path.split(/[\\/]/).at(-1);
+    return path === normalized || name === normalized || basename === normalized;
+  });
+  if (requestedProject) return requestedProject.path;
+  const activePath = active?.replace(/[\\/]+$/, '').toLocaleLowerCase();
+  return projects.find((project) => project.path.replace(/[\\/]+$/, '').toLocaleLowerCase() === activePath)?.path
+    ?? projects[0]?.path;
+}
+
+/** Allow returning to any workbench; only avoid reloading the currently active route. */
+export function nextWorkbenchHandoff(pathname: string, requested: string):
+  | { ok: true }
+  | { ok: false; reason: string } {
+  const target = normalizeWorkbenchId(requested);
+  const active = workbenchFor(pathname)?.id;
+  if (active === target) return { ok: false, reason: 'That workbench is already active. Continue with its available tools.' };
+  return { ok: true };
 }

@@ -43,3 +43,9 @@ test('shortcut inventory: every command with a shortcut is listed once', () => {
   const missing = (Object.keys(commandLabels) as DesignCommand[]).filter((command) => (shortcutLabel(command, true) || command.startsWith('nudge')) && !listed.includes(command));
   assert.deepEqual(missing, []);
 });
+
+test('Ctrl+Shift+O toggles outline mode on Windows and macOS', () => {
+  const event = { key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false };
+  assert.deepEqual(commandForKey(event, false), { command: 'toggleOutlineMode' });
+  assert.deepEqual(commandForKey(event, true), { command: 'toggleOutlineMode' });
+});

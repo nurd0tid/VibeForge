@@ -404,7 +404,7 @@ export const AiMessageBubble = memo(function AiMessageBubble({ role, content, st
             {cleanContent ? (
               <div className="space-y-1">
                 <div className="flex justify-end"><CopyMessageButton value={cleanContent} /></div>
-                <div className="prose dark:prose-invert prose-ide max-w-none text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)] overflow-hidden break-words">
+                <div className="prose prose-sans dark:prose-invert prose-ide max-w-none text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)] overflow-hidden break-words">
                   <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{cleanContent}</ReactMarkdown>
                 </div>
               </div>

@@ -159,6 +159,7 @@ export function LayerTree({ nodes, selection, renaming, onRenaming, onSelect, on
   onDrop?: (ids: string[], targetId: string, position: DropPosition) => void;
 }) {
   const [collapsed, setCollapsed] = useState(new Set<string>());
+  const tree = useRef<HTMLUListElement>(null);
   const [drop, setDrop] = useState<{ ids: string[]; targetId?: string; position?: DropPosition }>();
   const press = useRef<{ id: string; y: number; dragging: boolean }>(undefined);
   const justDropped = useRef(false);
@@ -173,6 +174,39 @@ export function LayerTree({ nodes, selection, renaming, onRenaming, onSelect, on
   const rows = useMemo(() => layerRows(nodes, collapsed), [nodes, collapsed]);
   const [menuFor, setMenuFor] = useState<DesignNode>();
   const chosen = useMemo(() => new Set(selection), [selection]);
+
+  // Canvas selection can target a layer nested under a collapsed frame. Reveal its path,
+  // then move only the layer-tree scroller enough to bring the selected row into view.
+  useEffect(() => {
+    const selectedId = selection.at(-1);
+    if (!selectedId) return;
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const selected = byId.get(selectedId);
+    if (!selected) return;
+    const ancestors: string[] = [];
+    let parentId = selected.parentId;
+    while (parentId) {
+      ancestors.push(parentId);
+      parentId = byId.get(parentId)?.parentId;
+    }
+    if (ancestors.some((id) => collapsed.has(id))) {
+      const frame = requestAnimationFrame(() => setCollapsed((current) => {
+        const next = new Set(current);
+        ancestors.forEach((id) => next.delete(id));
+        return next;
+      }));
+      return () => cancelAnimationFrame(frame);
+    }
+
+    const frame = requestAnimationFrame(() => {
+      const row = tree.current?.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(selectedId)}"]`);
+      // The panel and its parent both clip this tree, so let the browser reveal
+      // the row through every scroll container without moving the canvas.
+      row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [collapsed, nodes, selection]);
+
   if (!nodes.length) return <p className="px-1 text-xs text-muted-foreground">This page has no layers.</p>;
   const rowIds = rows.map((row) => row.node.id);
 
@@ -235,7 +269,7 @@ export function LayerTree({ nodes, selection, renaming, onRenaming, onSelect, on
 
   return (
     <DesignMenu label={`${menuFor?.name ?? ''} layer actions`} entries={() => (menuFor ? menu(menuFor) : [])}>
-      <ul role="tree" aria-label="Layers" aria-multiselectable className="space-y-0.5"
+      <ul ref={tree} role="tree" aria-label="Layers" aria-multiselectable className="space-y-0.5"
         onPointerDown={startPress} onPointerMove={movePress} onPointerUp={endPress} onPointerCancel={() => { press.current = undefined; setDrop(undefined); }}
         onClickCapture={(event) => { if (justDropped.current) { event.stopPropagation(); event.preventDefault(); } }}
         onClick={(event) => {

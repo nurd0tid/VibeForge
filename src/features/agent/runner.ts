@@ -1,13 +1,14 @@
 'use client';
 
 import {
-  decideToolPermission, formatToolResult, MAX_AGENT_ITERATIONS, stringifyOutput, toolCatalog, validateToolInput,
+  decideToolPermission, formatToolResult, MAX_AGENT_ITERATIONS, mergeWorkbenchContext, stringifyOutput, toolCatalog, validateToolInput,
   type AgentChatMode, type ApprovalMode, type AgentWireMessage,
 } from '@/lib/agent-tools';
-import { needsPermission, sendable, withhold, type KeptMessage } from '@/lib/agent-history';
-import { withoutUnreadableHistory, type AcceptedKinds, type ChatAttachment } from '@/lib/ai/attachments';
+import { needsPermission, sendable, withhold, withoutHandoffPrompts, type KeptMessage } from '@/lib/agent-history';
+import { ATTACHMENT_LIMITS, isLegacyAutomaticCanvasCapture, withoutUnreadableHistory, type AcceptedKinds, type ChatAttachment } from '@/lib/ai/attachments';
 import type { ReasoningRequest } from '@/lib/ai/reasoning';
-import { deriveSessionTitle } from '@/lib/agent-session-title';
+import { sessionTitleForPrompt } from '@/lib/agent-session-title';
+import { assistantTurnWireContent } from '@/lib/agent-turn';
 import { useAgentRegistry, type AgentTool, type WorkbenchAgent } from './registry';
 import { approvals, undoHandlers, useAgentDock, type ActionEntry } from './store';
 
@@ -98,6 +99,8 @@ type RunOptions = {
   reasoning?: ReasoningRequest;
   /** What the chosen model reads; earlier attachments it cannot read are left out of the history. */
   accepts?: AcceptedKinds;
+  /** Internal continuation context from a workbench route change; never added as a user-authored message. */
+  handoff?: { from: string; to: string; instruction?: string };
   /** Set by an unattended task run (src/features/task-runs): its own session, limits and approval handling. */
   unattended?: UnattendedOptions;
 };
@@ -124,11 +127,14 @@ export type AgentRunResult = { status: 'done' | 'error' | 'stopped'; text: strin
 export function wireForSend(wire: AgentWireMessage[]): AgentWireMessage[] {
   return wire.map((message) => {
     if (!message.attachments?.length) return message;
-    const kept = message.attachments.filter((item) => item.data || item.text !== undefined);
-    const lost = message.attachments.filter((item) => !item.data && item.text === undefined);
+    const legacyCapture = message.attachments.filter(isLegacyAutomaticCanvasCapture);
+    const remaining = message.attachments.filter((item) => !isLegacyAutomaticCanvasCapture(item));
+    const kept = remaining.filter((item) => item.data || item.text !== undefined);
+    const lost = remaining.filter((item) => !item.data && item.text === undefined);
+    const note = [legacyCapture.length ? '[A canvas screenshot attached automatically by an older VibeForge build was omitted.]' : '', lost.length ? `[Attachments not kept after a reload: ${lost.map((item) => item.name).join(', ')}]` : ''].filter(Boolean).join('\n\n');
     return {
       ...message,
-      content: lost.length ? `${message.content}\n\n[Attachments not kept after a reload: ${lost.map((item) => item.name).join(', ')}]` : message.content,
+      content: note ? `${message.content}\n\n${note}` : message.content,
       ...(kept.length ? { attachments: kept } : { attachments: undefined }),
     };
   });
@@ -138,7 +144,7 @@ export function wireForSend(wire: AgentWireMessage[]): AgentWireMessage[] {
  * Run one user request: model turns and tool calls alternate until the model answers without tools,
  * the iteration limit is reached, the user stops it, or an error occurs. Every call lands in the action history.
  */
-export async function runAgent({ workbenchId, label, prompt, providerId, model, chatMode, approvalMode, attachments, reasoning, accepts = { image: true, document: true }, unattended }: RunOptions): Promise<AgentRunResult | undefined> {
+export async function runAgent({ workbenchId, label, prompt, providerId, model, chatMode, approvalMode, attachments, reasoning, accepts = { image: true, document: true }, handoff, unattended }: RunOptions): Promise<AgentRunResult | undefined> {
   const store = useAgentDock.getState();
   const sessionKey = unattended?.sessionId ?? store.activeSessionId;
   if (store.running[sessionKey]) return;
@@ -163,14 +169,15 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
   useAgentDock.setState((state) => ({ sendingTo: { ...state.sendingTo, [workbenchId]: providerId } }));
   store.update(sessionKey, (session) => ({
     ...session,
-    title: session.title ?? deriveSessionTitle(prompt),
-    messages: [...session.messages, {
-      id: crypto.randomUUID(), role: 'user', text: prompt,
+    title: sessionTitleForPrompt(session.title, session.messages.find((message) => message.role === 'user')?.text ?? prompt, session.titleSource === 'manual'),
+    titleSource: session.titleSource === 'manual' ? 'manual' : 'auto',
+    messages: [...session.messages, ...(!handoff ? [{
+      id: crypto.randomUUID(), role: 'user' as const, text: prompt,
       ...(attachments?.length ? { attachments: attachments.map((item) => ({ id: item.id, kind: item.kind, name: item.name, mimeType: item.mimeType, size: item.size, source: item.source, ...(item.kind === 'image' && item.size < 400_000 ? { preview: `data:${item.mimeType};base64,${item.data}` } : {}) })) } : {}),
-    }, { id: messageId, role: 'assistant', text: '', status: 'running' }],
+    }] : []), { id: messageId, role: 'assistant', text: '', status: 'running' }],
   }));
   const earlier = useAgentDock.getState().session(sessionKey).wire.length;
-  pushWire({ role: 'user', content: prompt, private: Boolean(attachments?.length) && Boolean(sharing()), ...(attachments?.length ? { attachments } : {}) });
+  if (!handoff) pushWire({ role: 'user', content: prompt, private: Boolean(attachments?.length) && Boolean(sharing()), ...(attachments?.length ? { attachments } : {}) });
 
   let shown = '';
   const maxSteps = unattended ? Math.min(unattended.maxSteps, 50) : MAX_AGENT_ITERATIONS;
@@ -182,7 +189,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
     const rule = sharing();
     if (rule ? !rule.allowed(providerId) && needsPermission(past, providerId) : past.some((message) => message.private)) {
       const allowed = Boolean(rule) && !unattended && await rule!.ask(signal, providerId);
-      if (!allowed) useAgentDock.getState().update(sessionKey, (session) => ({ ...session, wire: withhold(session.wire, session.wire.length - 1, providerId) }));
+      if (!allowed) useAgentDock.getState().update(sessionKey, (session) => ({ ...session, wire: withhold(session.wire, handoff ? session.wire.length : session.wire.length - 1, providerId) }));
     }
     for (let iteration = 0; iteration < maxSteps; iteration++) {
       signal.throwIfAborted();
@@ -195,12 +202,19 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
       const own: AgentTool[] = (agent?.tools() ?? []).filter((tool) => !unattended || unattended.allowTool(tool));
       const tools: AgentTool[] = [...own, ...shared.filter((tool) => !own.some((item) => item.name === tool.name))];
       let context: unknown = null;
-      try { context = agent ? agent.context(providerId) : { note: `The ${label} page has no workbench tools yet. Use app_open_workbench to move to one that does.` }; } catch (error) { context = { error: error instanceof Error ? error.message : 'Context unavailable.' }; }
+      try {
+        const ownContext = agent ? agent.context(providerId) : { note: `The ${label} page has no workbench tools yet. Use app_open_workbench to move to one that does.` };
+        const globalContext = workbenchId !== 'global' && !unattended ? registered.global?.context(providerId) : null;
+        context = mergeWorkbenchContext(globalContext, ownContext);
+      } catch (error) { context = { error: error instanceof Error ? error.message : 'Context unavailable.' }; }
       const response = await fetch('/api/ai/agent', {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           providerId, model: model || undefined, chatMode, approvalMode, workbench: agent?.label ?? label,
-          context, tools: toolCatalog(tools), messages: withoutUnreadableHistory(wireForSend(sendable(useAgentDock.getState().session(sessionKey).wire, providerId, sharing()?.allowed(providerId) ?? false)), accepts),
+          handoffContinuation: Boolean(handoff),
+          ...(handoff?.instruction ? { handoffContext: handoff.instruction } : {}),
+          context, tools: toolCatalog(tools),
+          messages: withoutUnreadableHistory(wireForSend(sendable(withoutHandoffPrompts(useAgentDock.getState().session(sessionKey).wire, useAgentDock.getState().session(sessionKey).messages), providerId, sharing()?.allowed(providerId) ?? false)), accepts),
           ...(reasoning && (reasoning.mode !== 'default' || reasoning.format) ? { reasoning } : {}),
         }),
       });
@@ -212,26 +226,41 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
       const base = shown ? `${shown}\n\n` : '';
       let streamed = '';
       let thought = useAgentDock.getState().session(sessionKey).messages.find((message) => message.id === messageId)?.reasoning ?? '';
+      let lastStreamPublishAt = performance.now() - 80;
+      let publishedText = '';
+      let publishedThought = thought;
+      const publishStream = (force = false) => {
+        const now = performance.now();
+        const nextText = base + streamed;
+        if (!force && now - lastStreamPublishAt < 80 && nextText.length - publishedText.length < 192 && thought.length - publishedThought.length < 192) return;
+        const change: { text?: string; reasoning?: string } = {};
+        if (nextText !== publishedText) { change.text = nextText; publishedText = nextText; }
+        if (thought !== publishedThought) { change.reasoning = thought.slice(-20_000); publishedThought = thought; }
+        if (Object.keys(change).length) patchMessage(change);
+        lastStreamPublishAt = now;
+      };
       for await (const item of readEvents(response.body)) {
         if (item.event === 'model') patchMessage({ model: `${item.data.provider} · ${item.data.model}` });
-        else if (item.event === 'delta') { streamed += item.data.text; patchMessage({ text: base + streamed }); }
-        else if (item.event === 'reasoning') { thought += item.data.text; patchMessage({ reasoning: thought.slice(-20_000) }); }
+        else if (item.event === 'delta') { streamed += item.data.text; publishStream(); }
+        else if (item.event === 'reasoning') { thought += item.data.text; publishStream(); }
         else if (item.event === 'error') throw new Error(item.data.message);
         else if (item.event === 'turn') turn = item.data;
       }
       signal.throwIfAborted();
       if (!turn) throw new Error('The provider stream ended without a reply.');
+      const wireContent = assistantTurnWireContent(turn.raw, turn.toolCalls.length);
       if (unattended) {
         const reported = (turn.usage?.prompt_tokens ?? 0) + (turn.usage?.completion_tokens ?? 0);
         const sent = useAgentDock.getState().session(sessionKey).wire.reduce((sum, message) => sum + message.content.length, 0);
         unattended.onStep({ tokens: reported || Math.ceil((sent + turn.raw.length) / 4), estimated: !reported });
       }
       shown = [shown, turn.text].filter(Boolean).join('\n\n');
-      patchMessage({ text: shown });
-      pushReply({ role: 'assistant', content: turn.raw || '(no reply)' });
+      patchMessage({ text: shown, ...(thought ? { reasoning: thought.slice(-20_000) } : {}) });
+      if (wireContent !== undefined) pushReply({ role: 'assistant', content: wireContent });
       if (!turn.toolCalls.length) break;
 
       const results: string[] = [];
+      const toolAttachments: ChatAttachment[] = [];
       let handoffRequested = false;
       for (const call of turn.toolCalls) {
         signal.throwIfAborted();
@@ -276,36 +305,52 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
         }
         unattended?.onActivity(call.name.replace(/_/g, ' '));
         try {
-          const outcome = await tool.run(validation.value, { signal, providerId });
+          const outcome = await tool.run(validation.value, { signal, providerId, accepts });
           signal.throwIfAborted();
+          let output = outcome.output;
+          if (!outcome.isError && outcome.attachments?.length) {
+            let omitted = 0;
+            for (const attachment of outcome.attachments) {
+              const tooMany = toolAttachments.length >= ATTACHMENT_LIMITS.count;
+              const tooLarge = toolAttachments.reduce((sum, item) => sum + item.size, 0) + attachment.size > ATTACHMENT_LIMITS.totalBytes;
+              if ((attachment.kind !== 'text' && !accepts[attachment.kind]) || tooMany || tooLarge) { omitted += 1; continue; }
+              toolAttachments.push(attachment);
+            }
+            if (omitted) output = { result: outcome.output, attachmentNotice: `${omitted} image attachment(s) were omitted because this model or message reached its attachment limit.` };
+          }
+          const outputText = stringifyOutput(output);
           if (outcome.undo) undoHandlers.set(id, outcome.undo.run);
-          finish(outcome.isError ? 'error' : 'done', stringifyOutput(outcome.output), { permission, undoLabel: outcome.undo?.label });
-          if (call.name === 'app_open_workbench' && !outcome.isError) handoffRequested = true;
+          finish(outcome.isError ? 'error' : 'done', outputText, { permission, undoLabel: outcome.undo?.label });
+          if (call.name === 'app_open_workbench' && !outcome.isError && typeof outcome.output === 'object' && outcome.output !== null) {
+            if ('opened' in outcome.output) {
+              handoffRequested = true;
+            }
+          }
         } catch (error) {
           if (signal.aborted) throw error;
           finish('error', error instanceof Error ? error.message : String(error), { permission });
         }
       }
-      pushReply({ role: 'user', content: results.join('\n\n') });
+      pushReply({ role: 'user', content: results.join('\n\n'), ...(toolAttachments.length ? { attachments: toolAttachments } : {}) });
       if (handoffRequested) {
-        patchMessage({ status: 'done', text: shown || 'Continuing in the requested workbench.' });
+        patchMessage({ status: 'done', text: shown });
         return { status: 'done', text: shown };
       }
-      if (iteration === maxSteps - 1) {
-        shown = `${shown}\n\nStopped after ${maxSteps} steps. Send another message to continue.`.trim();
-        patchMessage({ text: shown });
+      if (iteration >= maxSteps - 1) {
+        shown = `${shown}\n\nThis run stopped after reaching its ${maxSteps}-step safety limit. No tools are running, and the task is incomplete.`.trim();
+        patchMessage({ status: 'stopped', text: shown });
+        return { status: 'stopped', text: shown };
       }
     }
     patchMessage({ status: 'done', text: shown || 'Done.' });
     return { status: 'done', text: shown };
   } catch (error) {
     if (signal.aborted) {
-      patchMessage({ status: 'stopped', text: shown || 'Stopped.' });
+      patchMessage({ status: 'stopped', text: shown || 'This run was stopped. No tools are running; the task may be incomplete.' });
       useAgentDock.getState().update(sessionKey, (session) => ({
         ...session,
         actions: session.actions.map((action) => action.messageId === messageId && (action.status === 'running' || action.status === 'awaiting') ? { ...action, status: 'cancelled', reason: 'Stopped by you.' } : action),
       }));
-      pushWire({ role: 'user', content: 'The user stopped the previous request.', private: false });
       return { status: 'stopped', text: shown };
     }
     const message = error instanceof Error ? error.message : String(error);

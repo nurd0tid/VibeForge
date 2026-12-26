@@ -5,10 +5,24 @@ const local = (url: string) => {
   try { return /^(localhost|.*\.localhost|127(?:\.\d+){3}|\[::1\])$/i.test(new URL(url).hostname); } catch { return false; }
 };
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+const localFilePath = (url: string) => {
+  try {
+    const path = decodeURIComponent(new URL(url).pathname);
+    return path.replace(/^\/([a-z]:\/)/i, '$1').replaceAll('/', '\\');
+  } catch { return url; }
+};
 
 /** Returns null for an aborted load (-3), which a new address or a download causes and is not a failure. */
 export function describeLoadError(code: number, url: string, online = true): BrowserLoadError | null {
   if (code === -3) return null;
+  try {
+    if (new URL(url).protocol === 'file:') {
+      const path = localFilePath(url);
+      if (code === -6) return { title: 'Local file not found', detail: `VibeForge could not find ${path}. Check the path and try again.` };
+      if (code === -10 || code === -11) return { title: 'Local file access was blocked', detail: `VibeForge could not read ${path}. Check Windows file permissions.` };
+      return { title: 'Local file did not load', detail: `VibeForge could not open ${path}. Check the file and try again.` };
+    }
+  } catch { /* continue with network error handling */ }
   const host = hostOf(url);
   if (local(url)) {
     if (code === -102) return { title: `Nothing is running at ${host}`, detail: 'Start the server or container that uses this port, then try again. No internet connection is needed.' };

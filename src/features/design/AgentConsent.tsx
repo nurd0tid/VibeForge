@@ -12,7 +12,8 @@ import { useAgentDock } from '@/features/agent/store';
  * any other, the design stays here until the user allows that provider to receive it.
  */
 export const useDesignConsent = create<ConsentState>()(persist((): ConsentState => ({ allowed: {} }), {
-  name: 'vibeforge-design-agent-consent', version: 1, storage: createJSONStorage(() => localStorage), partialize: ({ allowed }) => ({ allowed }),
+  name: 'vibeforge-design-agent-consent', version: 2, storage: createJSONStorage(() => localStorage), partialize: ({ allowed }) => ({ allowed }),
+  migrate: () => ({ allowed: {} }),
 }));
 
 type Row = Record<string, unknown>;
@@ -58,8 +59,8 @@ export function AgentConsentPrompt() {
     <div role="alertdialog" aria-label="Share this design with the agent" className="absolute left-1/2 top-4 z-30 w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 space-y-2 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg">
       <p className="font-medium">{pending.earlier ? `Send the earlier messages of this chat to ${pending.name}?` : `Send this design to ${pending.name}?`}</p>
       <p className="text-xs text-muted-foreground">{pending.earlier
-        ? 'They describe your design: layer names, texts, sizes and colors, and any files you attached. They leave this computer, and the provider may then read the open design too. Without them, it gets only your new message.'
-        : 'The agent needs layer names, texts, sizes and colors. They leave this computer. Images are not sent.'} You can take this back in the File menu.</p>
+        ? 'They describe your design: layer names, texts, sizes and colors, and any files you attached yourself. They leave this computer, and the provider may then read the open design too. Without them, it gets only your new message.'
+        : 'The agent can read layer names, text, sizes and colors. If it uses the image inspection tool, the actual embedded image assets from the requested layers are also sent to this provider. It does not attach a canvas screenshot automatically.'} You can take this back in the File menu.</p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={() => pending.answer(false)}>Don’t allow</Button>
         <Button type="button" size="sm" onClick={() => pending.answer(true)}>Allow</Button>

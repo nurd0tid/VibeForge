@@ -3,16 +3,19 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import type { AgentToolSpec } from '@/lib/agent-tools';
+import type { ChatAttachment } from '@/lib/ai/attachments';
 
 /** What a tool returns. `undo` reverses this one call through the workbench's own history, when it can. */
 export type ToolOutcome = {
   output: unknown;
+  /** Multimodal data returned by a read tool; it is sent through the model's normal attachment capability gate. */
+  attachments?: ChatAttachment[];
   isError?: boolean;
   undo?: { label: string; run: () => Promise<string> };
 };
 
 /** `providerId` is the model provider that receives what the tool returns. */
-export type ToolRunContext = { signal: AbortSignal; providerId?: string };
+export type ToolRunContext = { signal: AbortSignal; providerId?: string; accepts?: { image: boolean; document: boolean } };
 
 /** A workbench tool: a typed, validated command with a risk level. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

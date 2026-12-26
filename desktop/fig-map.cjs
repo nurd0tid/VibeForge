@@ -12,7 +12,9 @@ const MAX_RAW_NODE_BYTES = 4096;
 const MAX_RAW_TOTAL_BYTES = 1_200_000;
 const MAX_REPORT_ISSUES = 2000;
 const MAX_DOC_ISSUES = 400;
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+// Real Figma photo fills can be larger than 8 MiB even when the .fig archive is within its 256 MiB limit.
+// Keep a per-image bound for hostile inputs while allowing common full-resolution photos through import.
+const MAX_IMAGE_BYTES = 24 * 1024 * 1024;
 
 // Properties an instance layer can override (must match crates/visual-core/src/components.rs PROPERTIES).
 const PROPERTIES = ['name', 'x', 'y', 'width', 'height', 'fill', 'text', 'assetId', 'visible', 'opacity', 'rotation', 'flipX', 'flipY',
@@ -614,7 +616,7 @@ function mapFigma(opened, source = {}) {
       const asset = hash && imageAsset(hash);
       if (!asset) {
         if (hash) missingImages.add(hash);
-        report('unsupported', 'fill.imageMissing', hash ? 'The image of this fill is not inside the file (or is not PNG, JPEG, GIF or WebP up to 8 MB).' : 'An image fill without image data.', record);
+        report('unsupported', 'fill.imageMissing', hash ? 'The image of this fill is not inside the file (or is not PNG, JPEG, GIF or WebP up to 24 MB).' : 'An image fill without image data.', record);
         return;
       }
       out.assetId = asset;

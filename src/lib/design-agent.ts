@@ -38,6 +38,81 @@ export function toLayout(value: AutoLayoutInput): AutoLayout {
   };
 }
 
+/** Return a stable page of the flattened scene tree without discarding later rows. */
+export function listDesignLayerPage(
+  nodes: readonly DesignNode[],
+  options: { parentId?: string; offset?: number; limit?: number; imagesOnly?: boolean } = {},
+) {
+  const { parentId, offset = 0, limit = 20, imagesOnly = false } = options;
+  const targetParentId = parentId?.trim() || undefined;
+  const scoped = nodes.filter((node) => (targetParentId === undefined || node.parentId === targetParentId) && (!imagesOnly || Boolean(node.assetId)));
+  const layers = scoped.slice(offset, offset + limit);
+  return { count: scoped.length, offset, layers, nextOffset: offset + layers.length < scoped.length ? offset + layers.length : null };
+}
+
+/** Return a frame and its descendants in document order, with stable pagination. */
+export function listDesignFramePage(
+  nodes: readonly DesignNode[],
+  frameId: string,
+  options: { offset?: number; limit?: number } = {},
+) {
+  const { offset = 0, limit = 500 } = options;
+  const frame = nodes.find((node) => node.id === frameId);
+  if (!frame) return { count: 0, offset, layers: [] as DesignNode[], nextOffset: null as number | null };
+  const descendants = new Set<string>([frameId]);
+  // Scene nodes are stored parent before child. Iterate until no new children so
+  // imported files with unusual ordering still produce a complete subtree.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const node of nodes) {
+      if (node.parentId && descendants.has(node.parentId) && !descendants.has(node.id)) {
+        descendants.add(node.id);
+        changed = true;
+      }
+    }
+  }
+  const scoped = nodes.filter((node) => descendants.has(node.id));
+  const layers = scoped.slice(offset, offset + limit);
+  return { count: scoped.length, offset, layers, nextOffset: offset + layers.length < scoped.length ? offset + layers.length : null };
+}
+
+/** Compact direct-child map for frame-to-code prompts, which must survive tool-output clipping. */
+export function designFrameOutline(nodes: readonly DesignNode[], frameId: string) {
+  const children = new Map<string, DesignNode[]>();
+  for (const node of nodes) {
+    if (!node.parentId || node.visible === false) continue;
+    const siblings = children.get(node.parentId) ?? [];
+    siblings.push(node);
+    children.set(node.parentId, siblings);
+  }
+  const visit = (root: DesignNode) => {
+    const result: DesignNode[] = [];
+    const pending = [...(children.get(root.id) ?? [])];
+    const seen = new Set<string>();
+    while (pending.length) {
+      const node = pending.shift()!;
+      if (seen.has(node.id)) continue;
+      seen.add(node.id);
+      result.push(node);
+      pending.unshift(...(children.get(node.id) ?? []));
+    }
+    return result;
+  };
+  return (children.get(frameId) ?? []).map((section) => {
+    const descendants = visit(section);
+    const textNodes = descendants.filter((node) => node.kind === 'text' && node.text?.trim());
+    const images = descendants.filter((node) => Boolean(node.assetId));
+    return {
+      id: section.id, name: section.name, kind: section.kind,
+      x: Math.round(section.x), y: Math.round(section.y), width: Math.round(section.width), height: Math.round(section.height),
+      ...(section.fill ? { fill: section.fill } : {}),
+      textCount: textNodes.length, text: textNodes.slice(0, 4).map((node) => node.text!.slice(0, 120)),
+      imageCount: images.length, images: images.slice(0, 3).map((node) => ({ id: node.id, name: node.name, width: Math.round(node.width), height: Math.round(node.height) })),
+    };
+  });
+}
+
 const gradient = z.object({
   kind: z.enum(['linear', 'radial', 'angular', 'diamond']).default('linear'),
   angle: z.number().min(-360).max(360).default(90).describe('Degrees; 0 runs left to right, 90 top to bottom.'),

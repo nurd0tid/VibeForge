@@ -2,7 +2,7 @@
 
 // Track A — Import .fig file: file choice, progress with cancel, errors, and the import report.
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { AlertTriangle, CheckCircle2, FileWarning, Info, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, FileWarning, Info, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
@@ -161,8 +161,19 @@ const severityStyle = {
   info: { icon: CheckCircle2, label: 'Note', className: 'text-muted-foreground' },
 } as const;
 
-function useInstalledFonts(families: string[]) {
+/** Official or publisher-maintained pages where the user can obtain a missing font lawfully. */
+const FONT_SOURCES: Record<string, string> = {
+  'Circular Std': 'https://lineto.com/typefaces/circular',
+  'Eudoxus Sans': 'https://www.fontshare.com/fonts/eudoxus-sans',
+  Lobster: 'https://fonts.google.com/specimen/Lobster',
+  Satoshi: 'https://www.fontshare.com/fonts/satoshi',
+  'SF Pro Text': 'https://developer.apple.com/fonts/',
+};
+
+function useInstalledFonts(families: string[], refreshKey: number) {
   return useMemo(() => {
+    // The key deliberately invalidates this measurement after the user installs a font outside VibeForge.
+    void refreshKey;
     if (typeof document === 'undefined') return new Map<string, boolean>();
     const context = document.createElement('canvas').getContext('2d');
     const result = new Map<string, boolean>();
@@ -170,15 +181,19 @@ function useInstalledFonts(families: string[]) {
     const measure = (font: string) => { context.font = font; return context.measureText('mmmmmmmmmmlli1WQ@#').width; };
     for (const family of families) result.set(family, family === '(default)' ? true : fontInstalled(family, measure));
     return result;
-  }, [families]);
+  }, [families, refreshKey]);
 }
 
 function Report({ report, fresh, onClose, onSelectLayer }: { report: FigImportReport; fresh: boolean; onClose: () => void; onSelectLayer?: (id: string) => void }) {
   const groups = useMemo(() => groupIssues(report), [report]);
   const totals = severityTotals(groups);
   const families = useMemo(() => report.fonts.map((font) => font.family), [report.fonts]);
-  const installed = useInstalledFonts(families);
+  const [fontCheck, setFontCheck] = useState(0);
+  const [loadingFonts, setLoadingFonts] = useState(false);
+  const [fontMessage, setFontMessage] = useState('');
+  const installed = useInstalledFonts(families, fontCheck);
   const missingFonts = report.fonts.filter((font) => installed.get(font.family) === false);
+  const bundledMissingFonts = missingFonts.filter((font) => font.family === 'Eudoxus Sans' || font.family === 'Lobster');
   const counts = report.counts;
   return (
     <>
@@ -215,7 +230,35 @@ function Report({ report, fresh, onClose, onSelectLayer }: { report: FigImportRe
               ))}
             </ul>
           ) : <p className="text-sm text-muted-foreground">No text layers.</p>}
-          {missingFonts.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Install {missingFonts.map((font) => font.family).join(', ')} (from a licensed source) to see the text as designed; the layers keep the original family name.</p>}
+          {missingFonts.length > 0 && (
+            <div className="mt-2 space-y-2">
+              <p className="text-xs text-muted-foreground">
+                VibeForge can load its bundled open-license fonts with one action. Other fonts need their publisher&apos;s license or platform-specific installer; the design keeps every original family name.
+              </p>
+              {fontMessage && <p role="status" className="text-xs text-muted-foreground">{fontMessage}</p>}
+              <div className="flex flex-wrap gap-1.5">
+                {missingFonts.map((font) => {
+                  const href = FONT_SOURCES[font.family];
+                  return href ? (
+                    <a
+                      key={font.family}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-fig-font-source={font.family}
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent"
+                    >
+                      <ExternalLink className="size-3" aria-hidden />
+                      Get {font.family}
+                    </a>
+                  ) : null;
+                })}
+                <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => setFontCheck((value) => value + 1)}>
+                  Recheck fonts
+                </Button>
+              </div>
+            </div>
+          )}
         </section>
         <section aria-label="Import issues">
           <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">What was not imported exactly ({groups.length})</h3>
@@ -249,6 +292,23 @@ function Report({ report, fresh, onClose, onSelectLayer }: { report: FigImportRe
         </section>
       </div>
       <DialogFooter>
+        {bundledMissingFonts.length > 0 && <Button type="button" variant="outline" disabled={loadingFonts} onClick={async () => {
+          setLoadingFonts(true);
+          setFontMessage('Loading bundled fonts in VibeForge…');
+          try {
+            const { loadBundledFigmaFonts } = await import('./bundled-fonts');
+            const loaded = await loadBundledFigmaFonts(bundledMissingFonts.map((font) => font.family));
+            setFontCheck((value) => value + 1);
+            setFontMessage(loaded.length ? `Available in VibeForge: ${loaded.join(', ')}. Reopen the design if text has not refreshed.` : 'No bundled fonts were available for this import.');
+          } catch (error) {
+            setFontMessage(error instanceof Error ? `Could not load bundled fonts: ${error.message}` : 'Could not load bundled fonts.');
+          } finally {
+            setLoadingFonts(false);
+          }
+        }}>
+          {loadingFonts ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
+          Use available fonts{bundledMissingFonts.length > 1 ? ` (${bundledMissingFonts.length})` : ''}
+        </Button>}
         <Button type="button" onClick={onClose}>{fresh ? 'Start editing' : 'Close'}</Button>
       </DialogFooter>
     </>

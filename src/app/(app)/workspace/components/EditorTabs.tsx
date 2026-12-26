@@ -28,9 +28,11 @@ export function EditorTabs({ group, files, activePath, focused, marked, onSelect
             data-editor-group={group}
             data-pinned={file.pinned ? 'true' : undefined}
             aria-selected={file.path === activePath}
+            draggable
             title={file.path}
             className={`group flex h-full min-w-max cursor-pointer items-center gap-1.5 border-r border-ws-ink/[0.06] px-3 text-[13px] ${active ? 'bg-[var(--ws-1e1e1e)] text-[var(--ws-e8e8e8)]' : file.path === activePath ? 'bg-[var(--ws-1e1e1e)] text-[var(--ws-a8a8a8)]' : 'text-[var(--ws-858585)] hover:text-[var(--ws-cccccc)]'}`}
             onClick={() => onSelect(file.path)}
+            onDragStart={(event) => { event.dataTransfer.setData('application/x-vibeforge-editor-tab', file.path); event.dataTransfer.effectAllowed = 'move'; }}
             onAuxClick={(event) => { if (event.button === 1 && !file.pinned) { event.preventDefault(); onClose(file.path); } }}
             onContextMenu={(event) => { event.preventDefault(); onContextMenu(file.path, event.clientX, event.clientY); }}
           >

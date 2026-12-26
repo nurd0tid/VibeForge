@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clipboard, History, LoaderCircle, Maximize2, Minimize2, Minus, OctagonX, Pencil, Plus, RotateCcw, Send, ShieldAlert, Square, Trash2, Undo2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clipboard, History, LoaderCircle, Maximize2, Minimize2, Minus, OctagonX, Pencil, Plus, Send, ShieldAlert, Square, Trash2, Undo2, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '@/components/common/markdown';
@@ -14,15 +15,16 @@ import type { AgentChatMode } from '@/lib/agent-tools';
 import type { NocoDBListResponse, Provider } from '@/types';
 import { useAgentRegistry } from './registry';
 import { decideApproval, runAgent, stopAgent, undoAction } from './runner';
-import { undoHandlers, useAgentDock, type ActionEntry, type DockMessage } from './store';
-import { workbenchFor, type WorkbenchRoute } from './workbenches';
+import { removeLegacyCanvasCaptures, undoHandlers, useAgentDock, type ActionEntry, type DockMessage } from './store';
+import { visibleAgentSessionIds } from './session-visibility';
+import { workbenchFor, workbenchRoutes, type WorkbenchRoute } from './workbenches';
 import { useAttachmentDraft, useAttachmentHandoff } from './attachments-client';
 import { AttachmentButtons, AttachmentList, AttachmentPreview, attachmentInputHandlers } from './AttachmentTray';
 import { CapabilityBadges, ReasoningPicker } from './ModelCapabilities';
 import { acceptedKinds, attachmentGate, reasoningFor, useModelCapabilities, useModelSettings } from './model-settings';
 import { hasKind } from '@/lib/ai/attachments';
 import { proseOf } from '@/lib/agent-tools';
-import { deriveSessionTitle } from '@/lib/agent-session-title';
+import { sessionTitleForPrompt } from '@/lib/agent-session-title';
 import { ProjectsAgent, PlannerAgent, SetupAgent } from './tools/workspace';
 import { DatabaseAgent, GlobalAgent, ScheduleAgent, TasksAgent, VpsAgent } from './tools/general';
 import { DockerAgent } from './tools/docker';
@@ -37,6 +39,7 @@ const statusLabel: Record<ActionEntry['status'], string> = {
   running: 'Running', awaiting: 'Waiting for you', done: 'Done', error: 'Failed', blocked: 'Refused', denied: 'Denied', cancelled: 'Cancelled', undone: 'Undone',
 };
 const noSubscription = () => () => {};
+const EMPTY_ACTIONS: ActionEntry[] = [];
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -52,6 +55,23 @@ function readableToolOutput(value: string) {
   } catch {
     return value;
   }
+}
+
+function readableToolName(name: string) {
+  const labels: Record<string, string> = {
+    design_list_pages: 'Read design pages',
+    design_open_page: 'Open design page',
+    design_list_layers: 'Read design layers',
+    design_inspect_frame: 'Inspect Figma frame',
+    design_read_images: 'Inspect embedded design images',
+    design_read_file: 'Read design file',
+    workspace_list_files: 'List project files',
+    workspace_read_file: 'Read project file',
+    workspace_write_file: 'Write project file',
+    workspace_edit_file: 'Edit project file',
+    app_open_browser: 'Open project preview',
+  };
+  return labels[name] ?? name.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function CopyButton({ value, label = 'Copy' }: { value: string; label?: string }) {
@@ -71,7 +91,7 @@ function ActionCard({ action, workbench }: { action: ActionEntry; workbench: str
     <li data-agent-action={action.tool} data-status={action.status} className="overflow-hidden rounded-xl border border-ws-ink/10 bg-[var(--ws-161616)] text-[13px]">
       <button type="button" aria-expanded={expanded} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ws-ink/[0.05]" onClick={() => setOpen(!open)}>
         {expanded ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--ws-e6e6e6)]">{action.tool}</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ws-e6e6e6)]">{readableToolName(action.tool)}</span>
         <span className={`rounded border px-1 text-[10px] uppercase ${riskStyle[action.risk]}`}>{action.risk}</span>
         <span className={`shrink-0 text-[12px] ${action.status === 'done' ? 'text-[var(--ws-7ee787)]' : action.status === 'awaiting' ? 'text-[var(--ws-e2c08d)]' : action.status === 'running' ? 'text-[var(--ws-8a8a8a)]' : 'text-[var(--ws-ffb4ab)]'}`}>
           {action.status === 'running' ? <LoaderCircle className="inline size-3 animate-spin" aria-hidden /> : null} {statusLabel[action.status]}
@@ -111,16 +131,39 @@ function ActionCard({ action, workbench }: { action: ActionEntry; workbench: str
   );
 }
 
-function Message({ message, actions, sessionKey }: { message: DockMessage; actions: ActionEntry[]; sessionKey: string }) {
+function ActionGroup({ actions, workbench, messageRunning }: { actions: ActionEntry[]; workbench: string; messageRunning: boolean }) {
+  // Activity remains visible in the summary while the detail list stays closed
+  // until the user opens it. Native details state survives message rerenders.
+  const pending = messageRunning || actions.some((action) => action.status === 'running' || action.status === 'awaiting');
+  const failed = actions.filter((action) => ['error', 'blocked', 'denied'].includes(action.status)).length;
+  const completed = actions.filter((action) => action.status === 'done' || action.status === 'undone').length;
+  const summary = actions.length === 1
+    ? readableToolName(actions[0].tool)
+    : `${actions.length} tool actions · ${completed} completed${failed ? ` · ${failed} failed` : ''}`;
+  return <li data-agent-action-group className="min-w-0"><details className="group rounded-xl border border-ws-ink/10 bg-[var(--ws-161616)]">
+    <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12px] text-[var(--ws-bdbdbd)] [&::-webkit-details-marker]:hidden">
+      {pending ? <LoaderCircle className="size-3 animate-spin" /> : <ChevronRight className="size-3 transition-transform group-open:rotate-90" />}
+      <span className="min-w-0 flex-1 truncate">{summary}</span>
+      {pending && <span className="text-[11px] text-[var(--ws-8a8a8a)]">Working</span>}
+    </summary>
+    <ul className="space-y-2 border-t border-ws-ink/10 p-2">{actions.map((action) => <ActionCard key={action.id} action={action} workbench={workbench} />)}</ul>
+  </details></li>;
+}
+
+const Message = memo(function Message({ message, actions, sessionKey }: { message: DockMessage; actions: ActionEntry[]; sessionKey: string }) {
   if (message.role === 'user') {
     return (
       <li className="ml-6 rounded-xl border border-ws-ink/10 bg-[var(--ws-1a1a1a)] px-3.5 py-2.5 text-[14px] leading-relaxed text-[var(--ws-f3f3f3)]" data-user-message>
+        {message.handoff && <div role="status" data-agent-handoff className="mb-2 flex items-center gap-1.5 text-[11px] text-[var(--ws-8a8a8a)]">
+          <ArrowRight className="size-3 shrink-0 text-[var(--ws-8ec8ff)]" />
+          <span>Melanjutkan di <strong className="font-medium text-[var(--ws-bdbdbd)]">{message.handoff.to}</strong><span> · dari {message.handoff.from}</span></span>
+        </div>}
         {message.attachments?.length ? (
           <ul aria-label="Sent attachments" className="flex flex-wrap gap-1">
             {message.attachments.map((item) => <AttachmentPreview key={item.id} attachment={{ ...item, data: item.preview?.split(',')[1] }} />)}
           </ul>
         ) : null}
-        <p className="whitespace-pre-wrap break-words">{message.text}</p>
+        {!message.handoff && <p className="whitespace-pre-wrap break-words">{message.text}</p>}
       </li>
     );
   }
@@ -134,22 +177,33 @@ function Message({ message, actions, sessionKey }: { message: DockMessage; actio
           <p className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap">{message.reasoning}</p>
         </details>
       )}
-      {displayText && <div className="space-y-1"><div className="flex justify-end"><CopyButton value={displayText} /></div><div className="prose dark:prose-invert prose-ide max-w-none overflow-hidden break-words text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)]"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{displayText}</ReactMarkdown></div></div>}
-      {actions.length > 0 && <ul aria-label="Agent actions" className="space-y-2">{actions.map((action) => <ActionCard key={action.id} action={action} workbench={sessionKey} />)}</ul>}
+      {displayText && <div className="space-y-1"><div className="flex justify-end"><CopyButton value={displayText} /></div><div className="prose prose-sans dark:prose-invert prose-ide max-w-none overflow-hidden break-words text-[var(--ws-e8e8e8)] [&_code]:text-[var(--ws-e8c4a0)] [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:bg-[var(--ws-141414)] [&_pre]:border [&_pre]:border-ws-ink/10 [&_pre]:rounded-xl [&_h1]:text-[var(--ws-f3f3f3)] [&_h2]:text-[var(--ws-f3f3f3)] [&_h3]:text-[var(--ws-f3f3f3)] [&_blockquote]:border-ws-ink/15 [&_strong]:text-ws-ink [&_a]:text-[var(--ws-8ec8ff)] [&_p]:text-[var(--ws-e8e8e8)] [&_li]:text-[var(--ws-e8e8e8)]"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{displayText}</ReactMarkdown></div></div>}
+      {actions.length > 0 && <ol aria-label="Agent activity" className="space-y-2"><ActionGroup actions={actions} workbench={sessionKey} messageRunning={message.status === 'running'} /></ol>}
       {message.status === 'running' && !message.text && !actions.length && <p role="status" className="flex items-center gap-1.5 text-[13px] text-[var(--ws-8a8a8a)]"><LoaderCircle className="size-3 animate-spin" />Thinking…</p>}
-      {message.status === 'stopped' && <p className="text-[13px] text-[var(--ws-8a8a8a)]">Stopped.</p>}
+      {message.status === 'stopped' && <p role="status" className="text-[13px] text-[var(--ws-8a8a8a)]">This run is stopped. No tools are running; the task may be incomplete.</p>}
       {message.status === 'error' && <p role="alert" className="flex items-start gap-1.5 text-[13px] text-[var(--ws-ffb4ab)]"><CircleAlert className="mt-0.5 size-3.5 shrink-0" />{message.error}</p>}
     </li>
   );
-}
+});
 
 function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
-  const { chatMode, setChatMode, providerId, model, setProvider, setModel, setOpen, maximized, setMaximized, activeSessionId, newSession, selectSession, closeSession, reopenSession, renameSession, deleteSession } = useAgentDock();
+  const { chatMode, setChatMode, providerId, model, setProvider, setModel, setOpen, maximized, setMaximized, activeSessionId, newSession, selectSession, closeSession, reopenSession, renameSession, deleteSession, clearAllSessions } = useAgentDock();
   const session = useAgentDock((state) => state.sessions[state.activeSessionId]);
   const sessionMap = useAgentDock((state) => state.sessions);
   const openSessionIds = useAgentDock((state) => state.openSessionIds);
   const sessionIds = openSessionIds.filter((id) => Boolean(sessionMap[id]));
-  const closedSessionIds = Object.keys(sessionMap).filter((id) => !openSessionIds.includes(id));
+  const visibleSessionIds = visibleAgentSessionIds(sessionIds, sessionMap, activeSessionId);
+  const historySessionIds = visibleAgentSessionIds(Object.keys(sessionMap).toReversed(), sessionMap, activeSessionId);
+  const actionsByMessage = useMemo(() => {
+    const grouped = new Map<string, ActionEntry[]>();
+    for (const action of session?.actions ?? []) {
+      const entries = grouped.get(action.messageId);
+      if (entries) entries.push(action);
+      else grouped.set(action.messageId, [action]);
+    }
+    return grouped;
+  }, [session?.actions]);
+  const anySessionRunning = useAgentDock((state) => Object.values(state.running).some(Boolean));
   const running = useAgentDock((state) => Boolean(state.running[state.activeSessionId]));
   const approvalMode = useWorkspaceStore((state) => state.approvalMode);
   const setApprovalMode = useWorkspaceStore((state) => state.setApprovalMode);
@@ -158,7 +212,8 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const toolOwner = registered ?? globalRegistered;
   const toolCount = toolOwner?.tools().length ?? 0;
   const [input, setInput] = useState('');
-  const [handoffPrompt, setHandoffPrompt] = useState('');
+  const [stopReadySession, setStopReadySession] = useState('');
+  const [handoffPrompt, setHandoffPrompt] = useState<{ id: string; prompt: string; from: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const handoffConsumed = useRef('');
@@ -166,6 +221,15 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const tabStrip = useRef<HTMLDivElement>(null);
   const tabDrag = useRef<{ x: number; scrollLeft: number } | null>(null);
   const draft = useAttachmentDraft();
+  useEffect(() => {
+    if (!running) {
+      return;
+    }
+    // Submit replaces the Send button in place. Keep the replacement inert for
+    // one short beat so the pointer-up from the same click cannot hit Stop.
+    const timer = window.setTimeout(() => setStopReadySession(activeSessionId), 700);
+    return () => window.clearTimeout(timer);
+  }, [activeSessionId, running]);
   // Attachments the workbench handed over after the user approved them (for example a redacted Docker log excerpt).
   const handedOver = useAttachmentHandoff((state) => state.pending[workbench.id]?.length ?? 0);
   const { addAttachment } = draft;
@@ -186,6 +250,29 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const chosenId = chosen ? String(chosen.Id) : '';
   const defaultModel = chosen ? getField(chosen as unknown as Record<string, unknown>, 'default_model', 'Default Model') : '';
   const effectiveModel = model || defaultModel;
+  const providerModels = useQuery<{ models: { id: string; name?: string }[] }>({
+    queryKey: ['provider-models', chosenId],
+    enabled: Boolean(chosen),
+    queryFn: async () => {
+      if (!chosen) return { models: [] };
+      const config = typeof chosen.config === 'string' ? JSON.parse(chosen.config || '{}') : (chosen.config || {});
+      const response = await fetch('/api/providers/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerId: chosen.Id,
+          type: chosen.type,
+          baseUrl: getField(chosen as unknown as Record<string, unknown>, 'base_url', 'Base URL'),
+          apiKeyMode: config.apiKeyMode,
+          apiKeyEnvName: config.apiKeyEnvName,
+          directApiKey: config.directApiKey,
+        }),
+      });
+      if (!response.ok) throw new Error('Could not load models for this provider.');
+      return response.json();
+    },
+  });
+  const availableModels = providerModels.data?.models ?? [];
   const capabilities = useModelCapabilities(chosenId || undefined, effectiveModel || undefined);
   const setMediaConsent = useModelSettings((state) => state.setMediaConsent);
   const settledView = (!effectiveModel || capabilities.view?.model === effectiveModel) ? capabilities.view : undefined;
@@ -199,7 +286,8 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const actions = session?.actions ?? [];
   const lastLength = messages.at(-1)?.text.length ?? 0;
   useEffect(() => {
-    list.current?.lastElementChild?.scrollIntoView({ block: 'end' });
+    const conversation = list.current;
+    if (conversation) conversation.scrollTop = conversation.scrollHeight;
   }, [messages.length, actions.length, lastLength]);
   useEffect(() => {
     if (!contextMenu) return;
@@ -217,6 +305,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     // Images and files are never dropped silently: a model that cannot read them blocks the send with the reason.
     if (!gate.ok) return;
     const attachments = draft.attachments;
+    setStopReadySession('');
     setInput('');
     draft.clear();
     void runAgent({
@@ -228,26 +317,29 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); }
   };
 
-  // A tool can hand the active request to another workbench. The destination
-  // consumes the instruction once, then removes it from the URL so refreshes do
-  // not run the same operation twice.
+  // A tool can move the shared conversation to another workbench. Its generated
+  // note is consumed as internal context, never replayed as a user message.
   useEffect(() => {
-    const prompt = new URLSearchParams(window.location.search).get('agentPrompt')?.trim() ?? '';
+    const params = new URLSearchParams(window.location.search);
+    const prompt = params.get('agentPrompt')?.trim() ?? '';
     if (!prompt) return;
-    const timer = window.setTimeout(() => setHandoffPrompt(prompt), 0);
+    const id = params.get('agentHandoffId') || crypto.randomUUID();
+    const fromId = params.get('agentHandoffFrom') || '';
+    const from = workbenchRoutes.find((entry) => entry.id === fromId)?.label ?? 'another workbench';
+    const timer = window.setTimeout(() => setHandoffPrompt({ id, prompt, from }), 0);
     return () => window.clearTimeout(timer);
   }, [workbenchRoute]);
   useEffect(() => {
-    if (!handoffPrompt || !chosenId || running || draft.busy || handoffConsumed.current === handoffPrompt) return;
+    if (!handoffPrompt || !chosenId || running || draft.busy || handoffConsumed.current === handoffPrompt.id) return;
     if (toolCount === 0 && workbenchId !== 'dashboard') return;
     // Design Studio registers only its global tools while it restores the active
     // document. Wait for document-scoped design tools before consuming a handoff.
     if (workbenchId === 'design' && toolCount <= 1) return;
-    handoffConsumed.current = handoffPrompt;
+    handoffConsumed.current = handoffPrompt.id;
     window.history.replaceState(null, '', workbenchRoute);
     const timer = window.setTimeout(() => {
       void runAgent({
-        workbenchId, label: workbenchLabel, prompt: handoffPrompt, providerId: chosenId, model: effectiveModel,
+        workbenchId, label: workbenchLabel, prompt: '', handoff: { from: handoffPrompt.from, to: workbenchLabel, instruction: handoffPrompt.prompt }, providerId: chosenId, model: effectiveModel,
         chatMode, approvalMode, reasoning: reasoningFor(chosenId, effectiveModel), accepts: acceptedKinds(settledViewRef.current),
       });
     }, 250);
@@ -256,7 +348,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
 
   return (
     <aside aria-label="AI agent secondary side bar" data-vscode-secondary-sidebar data-agent-dock={workbench.id} data-agent-maximized={maximized ? '' : undefined}
-      className={`${maximized ? 'fixed inset-0 z-[300] flex w-full' : 'flex h-full w-[clamp(300px,34vw,430px)] shrink-0'} flex-col border border-[var(--ws-ink)]/[0.08] bg-[var(--ws-1c1c1c)] text-[var(--ws-e8e8e8)] shadow-2xl`}>
+      className={`${maximized ? 'absolute inset-0 z-[300] flex h-full w-full' : 'flex h-full w-[clamp(300px,34vw,430px)] shrink-0'} flex-col border border-[var(--ws-ink)]/[0.08] bg-[var(--ws-1c1c1c)] font-sans text-[var(--ws-e8e8e8)] shadow-2xl`}>
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-ws-ink/[0.06] bg-[var(--ws-181818)] px-3">
         <Bot className="size-3.5 text-[var(--ws-8ec8ff)]" aria-hidden />
         <div className="min-w-0 flex-1">
@@ -288,10 +380,10 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                 onPointerMove={(event) => { if (tabDrag.current && tabStrip.current) tabStrip.current.scrollLeft = tabDrag.current.scrollLeft - (event.clientX - tabDrag.current.x); }}
                 onPointerUp={(event) => { tabDrag.current = null; tabStrip.current?.releasePointerCapture(event.pointerId); }}
                 onPointerCancel={() => { tabDrag.current = null; }}>
-                {sessionIds.map((id, index) => {
+                {visibleSessionIds.map((id, index) => {
                   const activeSession = sessionMap[id];
                   const firstPrompt = activeSession?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' ');
-                  const title = activeSession?.title || (firstPrompt ? deriveSessionTitle(firstPrompt) : (id === 'shared-default' ? 'New Agent' : `Session ${index}`));
+                  const title = firstPrompt ? sessionTitleForPrompt(activeSession?.title, firstPrompt, activeSession?.titleSource === 'manual') : activeSession?.title || (id === 'shared-default' ? 'New Agent' : `Session ${index}`);
                   const active = id === activeSessionId;
                   return <div key={id} data-agent-session-tab={id} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ id, x: event.clientX, y: event.clientY }); }} className={`group flex w-[168px] shrink-0 items-center border-r border-ws-ink/[0.06] text-[13px] ${active ? 'bg-[var(--ws-1c1c1c)] text-[var(--ws-f3f3f3)]' : 'text-[var(--ws-8d8d8d)] hover:text-[var(--ws-d0d0d0)]'}`}>
                     <button type="button" className="min-w-0 flex-1 truncate px-3 text-left" aria-label={`Open session ${title}`} aria-pressed={active}
@@ -315,7 +407,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
               {contextMenu && (() => {
                 const stored = sessionMap[contextMenu.id];
                 const firstPrompt = stored?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' ');
-                const title = stored?.title || (firstPrompt ? deriveSessionTitle(firstPrompt) : 'New Agent');
+                const title = firstPrompt ? sessionTitleForPrompt(stored?.title, firstPrompt, stored?.titleSource === 'manual') : stored?.title || 'New Agent';
                 const closeFromMenu = () => { closeSession(contextMenu.id); setContextMenu(null); };
                 const renameFromMenu = () => { const next = window.prompt('Rename session', title); if (next?.trim()) renameSession(contextMenu.id, next); setContextMenu(null); };
                 const deleteFromMenu = () => { if (window.confirm(`Delete “${title}” permanently?`)) deleteSession(contextMenu.id); setContextMenu(null); };
@@ -326,12 +418,14 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                 </div>;
               })()}
               {historyOpen && <div role="dialog" aria-label="Session history" className="absolute right-0 top-full z-[250] w-80 max-w-[calc(100vw-1rem)] rounded-b-lg border border-ws-ink/10 bg-[var(--ws-242424)] p-2 shadow-2xl">
-                <div className="mb-1 flex items-center justify-between px-1"><span className="text-[11px] font-medium uppercase tracking-wide text-[var(--ws-8a8a8a)]">Closed sessions</span><button type="button" aria-label="Close session history" onClick={() => setHistoryOpen(false)}><X className="size-3" /></button></div>
-                {closedSessionIds.length ? <ul className="max-h-64 space-y-1 overflow-y-auto">{closedSessionIds.map((id) => {
-                  const stored = sessionMap[id]; const firstPrompt = stored?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' '); const title = stored?.title || (firstPrompt ? deriveSessionTitle(firstPrompt) : 'New Agent');
-                  return <li key={id} className="flex items-center gap-1 rounded px-1 py-1 hover:bg-ws-ink/[0.06]"><span className="min-w-0 flex-1 truncate text-[12px]" title={title}>{title}</span><button type="button" aria-label={`Rename session ${title}`} title="Rename" onClick={() => { const next = window.prompt('Rename session', title); if (next?.trim()) renameSession(id, next); }}><Pencil className="size-3" /></button><button type="button" aria-label={`Reopen session ${title}`} title="Reopen" onClick={() => { reopenSession(id); setHistoryOpen(false); }}><RotateCcw className="size-3" /></button><button type="button" aria-label={`Delete session ${title}`} title="Delete permanently" onClick={() => { if (window.confirm(`Delete “${title}” permanently?`)) deleteSession(id); }}><Trash2 className="size-3 text-[var(--ws-ffb4ab)]" /></button></li>;
-                })}</ul> : <p className="px-1 py-3 text-[12px] text-[var(--ws-8a8a8a)]">No closed sessions.</p>}
-                <p className="mt-2 border-t border-ws-ink/10 px-1 pt-2 text-[11px] text-[var(--ws-6e6e6e)]">Closing a tab keeps its conversation here. Delete removes it permanently.</p>
+                <div className="mb-1 flex items-center justify-between px-1"><span className="text-[11px] font-medium uppercase tracking-wide text-[var(--ws-8a8a8a)]">All sessions</span><button type="button" aria-label="Close session history" onClick={() => setHistoryOpen(false)}><X className="size-3" /></button></div>
+                {historySessionIds.length ? <ul className="max-h-64 space-y-1 overflow-y-auto">{historySessionIds.map((id) => {
+                  const stored = sessionMap[id]; const firstPrompt = stored?.messages.find((message) => message.role === 'user')?.text.trim().replace(/\s+/g, ' '); const title = firstPrompt ? sessionTitleForPrompt(stored?.title, firstPrompt, stored?.titleSource === 'manual') : stored?.title || 'New Agent';
+                  const isOpen = openSessionIds.includes(id);
+                  const isActive = activeSessionId === id;
+                  return <li key={id} className="flex items-center gap-1 rounded px-1 py-1 hover:bg-ws-ink/[0.06]"><button type="button" className="min-w-0 flex-1 truncate text-left text-[12px]" title={title} aria-label={`${isActive ? 'Active' : isOpen ? 'Open' : 'Closed'} session ${title}`} onClick={() => { if (isOpen) selectSession(id); else reopenSession(id); setHistoryOpen(false); }}>{title}</button><span className="text-[10px] text-[var(--ws-6e6e6e)]">{isActive ? 'Active' : isOpen ? 'Open' : 'Closed'}</span><button type="button" aria-label={`Rename session ${title}`} title="Rename" onClick={() => { const next = window.prompt('Rename session', title); if (next?.trim()) renameSession(id, next); }}><Pencil className="size-3" /></button><button type="button" aria-label={`Delete session ${title}`} title="Delete permanently" disabled={Boolean(useAgentDock.getState().running[id])} onClick={() => { if (window.confirm(`Delete “${title}” permanently?`)) deleteSession(id); }}><Trash2 className="size-3 text-[var(--ws-ffb4ab)]" /></button></li>;
+                })}</ul> : <p className="px-1 py-3 text-[12px] text-[var(--ws-8a8a8a)]">No sessions.</p>}
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-ws-ink/10 px-1 pt-2"><p className="text-[10px] text-[var(--ws-6e6e6e)]">Open and closed conversations appear here.</p><button type="button" className="shrink-0 rounded px-1.5 py-1 text-[10px] text-[var(--ws-ffb4ab)] hover:bg-ws-ink/10 disabled:opacity-40" disabled={anySessionRunning} onClick={() => { if (!window.confirm('Clear every session and conversation permanently?')) return; if (!clearAllSessions()) return; useWorkspaceStore.getState().clearChatHistory(); setHistoryOpen(false); }}>Clear all</button></div>
               </div>}
             </div>
             <div className="space-y-2 border-b border-ws-ink/[0.06] bg-[var(--ws-1c1c1c)] px-3 py-2 text-xs">
@@ -342,8 +436,12 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                   {all.map((provider) => <option key={provider.Id} value={String(provider.Id)}>{getField(provider as unknown as Record<string, unknown>, 'name', 'Name') || 'Provider'}</option>)}
                 </select>
                 <label className="sr-only" htmlFor="agent-model">Model</label>
-                <input id="agent-model" className="h-7 w-32 min-w-0 rounded-md border border-ws-ink/10 bg-[var(--ws-2a2a2a)] px-1.5 font-mono text-[12px] text-[var(--ws-c8c8c8)] outline-none" value={effectiveModel} placeholder="model" disabled={running}
-                  onChange={(event) => setModel(event.target.value)} />
+                {availableModels.length ? <select id="agent-model" aria-label="Model" className="h-7 w-32 min-w-0 rounded-md border border-ws-ink/10 bg-[var(--ws-2a2a2a)] px-1.5 font-mono text-[12px] text-[var(--ws-c8c8c8)] outline-none" value={effectiveModel} disabled={running}
+                  onChange={(event) => setModel(event.target.value)}>
+                  {effectiveModel && !availableModels.some((item) => item.id === effectiveModel) && <option value={effectiveModel}>{effectiveModel}</option>}
+                  {availableModels.map((item) => <option key={item.id} value={item.id}>{item.name && item.name !== item.id ? `${item.name} (${item.id})` : item.id}</option>)}
+                </select> : <input id="agent-model" aria-label="Model ID" className="h-7 w-32 min-w-0 rounded-md border border-ws-ink/10 bg-[var(--ws-2a2a2a)] px-1.5 font-mono text-[12px] text-[var(--ws-c8c8c8)] outline-none" value={effectiveModel} placeholder={providerModels.isError ? 'Models unavailable' : 'Loading models…'} disabled={running}
+                  onChange={(event) => setModel(event.target.value)} />}
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <CapabilityBadges providerId={chosenId} model={effectiveModel} />
@@ -362,13 +460,13 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                 </label>
               </div>
             </div>
-            <ol ref={list} aria-label="Agent conversation" aria-live="polite" className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-[var(--ws-1c1c1c)] px-4 py-4">
+            <ol ref={list} data-agent-conversation-scroll aria-label="Agent conversation" aria-live="polite" className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-[var(--ws-1c1c1c)] px-4 py-4">
               {!messages.length && (
                 <li className="rounded-xl border border-ws-ink/10 bg-[var(--ws-181818)] p-3 text-[13px] leading-5 text-[var(--ws-8a8a8a)]">
                   Ask the agent to work in {workbench.label}. It sees {toolCount ? 'what you have open and uses this workbench’s tools' : 'this page'}; reads run directly, changes follow your approval setting, and destructive actions always ask.
                 </li>
               )}
-              {messages.map((message) => <Message key={message.id} message={message} sessionKey={activeSessionId} actions={message.role === 'assistant' ? actions.filter((action) => action.messageId === message.id) : []} />)}
+              {messages.map((message) => <Message key={message.id} message={message} sessionKey={activeSessionId} actions={actionsByMessage.get(message.id) ?? EMPTY_ACTIONS} />)}
             </ol>
             <form onSubmit={submit} className="border-t border-ws-ink/[0.06] bg-[var(--ws-181818)] p-3" {...attachmentInputHandlers(draft)}>
               <AttachmentList draft={draft} gate={{ ...gate, onConsent: () => setMediaConsent(chosenId, true) }} />
@@ -379,7 +477,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                 <AttachmentButtons draft={draft} label={workbench.label} disabled={running} className="text-[var(--ws-bdbdbd)]" />
                 <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--ws-6e6e6e)]" title="Enter to send · Shift+Enter for a new line · paste or drop images">Enter to send · paste or drop images</span>
                 {running
-                  ? <button type="button" className="inline-flex h-7 items-center gap-1 rounded-md border border-ws-ink/15 px-2 text-[12px] text-[var(--ws-d0d0d0)] hover:bg-ws-ink/10" onClick={() => stopAgent(activeSessionId)}><Square className="size-3" />Stop</button>
+                  ? <button type="button" aria-label={stopReadySession === activeSessionId ? 'Stop agent' : 'Starting agent'} title={stopReadySession === activeSessionId ? 'Stop generation' : 'Starting…'} disabled={stopReadySession !== activeSessionId} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-500/50 bg-rose-500/10 px-3 text-[12px] font-medium text-rose-200 enabled:hover:bg-rose-500/20 disabled:cursor-wait disabled:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400" onClick={() => { if (stopReadySession === activeSessionId) stopAgent(activeSessionId); }}>{stopReadySession === activeSessionId ? <><Square className="size-3 fill-current" />Stop</> : <><LoaderCircle className="size-3 animate-spin" />Starting…</>}</button>
                   : <button type="submit" className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--ws-3b6cff)] px-2.5 text-[12px] font-medium text-white hover:bg-[var(--ws-4c8dff)] disabled:cursor-not-allowed disabled:opacity-40" disabled={(!input.trim() && !draft.attachments.length) || !gate.ok || draft.busy} title={!input.trim() && !draft.attachments.length ? 'Write a message first' : undefined}><Send className="size-3" />Send</button>}
               </div>
             </form>
@@ -391,14 +489,39 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
 
 /** The agent dock: mounted once in the app layout, keyed by the current workbench. Collapsed, it takes no room. */
 export function AgentDock() {
+  useEffect(() => { removeLegacyCanvasCaptures(); }, []);
   const pathname = usePathname();
   const workbench = workbenchFor(pathname);
   const open = useAgentDock((state) => state.open);
   const setOpen = useAgentDock((state) => state.setOpen);
+  const maximized = useAgentDock((state) => state.maximized);
+  const [maximizeTarget, setMaximizeTarget] = useState<{ target: HTMLElement; selector: string } | null>(null);
   const running = useAgentDock((state) => Boolean(state.running[state.activeSessionId]));
   const awaiting = useAgentDock((state) => Boolean(workbench && (state.sessions[state.activeSessionId]?.actions ?? []).some((action) => action.status === 'awaiting')));
   // The dock reads saved sessions from this window's storage, so it renders only after hydration on the client.
   const ready = useSyncExternalStore(noSubscription, clientSnapshot, serverSnapshot);
+  const maximizeSelector = pathname === '/workspace' || pathname.startsWith('/workspace/')
+    ? '[data-vscode-editor-region]'
+    : '[data-app-main]';
+  useEffect(() => {
+    if (!open || !maximized) return;
+    const locate = () => {
+      const target = document.querySelector<HTMLElement>(maximizeSelector);
+      if (target) {
+        setMaximizeTarget({ target, selector: maximizeSelector });
+        return true;
+      }
+      return false;
+    };
+    if (locate()) return;
+    // Route content may mount after the persistent dock. Observe that mount instead of
+    // polling forever when a route has no editor region (for example, an empty workspace).
+    const observer = new MutationObserver(() => {
+      if (locate()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [open, maximized, maximizeSelector]);
   useEffect(() => {
     if (!workbench) return;
     const keydown = (event: globalThis.KeyboardEvent) => {
@@ -424,7 +547,9 @@ export function AgentDock() {
       {workbench.id === 'projects' && <ProjectsAgent />}
       {workbench.id === 'planner' && <PlannerAgent />}
       {(workbench.id === 'settings' || workbench.id === 'setup') && <SetupAgent />}
-      {open ? <DockPanel workbench={workbench} /> : (
+      {open ? (maximized && maximizeTarget?.selector === maximizeSelector && maximizeTarget.target.isConnected
+        ? createPortal(<DockPanel workbench={workbench} />, maximizeTarget.target)
+        : <DockPanel workbench={workbench} />) : (
         // Collapsed, the launcher is a narrow strip in the shell's row beside the workbench: it takes its own 28 px and
         // never floats over editor controls (a floating button covered inspector buttons at the bottom right).
         <button type="button" aria-label={`Open AI agent for ${workbench.label}`} title={`AI agent secondary side bar (${isMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})${awaiting ? ' · needs you' : running ? ' · working' : ''}`} data-vscode-secondary-sidebar-launcher data-agent-launcher

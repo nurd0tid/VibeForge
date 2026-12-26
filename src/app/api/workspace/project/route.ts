@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
 
-/** Create an agent-requested project in a user project location, without allowing an arbitrary disk path. */
+/** Create an agent-requested project under Downloads or Documents, without allowing an arbitrary disk path. */
 export async function POST(request: NextRequest) {
   if (!isLocalWorkbenchRequest(request)) return localWorkbenchOnly();
   try {
@@ -25,9 +25,12 @@ export async function POST(request: NextRequest) {
     const requestedBase = typeof body.base === 'string' && path.isAbsolute(body.base) ? path.resolve(body.base) : undefined;
     const realBases = await Promise.all(existingBases.map((candidate) => fs.realpath(candidate)));
     const realBase = requestedBase ? await fs.realpath(requestedBase) : realBases[0];
-    const allowed = realBases.some((candidate) => path.resolve(candidate).toLowerCase() === path.resolve(realBase).toLowerCase());
+    const allowed = realBases.some((candidate) => {
+      const relative = path.relative(candidate, realBase);
+      return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
+    });
     if (!allowed) {
-      return NextResponse.json({ error: 'Choose Downloads or Documents as the project base.' }, { status: 403 });
+      return NextResponse.json({ error: 'Choose a folder inside Downloads or Documents as the project base.' }, { status: 403 });
     }
     const target = path.join(realBase, name);
     await fs.mkdir(target, { recursive: false });

@@ -78,7 +78,7 @@ test('windows and embedded previews run without Node, isolated, sandboxed and in
   assert.match(source, /session\.fromPartition\('persist:vibeforge-preview'\);\n\s+guestSession\.setPermissionCheckHandler\(\(\) => false\)/);
   assert.match(source, /previewSession\.setPermissionRequestHandler\(\(_contents, _permission, decide\) => decide\(false\)\)/);
   assert.equal((source.match(/guest\.setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/g) ?? []).length, 2);
-  assert.match(source, /next\.origin !== new URL\(pageUrl\('\/'\)\)\.origin/, 'the Workspace browser cannot load VibeForge\'s own server');
+  assert.match(source, /workspaceGuestUrl\(event\.url \?\? url, appUrl\)/, 'Workspace navigation must use the isolated URL policy');
   assert.match(source, /const local = next\.origin === new URL\(pageUrl\('\/'\)\)\.origin/, 'only the app origin loads in the preload window');
   for (const line of source.split('\n').filter((entry) => entry.includes('shell.openExternal(url)'))) assert.match(line, /externalUrl\(url\)/, `unchecked openExternal: ${line.trim()}`);
 });

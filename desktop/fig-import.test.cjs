@@ -204,6 +204,20 @@ test('fig import: synthetic file maps to editable pages, auto layout, text, imag
   if (hasEngine) assert.equal(inspect(document).ok, true);
 });
 
+test('fig import: embedded image fills larger than 8 MiB remain available to the design and agent', () => {
+  const opened = openFig(syntheticFile());
+  const largePng = Buffer.alloc(9 * 1024 * 1024);
+  png.copy(largePng);
+  opened.readImage = () => largePng;
+
+  const { document, images, report } = mapFigma(opened, { fileName: 'large-photo.fig' });
+  const photo = document.nodes['f1-4'];
+  assert.equal(photo.assetId, images[0].sha256);
+  assert.equal(images[0].bytes.length, largePng.length);
+  assert.equal(document.assets[photo.assetId].mediaType, 'image/png');
+  assert.equal(report.issueTotals['fill.imageMissing'], undefined);
+});
+
 /** Map a hand-written list of decoded nodes on one page. */
 function mapNodes(nodes, blobs = []) {
   const opened = { container: 'zip', version: 101, meta: { file_name: 'Nodes' }, rejected: [], imageHashes: [pngSha1.toString('hex')], readImage: () => png,

@@ -263,6 +263,59 @@ export function paintNode(context: Context, node: DesignNode, scale: number, ima
   activeRule = 'nonzero';
 }
 
+/** Draw actual layer paths and glyph contours without fills, images, or visual effects. */
+export function paintWireframeNode(context: Context, node: DesignNode, scale: number) {
+  if (node.kind === 'group' || node.isMask || node.operand) return;
+  context.save();
+  context.globalAlpha = 1;
+  context.strokeStyle = '#f3f4f6';
+  context.lineWidth = Math.max(0.75, 1 / Math.max(scale, 0.01));
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  if (node.kind === 'text') {
+    if (node.textPath) {
+      for (const glyph of pathText(context, node)) {
+        context.save();
+        context.translate(glyph.x, glyph.y);
+        context.rotate(glyph.angle);
+        context.font = runFont(node, glyph.style);
+        context.letterSpacing = `${glyph.style.letterSpacing ?? node.letterSpacing ?? 0}px`;
+        context.strokeText(glyph.text, 0, 0);
+        context.restore();
+      }
+    } else {
+      context.textAlign = 'left';
+      context.textBaseline = 'middle';
+      for (const line of richLayout(context, node)) {
+        const start = node.textAlign === 'center' ? (node.width - line.width) / 2 : node.textAlign === 'right' ? node.width - line.width : 0;
+        for (const run of line.runs) {
+          context.font = runFont(node, run.style);
+          context.letterSpacing = `${run.style.letterSpacing ?? node.letterSpacing ?? 0}px`;
+          context.direction = line.rtl ? 'rtl' : 'ltr';
+          context.strokeText(run.text, start + run.x, line.y);
+        }
+      }
+      context.letterSpacing = '0px';
+    }
+  } else if (node.kind === 'line') {
+    context.beginPath();
+    context.moveTo(0, 0);
+    context.lineTo(node.width, node.height);
+    context.stroke();
+  } else {
+    context.beginPath();
+    traceOutline(context, node);
+    context.stroke();
+    if (node.assetId) {
+      context.beginPath();
+      context.moveTo(0, 0); context.lineTo(node.width, node.height);
+      context.moveTo(node.width, 0); context.lineTo(0, node.height);
+      context.stroke();
+    }
+  }
+  context.restore();
+}
+
 /** Blur what is already painted under the layer's shape, as a background blur does. */
 function blurBehind(context: Context, node: DesignNode, radius: number, backdrop: Backdrop[] = [{ canvas: context.canvas, x: 0, y: 0 }]) {
   context.save();

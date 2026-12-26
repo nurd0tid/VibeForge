@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { isLocalWorkbenchRequest, localWorkbenchOnly } from '@/lib/remote/local-request';
 import { FileAccessError, insideProject, projectRoot } from '@/lib/workspace-file-access';
+import { decodeWorkspaceFile } from '@/lib/workspace-file-content';
 
 // Every method acts only inside the open project folder (`root`) and only for the app's own window.
 const refused = (error: unknown) =>
@@ -29,10 +30,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'File not found or inaccessible' }, { status: 404 });
     }
 
-    const content = await fs.readFile(resolvedPath, 'utf8');
+    const bytes = await fs.readFile(resolvedPath);
+    // Avoid sending binary formats through UTF-8 decoding, which turns images,
+    // archives and imported design files into unreadable replacement characters.
+    const { content, isBinary, size } = decodeWorkspaceFile(bytes);
 
     return NextResponse.json({
       content,
+      isBinary,
+      ...(isBinary ? { size } : {}),
       path: path.resolve(targetPath),
     });
   } catch (error) {
@@ -132,6 +138,26 @@ export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
     const { action, source, destination, root } = body;
+
+    if (action === 'edit-content') {
+      const { path: targetPath, expectedContent, content } = body;
+      if (typeof targetPath !== 'string' || typeof expectedContent !== 'string' || typeof content !== 'string') {
+        return NextResponse.json({ error: 'Path, expectedContent, and content are required for a text edit.' }, { status: 400 });
+      }
+      const resolvedPath = await insideProject(await projectRoot(root), targetPath);
+      const bytes = await fs.readFile(resolvedPath).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      });
+      if (!bytes) return NextResponse.json({ error: 'The file was removed before the edit could be saved.' }, { status: 409 });
+      const current = decodeWorkspaceFile(bytes);
+      if (current.isBinary) return NextResponse.json({ error: 'Binary files cannot be edited as source text.' }, { status: 400 });
+      if (current.content !== expectedContent) {
+        return NextResponse.json({ error: 'The file changed after it was read. Read the latest version and retry the focused edit.' }, { status: 409 });
+      }
+      await saveAtomically(resolvedPath, content);
+      return NextResponse.json({ success: true, path: path.resolve(targetPath) });
+    }
 
     if (!source || !destination) {
       return NextResponse.json({ error: 'Source and destination paths are required' }, { status: 400 });

@@ -15,7 +15,9 @@ const externalName = /\.vfdesign\.json$/i;
 const maxRecent = 20;
 const maxDocumentBytes = 4 * 1024 * 1024;
 const maxMessageBytes = 10 * 1024 * 1024;
-const maxImageBytes = 8 * 1024 * 1024;
+// Keep this aligned with the Figma importer. Large embedded assets must survive
+// import, persistence, and subsequent reads without being rejected downstream.
+const maxImageBytes = 24 * 1024 * 1024;
 const digest = /^[\da-f]{64}$/;
 
 /** The image type from its leading bytes; anything else is refused, whatever its name or claimed type. */
@@ -276,10 +278,10 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
   }
   /** Store an image once per folder, whatever its file was called. `expect` puts back one particular image and no other. */
   async function putImage(location, id, data, expect) {
-    if (typeof data !== 'string' || data.length > Math.ceil(maxImageBytes / 3) * 4 + 4) throw new Error('Choose a PNG, JPEG, GIF or WebP image up to 8 MB.');
+    if (typeof data !== 'string' || data.length > Math.ceil(maxImageBytes / 3) * 4 + 4) throw new Error('Choose a PNG, JPEG, GIF or WebP image up to 24 MB.');
     const bytes = Buffer.from(data, 'base64');
     const mediaType = imageType(bytes);
-    if (!mediaType || bytes.length > maxImageBytes) throw new Error('Choose a PNG, JPEG, GIF or WebP image up to 8 MB.');
+    if (!mediaType || bytes.length > maxImageBytes) throw new Error('Choose a PNG, JPEG, GIF or WebP image up to 24 MB.');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     if (expect !== undefined && expect !== sha256) throw new Error('This is a different image from the one that is missing. Choose the original file, or use Replace to change the image.');
     const folder = await assetFolder(location, id, true);

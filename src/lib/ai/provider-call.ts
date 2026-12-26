@@ -10,7 +10,7 @@ import { hasKind } from './attachments';
 import { parseAnthropicModel, parseGeminiModel, parseOpenAiStyleModel, resolveCapabilities, visionBlockReason, type ModelCapabilityReport, type ModelMetadata } from './capabilities';
 import { findCuratedModel } from './model-catalog';
 import { DEFAULT_BASE_URL, providerFamily, wireProtocol, type ProviderFamily, type WireProtocol } from './protocol';
-import { describeSetting, reasoningControlFor, type ReasoningRequest } from './reasoning';
+import { describeSetting, openAiCompatibleReasoningOverride, reasoningControlFor, type ReasoningRequest } from './reasoning';
 import { buildTurnRequest, providerErrorMessage, type TurnMessage } from './wire';
 import type { Provider } from '@/types';
 import type { ToolCatalogEntry } from '@/lib/agent-tools';
@@ -85,7 +85,11 @@ export async function openTurn(target: ProviderTarget, input: TurnInput): Promis
     built = buildTurnRequest({
       family: target.family, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model, system: input.system,
       messages: input.messages, maxTokens: target.maxTokens, defaultMaxTokens: Math.min(findCuratedModel(target.model)?.maxOutputTokens ?? 8192, 16_000),
-      reasoning: input.reasoning, reasoningControl: reasoningControlFor(target.family, target.model), stream: input.stream,
+      reasoning: input.reasoning,
+      reasoningControl: reasoningControlFor(target.family, target.model) ?? (target.family === 'custom' && input.reasoning?.mode === 'level'
+        ? openAiCompatibleReasoningOverride()
+        : null),
+      stream: input.stream,
       tools: input.tools,
     });
   } catch (error) {

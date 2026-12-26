@@ -4,6 +4,41 @@ History only. The current state and next work are in [NEXT_ACTION.md](NEXT_ACTIO
 
 This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
 
+### 26 December 2026 — Keep generated handoff text out of the chat
+
+- A workbench transition passed the model-generated `app_open_workbench.instruction` back as a new user message. This made an English implementation note visible as if the owner had typed it and allowed it to compete with the actual request.
+- Destination runs now receive the note as explicitly non-authoritative internal context; they continue from the actual shared conversation and do not append a synthetic user message. Legacy handoff-note bodies are hidden in the transcript and filtered from future provider history. Removed the extra English “Opened …” assistant sentence after route changes.
+- Verification: focused agent history/prompt/turn tests 24/24; typecheck, focused ESLint, and `git diff --check` passed. No GUI/live-provider rerun; active in-flight calls are not retroactively changed. No commit or release.
+
+### 26 December 2026 — Empty agent turns shown as “no reply”
+
+- The runner inserted the literal `(no reply)` into conversation history whenever a provider turn had no text, including tool-only turns. It now omits the assistant transcript entry for tool-only turns. An empty final response with no tool calls is surfaced as an error while leaving the user's prompt in the conversation.
+- Verification: focused agent prompt/turn tests 21/21, TypeScript typecheck passed, focused ESLint passed, and `git diff --check` passed. No GUI/live-provider rerun, commit, or release.
+
+### 26 December 2026 — Handoff language continuity
+
+- Internal workbench handoff summaries can be English even when the user's conversation is Indonesian. The agent system prompt now explicitly chooses the response language from the latest natural-language message authored by the user before the handoff, excluding generated summaries, route notices, tool output and quoted project content.
+- Verification: focused agent prompt tests 18/18, TypeScript typecheck passed, and focused ESLint passed. No GUI/live-provider rerun, commit, or release.
+
+### 26 December 2026 — Codex Workspace partial edit and visible handoff prompt
+
+- The user prompt passed through a workbench handoff was stored with `handoff` metadata, but AgentDock rendered only a route status and hid the actual prompt text. The user-facing transcript now shows the original prompt plus a small handoff status.
+- Workspace exposed whole-file write but no focused edit tool. Added `workspace_edit_file`: it replaces an exact snippet, rejects stale or ambiguous matches, formats supported source files, uses a compare-before-save API path, records the before/after diff, and opens the changed file in Workspace. The system prompt now directs the agent to use it for focused changes.
+- Verification: focused agent and text-edit tests passed 23/23; full `pnpm test` passed 783 total (767 passed, 0 failed, 16 skipped); `pnpm run typecheck` and focused ESLint passed; `pnpm build` generated 77/77 pages with the existing `next.config.ts` NFT warning. Full GUI/live-provider acceptance was not run in this slice. No commit or release.
+
+### 25 December 2026 — Codex Windows agent read/tool and binary preview correction
+
+- Manual E2E showed the agent stopping after repeated Figma reads, plus a provider rejection where a tool description exceeded its 600-character limit. Removed the hidden repeated-read refusal/final-answer-only path and clamp provider-facing descriptions to 600 characters.
+- The latest Workspace handoff response claimed no file tools despite the shared dock reporting seven. The runner rebuilds its active/global tool set on every model turn; this follow-up preserves shared context and removes prompt wording that converted a failed transition into an immediate stop.
+- Workspace file reads no longer decode files containing binary NUL bytes as UTF-8. Image tabs load the scoped asset endpoint and render a contained preview; other detected binary files show an informational state in the editor.
+- Verification so far: agent/file tests 20/20 and typecheck passed. ESLint passed individual agent, store and API files; the new image preview component passed after its effect-state correction. The large Workspace page ESLint process still OOMs at the local Node heap limit, and full suite/GUI rerun remain pending. No commit or release.
+
+### 25 December 2026 — Codex Windows cross-workbench return fix
+
+- The owner E2E exposed that the global workbench tool persisted a visited-workbench trail and rejected returning to a workbench already visited in the same task. The agent runner treated that response as a no-progress stop, producing “handoff skipped” and leaving the requested project/assets unfinished.
+- Removed the visited-route restriction and its sessionStorage state. The same shared conversation can now move between workbenches and return as often as the task needs; selecting the already active workbench gives an informational result and lets the agent keep using current tools.
+- Verification: focused workbench tests 9/9, typecheck passed, ESLint passed for the touched agent files, and `git diff --check` passed. The live GUI handoff/project-creation journey has not yet been rerun; the source change is available to the running dev renderer through HMR.
+
 ### 25 December 2026 — Codex Windows Design Studio GUI E2E and shared-session pass
 
 - Ran a real Desktop GUI E2E against the imported `.fig` fixture in Design Studio. Import completed with 4 pages, 1,160 layers, 76 components, 75 instances and the expected fidelity/font warnings. The agent read the imported layer structure through the Design Studio tools and returned headings, bullets, a table, blockquote and fenced code with working Copy controls.
@@ -950,3 +985,24 @@ The deep follow-up audit now has a complete real Windows cross-workbench trace. 
 - The Workspace editor keeps its richer editor-specific chat surface, but it is no longer a separate conversation store: its sessions and history are synchronized with AgentDock in `workspace-session-bridge.ts`.
 
 Read [NEXT_ACTION.md](NEXT_ACTION.md).
+
+### Figma-to-Workspace asset handoff repair — 2026-12-25
+
+- Fixed a live E2E dead end where a Design Studio prompt handed off to Workspace, then the destination agent claimed it could not create a project or export Figma assets. The Figma exporter had only been registered as a Design Studio tool, so it disappeared when the route changed.
+- Added a retained, consent-gated bridge for the active design exporter. Workspace now receives `design_export_images` alongside project creation and file tools, and can export original embedded image bytes into the newly attached project after a handoff.
+- Updated global agent context to state that `workspace_create_project` is available from every workbench and that Figma assets can be exported after opening Workspace. The bridge returns a direct, actionable error when no design is open.
+- Verification: TypeScript typecheck passed; focused ESLint passed; focused bridge/workbench tests passed 10/10; `git diff --check` passed. This is a source fix; the next user-driven live prompt is still needed to verify the full GUI handoff and actual Foodieland asset export. No commit or release was made.
+- Follow-up from the user-driven desktop run: project creation and cross-workbench handoff both succeeded, but all 39 asset writes returned 403 because the exporter omitted the local-workbench marker required by `/api/workspace/asset`. Added `X-VibeForge-Client: workbench` to each binary asset PUT, matching the existing Workspace request helper. The desktop run was stopped at the user's direction before any code generation; rerun the manual prompt to verify asset files now appear under `foodieland/assets`.
+- Fixed two session UI issues found during the next manual review: Workspace-imported sessions now derive an automatic title from their first user prompt instead of keeping the generic `Workspace` label, while explicit renames remain protected. The empty `shared-default` bootstrap session is hidden from tabs and history once another session has real activity, and Workspace mirrors the same filtered session list instead of surfacing the placeholder as `New Agent`.
+- Verification: typecheck passed; session-title, Workspace-bridge and session-visibility tests passed 7/7; focused lint passed with the existing React Compiler memoization rule disabled for its unrelated `workspace/page.tsx` finding (24 existing unused-variable warnings remain); `git diff --check` passed. No commit or release was made.
+
+### Agent continuation and binary preview repair — 2026-12-25
+
+- Removed the repeated-read refusal and no-progress fallback that forced an answer without tools after repeated inspection. Repeated reads remain available when the agent needs more evidence; the existing 50-iteration runaway guard remains.
+- Clamp each provider-facing tool description to the OpenAI-compatible 600-character schema limit so an oversized design tool description cannot reject the entire agent request before it starts.
+- Cross-workbench continuation now includes the global workbench context together with the destination context. The prior conversation and current user request remain in the shared session; Workspace guidance tells the agent to continue in the active project rather than restart discovery or create a replacement project.
+- Workspace file reads now identify binary content before text decoding. Raster images open in an image preview tab, and other binary files show a clear non-text preview state instead of mojibake.
+- Verification: `pnpm test` completed with 777 total, 761 passed, 0 failed and 16 skipped; `pnpm run typecheck` passed; focused lint passed on changed agent, API, store and preview files, while linting the large Workspace page exhausted Node's available heap; `git diff --check` passed. The source tests do not replace a live Electron/provider E2E, so visual Figma comprehension and live handoff behavior remain to be reviewed in the running desktop. No commit or release was made.
+- Follow-up from the screenshot review: tool catalogs and official-provider payloads now preserve full descriptions. Only the final request for a custom OpenAI-compatible endpoint uses a concise sentence-level description when that endpoint's observed 600-character schema limit requires it; this does not shorten user prompts, conversation history, or tool results. Added wire tests for both official and custom paths.
+- Fixed split editor groups to render image files with the same image preview as the primary group. Editor tabs can now be dragged between groups; the primary group hides tabs moved right, and closing a secondary tab closes the file instead of silently moving it back to the primary group.
+- Follow-up verification: 33 focused agent, provider-wire and binary-reader tests passed; typecheck and focused lint for agent/wire/store/tab/preview files passed. Workspace page lint still exits from Node heap exhaustion. No live desktop E2E was run.

@@ -125,13 +125,31 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
       if (!raw) return 'Browser control is waiting for the user to press Run.';
       try {
         const url = new URL(raw);
-        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-          return 'Error: preview URL must be http or https.';
+        if (url.protocol === 'http:' || url.protocol === 'https:') return `The workspace browser was asked to open ${url.toString()}.`;
+        if (url.protocol === 'file:') {
+          let filePath = decodeURIComponent(url.pathname);
+          if (url.hostname) filePath = `//${url.hostname}${filePath}`;
+          else if (/^\/[a-z]:\//i.test(filePath)) filePath = filePath.slice(1);
+          const project = await fs.realpath(projectRoot);
+          const relative = path.relative(project, filePath);
+          if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return 'Error: preview file must stay inside the open project.';
+          if (!/\.html?$/i.test(filePath)) return 'Error: the workspace browser only previews HTML files from the open project.';
+          const target = await resolve(relative);
+          if (!(await fs.stat(target)).isFile()) return 'Error: preview target is not a file.';
+          return `The workspace browser can preview ${relative}.`;
         }
-        return `The workspace browser was asked to open ${url.toString()}.`;
-      } catch {
-        return 'Error: preview URL is not valid.';
+      } catch (error) {
+        // A plain relative or absolute project path is also accepted for a static HTML preview.
+        if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z]:[\\/]/i.test(raw)) return `Error: preview URL or project file is not valid: ${error instanceof Error ? error.message : String(error)}`;
+        try {
+          const target = await resolve(raw);
+          if (!/\.html?$/i.test(target) || !(await fs.stat(target)).isFile()) return 'Error: the workspace browser only previews HTML files from the open project.';
+          return `The workspace browser can preview ${path.relative(projectRoot, target)}.`;
+        } catch (pathError) {
+          return `Error: preview file is not inside the open project: ${pathError instanceof Error ? pathError.message : String(pathError)}`;
+        }
       }
+      return 'Error: preview accepts a web URL or a local HTML file inside the open project.';
     }
     case 'open_workbench': {
       const entry = workbenchRoutes.find((candidate) => candidate.id === normalizeWorkbenchId(args.workbench));
@@ -218,8 +236,8 @@ TOOLS AVAILABLE (use these to interact with the project):
     Args: title (required), description, expected_output, scheduled_date (ISO date e.g. "2026-07-06"), day_index (number e.g. 1), status ("planned"/"in_progress"/"done"), project_id
     Format: <tool_use><name>nocodb_create_schedule</name><args>{"title": "Implement core layout", "description": "...", "expected_output": "sidebar and header rendered", "day_index": 1, "status": "planned"}</args></tool_use>
 
-11. open_preview — Open a page in the in-app browser (the preview pane beside the chat). Use this when the user asks to open, preview, or check a running app. This does not control the operating system.
-    Format: <tool_use><name>open_preview</name><args>{"url": "http://localhost:3000"}</args></tool_use>
+11. open_preview — Open a web URL or a local HTML file from the open project in the in-app browser. For a static site, use its actual index.html path; do not run a server unless the project requires one. This does not control the operating system.
+    Format: <tool_use><name>open_preview</name><args>{"url": "index.html"}</args></tool_use>
 
 12. open_workbench — Move this conversation to another VibeForge area and continue the user's request there. Valid workbenches: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. Include instruction with the exact next action the destination agent must perform.
     Format: <tool_use><name>open_workbench</name><args>{"workbench": "flutter-builder", "instruction": "Import the current Design Studio document and generate the Flutter code."}</args></tool_use>

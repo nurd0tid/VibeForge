@@ -6,13 +6,11 @@ import { FolderOpen, MessageSquare, Search, Terminal } from 'lucide-react';
 const subscribeNever = () => () => {};
 
 export function WorkspaceEditorEmpty({
-  folderName,
   onNewAgent,
   onTerminal,
   onSearch,
   onOpenFolder,
 }: {
-  folderName: string;
   onNewAgent: () => void;
   onTerminal: () => void;
   onSearch: () => void;
@@ -31,7 +29,8 @@ export function WorkspaceEditorEmpty({
   return (
     <div className="flex h-full items-center justify-center bg-[var(--ws-1e1e1e)]">
       <div className="w-full max-w-[280px] px-3">
-        <p className="mb-8 truncate text-center text-[13px] text-[var(--ws-6a6a6a)]" title={folderName}>{folderName}</p>
+        <p className="mb-2 text-center text-sm font-medium text-[var(--ws-c5c5c5)]">Workspace</p>
+        <p className="mb-6 text-center text-xs text-[var(--ws-8a8a8a)]">Open a file from Explorer, or choose an action.</p>
         <div className="flex flex-col">
           {items.map((item) => (
             <button

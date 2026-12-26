@@ -2,18 +2,18 @@
   "generatedBy": "scripts/license-audit.mjs",
   "project": {
     "name": "VibeForge",
-    "version": "0.1.26",
+    "version": "0.1.27",
     "license": "MIT",
     "copyright": "Copyright (c) 2026 nurd0tid"
   },
   "counts": {
-    "npm": 580,
+    "npm": 582,
     "byClassification": {
       "permissive": 577,
-      "weak-copyleft": 3
+      "weak-copyleft": 5
     },
     "byScope": {
-      "web-server": 577,
+      "web-server": 579,
       "desktop-main": 16,
       "electron-runtime": 1
     },
@@ -22,11 +22,25 @@
   },
   "flagged": [
     {
+      "name": "@fontsource/eudoxus-sans",
+      "version": "5.2.2",
+      "license": "OFL-1.1",
+      "classification": "weak-copyleft",
+      "note": null
+    },
+    {
       "name": "@fontsource/inter",
       "version": "5.2.8",
       "license": "OFL-1.1",
       "classification": "weak-copyleft",
       "note": "Package code MIT; the Inter font files are SIL OFL 1.1 (see the package LICENSE)."
+    },
+    {
+      "name": "@fontsource/lobster",
+      "version": "5.3.1",
+      "license": "OFL-1.1",
+      "classification": "weak-copyleft",
+      "note": null
     },
     {
       "name": "@img/sharp-win32-x64",
@@ -743,6 +757,23 @@
       "hasLicenseText": true
     },
     {
+      "name": "@fontsource/eudoxus-sans",
+      "version": "5.2.2",
+      "license": "OFL-1.1",
+      "classification": "weak-copyleft",
+      "licenseSource": "package.json",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "repository": "https://github.com/fontsource/font-files",
+      "scopes": [
+        "web-server"
+      ],
+      "direct": true,
+      "note": null,
+      "hasLicenseText": true
+    },
+    {
       "name": "@fontsource/inter",
       "version": "5.2.8",
       "license": "OFL-1.1",
@@ -757,6 +788,23 @@
       ],
       "direct": true,
       "note": "Package code MIT; the Inter font files are SIL OFL 1.1 (see the package LICENSE).",
+      "hasLicenseText": true
+    },
+    {
+      "name": "@fontsource/lobster",
+      "version": "5.3.1",
+      "license": "OFL-1.1",
+      "classification": "weak-copyleft",
+      "licenseSource": "package.json",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "repository": "https://github.com/fontsource/font-files",
+      "scopes": [
+        "web-server"
+      ],
+      "direct": true,
+      "note": null,
       "hasLicenseText": true
     },
     {

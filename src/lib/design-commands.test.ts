@@ -104,7 +104,7 @@ test('shape commands follow the reference shortcuts', () => {
 test('quick actions list only the commands the selection and history allow', async () => {
   const { availableCommands } = await import('./design-commands.ts');
   const none = availableCommands([], { canUndo: false, canRedo: false });
-  assert.deepEqual(none.sort(), ['paste', 'placeImage', 'selectAll', 'selectInverse', 'toggleDevMode', 'toggleLayoutGrids']);
+  assert.deepEqual(none.sort(), ['paste', 'placeImage', 'selectAll', 'selectInverse', 'toggleDevMode', 'toggleLayoutGrids', 'toggleOutlineMode']);
   const rect = { kind: 'rectangle', parentId: null, layout: undefined };
   const one = availableCommands([rect], { canUndo: true, canRedo: false });
   assert.ok(one.includes('undo') && !one.includes('redo'));

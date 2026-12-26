@@ -318,7 +318,7 @@ function luminance(color: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function DesignCanvas({ nodes, selection, tool, busy, background, images = noImages, missingImages, zoomSlot, showGrids = true, sampling = false, onSample, guides, onGuides, overlay, onComment, onDuplicate, onScale, onView, onSelect, onDraw, onTextPath, onPath, onMove, onTransform, onText, onTextStyle }: {
+export function DesignCanvas({ nodes, selection, tool, busy, background, images = noImages, missingImages, zoomSlot, showGrids = true, wireframe = false, sampling = false, onSample, guides, onGuides, overlay, onComment, onDuplicate, onScale, onView, onSelect, onDraw, onTextPath, onPath, onMove, onTransform, onText, onTextStyle }: {
   /** Eyedropper: the next click on the canvas picks the rendered color there. */
   sampling?: boolean;
   onSample?: (color: string) => void;
@@ -327,6 +327,8 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
   onGuides?: (guides: RulerGuide[]) => void;
   /** Draw frames' layout grids over them (editor only). */
   showGrids?: boolean;
+  /** Show only object paths and text contours, like the editor's outline/wireframe mode. */
+  wireframe?: boolean;
   /** Decoded images by digest, for image fills. */
   images?: ReadonlyMap<string, HTMLImageElement>;
   /** Images whose file is missing or damaged: their layers are marked instead of looking empty. */
@@ -395,6 +397,16 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
     return () => { window.removeEventListener('keydown', track); window.removeEventListener('keyup', track); window.removeEventListener('blur', reset); };
   }, []);
   const [editing, setEditing] = useState<string>();
+  const [renaming, setRenaming] = useState<string>();
+  const [renameValue, setRenameValue] = useState('');
+  const renameInput = useRef<HTMLInputElement>(null);
+  const cancelRename = useRef(false);
+  const renameNode = nodes.find((node) => node.id === renaming);
+  useEffect(() => {
+    if (!renaming) return;
+    renameInput.current?.focus();
+    renameInput.current?.select();
+  }, [renaming]);
   // Imported documents should open like a design editor: the first rendered scene is immediately visible.
   // Keep this keyed to the scene identity so ordinary text/position edits do not keep fighting the user's view.
   const fittedScene = useRef('');
@@ -806,7 +818,7 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
       const placed = new Map(nodes.map((node) => [node.id, shifted(node)]));
       const draft = drag && pathNode ? draftPath(drag) : undefined;
       const paint = (to: CanvasRenderingContext2D, view: Matrix, at: number, after?: (node: DesignNode, marks: CanvasRenderingContext2D) => void, skip?: (node: DesignNode) => boolean) => paintLayers(to, nodes, {
-        scale: at, images, after,
+        scale: at, images, after, wireframe,
         matrixOf: (node) => multiplyMatrix(view, placed.get(node.id) ?? node.matrix),
         skip: skip ?? ((node) => !visible(placed.get(node.id)!, node.id === liveNode?.id ? liveNode : node)),
         shown: (node) => node.id === liveNode?.id ? { ...liveNode, matrix: node.matrix } : draft && node.id === pathNode?.id ? { ...node, path: draft } : node,
@@ -869,10 +881,10 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
           to.clip();
         }
         if (backing) {
-          to.fillStyle = background ?? '#1b1c22';
+          to.fillStyle = wireframe ? '#242424' : background ?? '#1b1c22';
           to.fillRect(0, 0, size.width, size.height);
           const step = 24 * scale;
-          if (step >= 9) {
+          if (!wireframe && step >= 9) {
             to.fillStyle = !background ? '#363842' : luminance(background) > 0.5 ? 'rgba(0, 0, 0, 0.14)' : 'rgba(255, 255, 255, 0.1)';
             for (let x = visualView.x % step; x < size.width; x += step) {
               for (let y = visualView.y % step; y < size.height; y += step) to.fillRect(x, y, 1, 1);
@@ -925,7 +937,7 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
         const software = renderMode === 'software';
         if (sceneCache.current?.software !== software) sceneCache.current = new SceneCache(software);
         const cache = sceneCache.current;
-        const key = [nodes, images, missingImages, background, liveNode, draft, restored, generation, width, height, ratio, fontEpoch()];
+        const key = [nodes, images, missingImages, background, wireframe, liveNode, draft, restored, generation, width, height, ratio, fontEpoch()];
         const put = (picture: CanvasRenderingContext2D, x = 0, y = 0, zoom = 1) => {
           context.setTransform(1, 0, 0, 1, 0, 0);
           context.globalAlpha = 1;
@@ -986,7 +998,7 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
         }
       }
       context.globalAlpha = 1;
-      if (showGrids) {
+      if (showGrids && !wireframe) {
         for (const node of nodes) {
           if (!node.layoutGrids?.length || node.alpha <= 0) continue;
           const matrix = placed.get(node.id) ?? node.matrix;
@@ -1227,7 +1239,7 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
       }
     });
     return () => { cancelAnimationFrame(frame); clearTimeout(resting); };
-  }, [nodes, byId, selection, chosen, selected, selectedNode, transformable, view, size, drag, hover, editing, liveNode, background, pen, penHover, images, pathNode, pathEdit, moveOffset, measuring, showGrids, pixelGrid, pixelPreview, snapToPixels, missingImages, generation, renderMode, restored, rested]);
+  }, [nodes, byId, selection, chosen, selected, selectedNode, transformable, view, size, drag, hover, editing, liveNode, background, pen, penHover, images, pathNode, pathEdit, moveOffset, measuring, showGrids, wireframe, pixelGrid, pixelPreview, snapToPixels, missingImages, generation, renderMode, restored, rested]);
 
   function begin(event: PointerEvent<HTMLCanvasElement>) {
     if (sampling && onSample && canvas.current) {
@@ -1538,6 +1550,19 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
           }
           if (busy || activeTool !== 'select') return;
           const position = toScene(point(event), view);
+          const frameTitle = nodes.findLast((node) => {
+            const named = node.kind === 'section' || (frameLike(node) && (!node.parentId || byId.get(node.parentId)?.kind === 'section'));
+            if (!named) return false;
+            const local = invert(node.matrix, position);
+            return Boolean(local && local.x >= 0 && local.x <= Math.max(20, node.name.length * 11 / view.scale) && local.y <= 0 && local.y >= -20 / view.scale);
+          });
+          if (frameTitle) {
+            onSelect([frameTitle.id]);
+            cancelRename.current = false;
+            setRenameValue(frameTitle.name);
+            setRenaming(frameTitle.id);
+            return;
+          }
           if (pathNode && pathEdit) {
             // Double-click an anchor to switch it between corner and smooth, or the path to add an anchor.
             const local = invert(pathNode.matrix, position);
@@ -1571,6 +1596,30 @@ export function DesignCanvas({ nodes, selection, tool, busy, background, images 
           if (vector) { onSelect([vector.id]); setPathEdit({ id: vector.id }); }
         }}
       />
+      {renameNode && (() => {
+        const [a, b, c, d, e, f] = renameNode.matrix;
+        const transform = `matrix(${view.scale * a}, ${view.scale * b}, ${view.scale * c}, ${view.scale * d}, ${view.scale * e + view.x}, ${view.scale * f + view.y}) translate(0, ${-20 / view.scale}px)`;
+        return <input
+          ref={renameInput}
+          aria-label="Rename frame on canvas"
+          data-frame-title-editor
+          value={renameValue}
+          maxLength={128}
+          className="absolute left-0 top-0 z-20 rounded border border-primary bg-popover px-1 text-foreground shadow-sm outline-none"
+          style={{ transform, transformOrigin: '0 0', width: `${Math.max(88, renameValue.length * 11 + 24) / view.scale}px`, height: `${20 / view.scale}px`, font: `${11 / view.scale}px system-ui` }}
+          onChange={(event) => setRenameValue(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+            if (event.key === 'Escape') { event.preventDefault(); cancelRename.current = true; setRenaming(undefined); }
+          }}
+          onBlur={() => {
+            if (cancelRename.current) { cancelRename.current = false; return; }
+            const next = renameValue.trim();
+            if (next && next !== renameNode.name) onTransform(renameNode, { name: next });
+            setRenaming(undefined);
+          }}
+        />;
+      })()}
       {boxCursor && (() => {
         const on = (at: Point) => ({ x: at.x * shownView.scale + shownView.x, y: at.y * shownView.scale + shownView.y });
         const [at, from] = [on(boxCursor.at), boxCursor.from && on(boxCursor.from)];

@@ -31,6 +31,16 @@ export class ReasoningSettingError extends Error {
 const OPENROUTER_LEVELS = ['minimal', 'low', 'medium', 'high'];
 const OPENAI_EFFORT_FAMILIES: ReadonlySet<ProviderFamily> = new Set(['openai', 'azure-openai', 'xai', 'litellm', 'custom']);
 
+/** User-selected override for an OpenAI-compatible endpoint whose model metadata is unknown. */
+export function openAiCompatibleReasoningOverride(): ReasoningControl {
+  return {
+    style: 'openai-effort',
+    levels: ['low', 'medium', 'high'],
+    off: null,
+    note: 'OpenAI-compatible override: sends reasoning_effort. This endpoint may ignore or reject it; support is unverified.',
+  };
+}
+
 /**
  * The reasoning control a model has on this API family, or null when VibeForge has no documented way to configure it
  * there. OpenRouter uses its unified `reasoning` object whenever the model (or OpenRouter's own metadata) reasons.

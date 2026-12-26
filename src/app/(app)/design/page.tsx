@@ -137,7 +137,9 @@ function OpenProblem({ message, onDismiss }: { message: string; onDismiss: () =>
 function DesignWorkspace({ projectPath }: { projectPath?: string }) {
   const queryClient = useQueryClient();
   const sources = useMemo<DesignLocation[]>(() => (projectPath ? [{ kind: 'project', path: projectPath }, { kind: 'library' }] : [{ kind: 'library' }]), [projectPath]);
-  const [source, setSource] = useState<DesignLocation>(sources[0]);
+  // Keep new/imported designs independent from whichever code project happens
+  // to be open in Workspace. Saving into a project remains an explicit choice.
+  const [source, setSource] = useState<DesignLocation>(() => sources.find((item) => item.kind === 'library') ?? sources[0]);
   const [current, setCurrent] = useState<DesignRef | null>(null);
   const selectedDocument = current?.id ?? '';
   const [name, setName] = useState('');
@@ -171,7 +173,14 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
   const [leftTab, setLeftTab] = useState<'layers' | 'assets' | 'variables' | 'comments'>('layers');
   const [rightTab, setRightTab] = useState<'design' | 'prototype' | 'dev'>('design');
   const [presenting, setPresenting] = useState<string>();
-  const [showGrids, setShowGrids] = useState(true);
+  const [showGrids, setShowGrids] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try { return window.localStorage.getItem('vibeforge.design.show-layout-grids') !== 'false'; } catch { return true; }
+  });
+  const [wireframe, setWireframe] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try { return window.localStorage.getItem('vibeforge.design.outline-mode') === 'true'; } catch { return false; }
+  });
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const mac = useMemo(() => isMac(), []);
   const sharing = useDesignConsent((state) => Object.values(state.allowed).some(Boolean));
@@ -181,6 +190,12 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
   const editing = Boolean(current);
   useEffect(() => { setImmersive(editing); }, [editing, setImmersive]);
   useEffect(() => () => setImmersive(false), [setImmersive]);
+  useEffect(() => {
+    try { window.localStorage.setItem('vibeforge.design.show-layout-grids', String(showGrids)); } catch { /* storage can be unavailable */ }
+  }, [showGrids]);
+  useEffect(() => {
+    try { window.localStorage.setItem('vibeforge.design.outline-mode', String(wireframe)); } catch { /* storage can be unavailable */ }
+  }, [wireframe]);
   const documentsKey = ['design', 'list', locationKey(source)];
   const documentKey = (ref: DesignRef) => ['design', 'document', locationKey(ref.location), ref.id];
   const recent = useQuery({
@@ -282,7 +297,7 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
   const busy = edit.isPending || pasting.isPending || startFrom.isPending || create.isPending || file.isFetching || openFile.isPending || saveAs.isPending;
   const error = create.error || edit.error || pasting.error || startFrom.error || file.error || openFile.error || saveAs.error;
   const history = fileData?.history;
-  useDesignAgent({ view: fileData, current, source, pageId: page?.id, selection, setSelection, openDesign: show }); // Track E: agent tools
+  useDesignAgent({ view: fileData, current, source, pageId: page?.id, selection, setSelection, setPage: setActivePage, openDesign: show }); // Track E: agent tools
 
   const apply = useCallback((operations: DesignOperation[], onSuccess?: () => void) => {
     if (!fileData || busy) return;
@@ -464,6 +479,7 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
   const runCommand = useCallback((command: DesignCommand, amount?: number) => {
     if (command === 'undo' || command === 'redo') return runHistory(command);
     if (command === 'toggleLayoutGrids') return setShowGrids((shown) => !shown);
+    if (command === 'toggleOutlineMode') return setWireframe((shown) => !shown);
     if (command === 'toggleDevMode') { setPanels(true); return setRightTab((tab) => (tab === 'dev' ? 'design' : 'dev')); }
     setNotice('');
     if (command === 'placeImage') return chooseTool('image');
@@ -852,9 +868,10 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
   const [branchOpen, setBranchOpen] = useState(false);
   const [sideWidth, setSideWidth] = useSideWidth('designStudio', designSideLimits);
   const [propertiesWidth, setPropertiesWidth] = useSideWidth('designProperties', propertySideLimits);
-  // Track A (.fig import): imports into the open design's library or project (Drafts for a design file), else the chosen source.
+  // A new import follows the explicit source choice; the currently active design
+  // must not silently redirect it into an unrelated Workspace project.
   const figImport = useFigImport({
-    target: current && current.location.kind !== 'file' ? current.location : source.kind === 'file' ? { kind: 'library' } : source,
+    target: source.kind === 'file' ? { kind: 'library' } : source,
     current,
     onOpened: (view, location) => { edit.reset(); show(view, location); void queryClient.invalidateQueries({ queryKey: ['design', 'list'] }); },
     onSelectLayer: (id) => { const found = allNodes.find((item) => item.id === id); if (found) { setActivePage(found.pageId); setSelection([id]); setLeftTab('layers'); } },
@@ -1010,6 +1027,7 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
     { kind: 'separator' },
     { kind: 'item', label: 'Hide panels', shortcut: mac ? '⌘\\' : 'Ctrl+\\', onSelect: () => setPanels(false) },
     { kind: 'item', label: showGrids ? 'Hide layout grids' : 'Show layout grids', shortcut: shortcutLabel('toggleLayoutGrids', mac), onSelect: () => setShowGrids((shown) => !shown) },
+    { kind: 'item', label: wireframe ? 'Exit outline mode' : 'Outline mode', shortcut: shortcutLabel('toggleOutlineMode', mac), onSelect: () => setWireframe((shown) => !shown) },
     { kind: 'item', label: rulers ? 'Hide rulers' : 'Show rulers', shortcut: mac ? '⇧R' : 'Shift+R', onSelect: () => setRulers((shown) => !shown) },
     { kind: 'item', label: showComments ? 'Hide comments' : 'Show comments', shortcut: mac ? '⇧C' : 'Shift+C', onSelect: () => setShowComments((shown) => !shown) },
     { kind: 'item', label: 'Keyboard shortcuts…', shortcut: mac ? '⌃⇧?' : 'Ctrl+Shift+?', onSelect: () => setShortcutsOpen(true) },
@@ -1122,7 +1140,7 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
                   {takeItem.error && <p role="alert" className="px-1 pt-2 text-xs text-destructive">{takeItem.error.message}</p>}
                 </section>
               ) : (
-              <section aria-label="Layers" data-tree-scroll className="-mx-2 overflow-x-auto border-t border-border px-2 pb-1 pt-2">
+              <section aria-label="Layers" data-tree-scroll className="-mx-2 min-h-0 flex-1 overflow-auto border-t border-border px-2 pb-1 pt-2">
                 <LayerTree nodes={nodes} selection={selection} renaming={renaming} onRenaming={setRenaming}
                   onSelect={(id, mode) => {
                     // Shift ranges keep growing or shrinking from the last row clicked without Shift.
@@ -1143,7 +1161,7 @@ function DesignWorkspace({ projectPath }: { projectPath?: string }) {
             <DesignMenu label="Canvas actions" entries={() => menuFor(primary)}>
               <div className="relative flex min-h-0 min-w-0 flex-1">
                 <DesignCanvas key={`${selectedDocument}:${page.id}`} nodes={nodes} selection={selection} tool={tool} busy={busy}
-                  background={page.background} images={images} missingImages={missingImages} zoomSlot={panels ? zoomSlot : null} showGrids={showGrids}
+                  background={page.background} images={images} missingImages={missingImages} zoomSlot={panels ? zoomSlot : null} showGrids={showGrids} wireframe={wireframe}
                   onSelect={setSelection}
                   onMove={(ids, delta) => runSelectionPlan(planMove(nodes, ids, delta))}
                   onDuplicate={(ids, delta) => runSelectionPlan(planDuplicateMove(nodes, ids, delta, ids.map(() => crypto.randomUUID())))}

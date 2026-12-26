@@ -27,6 +27,7 @@ export async function POST(req: Request) {
 
   const system = buildAgentSystemPrompt({
     workbench: turn.workbench, context: turn.context, tools: turn.tools, chatMode: turn.chatMode, approvalMode: turn.approvalMode,
+    finalAnswerOnly: turn.finalAnswerOnly, handoffContinuation: turn.handoffContinuation, handoffContext: turn.handoffContext,
   });
   const messages = turn.messages.filter((message) => message.content.trim() || message.attachments?.length);
 

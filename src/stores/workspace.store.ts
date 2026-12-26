@@ -9,12 +9,16 @@ export interface OpenFile {
   path: string;
   name: string;
   content: string;
+  /** Binary files are represented by a file preview state, never decoded into Monaco source text. */
+  isBinary?: boolean;
   isDirty: boolean;
   isDeleted?: boolean;
   tag?: 'created' | 'edited';
   /** Pinned tabs stay first and survive Close Others / Close All. */
   pinned?: boolean;
 }
+
+export type AgentToolFileChange = AgentFileChange & { id: string; root: string };
 
 /** The second editor group (side by side). Its tabs share the open file buffers of the first group. */
 export type SplitGroup = { paths: string[]; active: string | null };
@@ -32,7 +36,7 @@ export type EditorSettings = {
   inlayHints: boolean;
 };
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
-  tabSize: 2, insertSpaces: true, fontSize: 13, formatOnSave: false, theme: 'app', wordWrap: true, minimap: true, inlayHints: true,
+  tabSize: 2, insertSpaces: true, fontSize: 13, formatOnSave: true, theme: 'app', wordWrap: true, minimap: true, inlayHints: true,
 };
 const SETTING_LIMITS = { tabSize: [1, 8], fontSize: [8, 32] } as const;
 
@@ -71,6 +75,8 @@ export interface AiMessage {
   model?: string;
   provider?: string;
   attachments?: AiAttachmentMeta[];
+  /** Internal cross-workbench continuation; render as a status notice, never as user-authored text. */
+  handoff?: { from: string; to: string };
 }
 
 export interface ChatSession {
@@ -87,6 +93,7 @@ export type BottomTab = 'problems' | 'output' | 'debug' | 'terminal' | 'ports' |
 interface WorkspaceState {
   openFiles: OpenFile[];
   activeFilePath: string | null;
+  agentToolChanges: AgentToolFileChange[];
   activePanel: SidePanel;
   bottomTab: BottomTab;
   aiMessages: AiMessage[];
@@ -114,12 +121,14 @@ interface WorkspaceState {
   togglePinFile: (path: string) => void;
   takeClosedFile: () => { path: string; name: string } | undefined;
   openInSplit: (path: string) => void;
+  moveFileToSplit: (path: string) => void;
   setSplitActive: (path: string) => void;
   closeInSplit: (path: string) => void;
   closeSplit: () => void;
   setEditorSetting: <K extends keyof EditorSettings>(scope: 'user' | string, key: K, value: EditorSettings[K] | undefined) => void;
 
-  openFile: (path: string, name: string, content: string) => void;
+  openFile: (path: string, name: string, content: string, isBinary?: boolean) => void;
+  recordAgentToolChange: (change: AgentToolFileChange) => void;
   closeFile: (path: string) => void;
   closeAllFiles: () => void;
   /** Keeps each project's editor tabs apart: saves the current tabs (unsaved edits included) under `from` and shows `to`'s. */
@@ -143,6 +152,7 @@ interface WorkspaceState {
   saveChatSession: () => void;
   loadChatSession: (id: string) => void;
   deleteChatSession: (id: string) => void;
+  clearChatHistory: () => void;
   newChatSession: () => void;
   setAgentRunning: (running: boolean, status?: string) => void;
   setAgentStatusText: (text: string) => void;
@@ -183,6 +193,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     (set, get) => ({
       openFiles: [],
       activeFilePath: null,
+      agentToolChanges: [],
       filesByProject: {},
       activePanel: 'explorer',
       bottomTab: 'terminal',
@@ -206,7 +217,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       split: null,
       editorSettings: { user: {}, projects: {} },
 
-      openFile: (path, name, content) => {
+      openFile: (path, name, content, isBinary = false) => {
         const existing = get().openFiles.find((f) => f.path === path);
         if (existing) {
           set((state) => ({
@@ -214,14 +225,41 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               f.path === path ? { ...f, isDeleted: false, tag: f.tag } : f
             ),
             activeFilePath: path,
+            split: withoutSplitPaths(state.split, [path]),
           }));
           return;
         }
         set((state) => ({
-          openFiles: [...state.openFiles, { path, name, content, isDirty: false, isDeleted: false }],
+          openFiles: [...state.openFiles, { path, name, content, isBinary, isDirty: false, isDeleted: false }],
           activeFilePath: path,
         }));
       },
+
+      recordAgentToolChange: (change) => set((state) => {
+        const prior = state.agentToolChanges.find((item) => item.path === change.path);
+        const current = state.openFiles.find((file) => file.path === change.path);
+        if (current?.isDirty) return state;
+        const openFiles = current
+          ? state.openFiles.map((file) => file.path === change.path
+            ? { ...file, content: change.after, isDirty: false, isDeleted: false, tag: change.before === null ? 'created' as const : 'edited' as const }
+            : file)
+          : [...state.openFiles, {
+            path: change.path,
+            name: change.path.split(/[\\/]/).pop() || 'file',
+            content: change.after,
+            isDirty: false,
+            isDeleted: false,
+            tag: change.before === null ? 'created' as const : 'edited' as const,
+          }];
+        return {
+          openFiles,
+          activeFilePath: change.path,
+          agentToolChanges: [...state.agentToolChanges.filter((item) => item.path !== change.path), {
+            ...change,
+            before: prior ? prior.before : change.before,
+          }].slice(-50),
+        };
+      }),
 
       closeFile: (path) => {
         set((state) => {
@@ -270,7 +308,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set((state) => {
           if (!state.openFiles.some((f) => f.path === path)) return {};
           const paths = state.split?.paths.includes(path) ? state.split.paths : [...(state.split?.paths ?? []), path];
-          return { split: { paths, active: path } };
+          const nextPrimary = state.openFiles.find((file) => file.path !== path && !paths.includes(file.path));
+          return { split: { paths, active: path }, ...(state.activeFilePath === path ? { activeFilePath: nextPrimary?.path ?? null } : {}) };
+        });
+      },
+      moveFileToSplit: (path) => {
+        set((state) => {
+          if (!state.openFiles.some((file) => file.path === path)) return {};
+          const paths = state.split?.paths.includes(path) ? state.split.paths : [...(state.split?.paths ?? []), path];
+          const nextPrimary = state.openFiles.find((file) => file.path !== path && !paths.includes(file.path));
+          return {
+            split: { paths, active: path },
+            ...(state.activeFilePath === path ? { activeFilePath: nextPrimary?.path ?? null } : {}),
+          };
         });
       },
       setSplitActive: (path) => set((state) => (state.split?.paths.includes(path) ? { split: { ...state.split, active: path } } : {})),
@@ -457,6 +507,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } : {}),
           };
         });
+      },
+
+      clearChatHistory: () => {
+        set({ chatSessions: [], activeChatSessionId: null, aiMessages: [...INITIAL_MESSAGES], planDraft: '', contextUsedTokens: 0 });
+        void saveSessionsToIDB([]);
       },
 
       newChatSession: () => {

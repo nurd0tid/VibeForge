@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTurnRequest, providerErrorMessage, type TurnRequest } from './ai/wire.ts';
-import { reasoningControlFor, reasoningFields, reasoningOptions, ReasoningSettingError } from './ai/reasoning.ts';
+import { buildTurnRequest, customProviderToolDescription, providerErrorMessage, type TurnRequest } from './ai/wire.ts';
+import { openAiCompatibleReasoningOverride, reasoningControlFor, reasoningFields, reasoningOptions, ReasoningSettingError } from './ai/reasoning.ts';
 import { providerFamily } from './ai/protocol.ts';
 import type { ChatAttachment } from './ai/attachments.ts';
 
@@ -42,6 +42,19 @@ test('OpenAI chat completions: image_url and file parts, text attachments inline
     ] },
   ]);
   assert.equal(built.body.stream, true);
+});
+
+test('tool descriptions stay complete for official providers; only custom wire payloads compact oversized text', () => {
+  const description = 'Do the useful thing. Preserve this additional workflow detail.';
+  const tools = [{ name: 'example_tool', description, risk: 'read' as const, schema: { type: 'object' } }];
+  const official = buildTurnRequest(turn({ family: 'openai', model: 'gpt-4o', tools }));
+  const custom = buildTurnRequest(turn({ family: 'custom', model: 'local-model', tools: [{ ...tools[0], description: `${description} ${'More detail. '.repeat(80)}` }] }));
+  const officialTools = official.body.tools as { function: { description: string } }[];
+  const customTools = custom.body.tools as { function: { description: string } }[];
+  assert.equal(officialTools[0].function.description, description);
+  assert.ok(customTools[0].function.description.length <= 600);
+  assert.equal(customTools[0].function.description, 'Do the useful thing.');
+  assert.equal(customProviderToolDescription('Short text.'), 'Short text.');
 });
 
 test('Anthropic Messages API: base64 image and document blocks before the text, x-api-key, required max_tokens', () => {
@@ -99,6 +112,15 @@ test('OpenAI reasoning_effort and max_completion_tokens for reasoning models', (
   const chat = buildTurnRequest(turn({ family: 'openai', model: 'gpt-4o', maxTokens: 4000 }));
   assert.equal(chat.body.max_tokens, 4000);
   assert.equal(chat.body.reasoning_effort, undefined);
+});
+
+test('OpenAI-compatible endpoint: user-selected reasoning override sends the requested effort', () => {
+  const built = buildTurnRequest(turn({
+    family: 'custom', model: 'custom-coding-model', reasoning: { mode: 'level', level: 'high' },
+    reasoningControl: openAiCompatibleReasoningOverride(),
+  }));
+  assert.equal(built.body.reasoning_effort, 'high');
+  assert.equal(built.reasoningSent, true);
 });
 
 test('a level the model does not document is refused, never downgraded', () => {

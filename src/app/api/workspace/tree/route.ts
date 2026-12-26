@@ -29,6 +29,9 @@ const COLLAPSED_DIRS = new Set([
 const HIDDEN_DIRS = new Set([
   '.idea',
   '.DS_Store',
+  // VibeForge keeps imported design documents and private project agent metadata here.
+  // They remain available to the app/tools, but are implementation files rather than project source.
+  '.vibeforge',
 ]);
 
 // Files hidden from explorer

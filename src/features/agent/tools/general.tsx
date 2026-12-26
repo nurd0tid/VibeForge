@@ -1,11 +1,18 @@
 'use client';
 
 import { z } from 'zod';
+import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
+import { useProject } from '@/features/projects/hooks';
 import { workbenchRequest, type Connection } from '@/features/remote/client';
 import { useUiStore } from '@/stores/ui.store';
+import { useWorkspaceStore } from '@/stores/workspace.store';
 import { SCHEDULE_STATUSES, TASK_STATUSES } from '@/lib/work-records';
+import { browserAddress } from '@/lib/browser-address';
+import { openInWorkspaceBrowser } from '@/lib/open-in-browser';
+import { replaceWorkspaceText } from '@/lib/workspace-text-edit';
 import { useAgentWorkbench, type AgentTool } from '../registry';
+import { designExportImagesInput, exportActiveDesignImages, hasDesignImageExporter } from '../design-export-bridge';
 
 async function api<T>(url: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, signal, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
@@ -13,11 +20,17 @@ async function api<T>(url: string, signal: AbortSignal, init?: RequestInit): Pro
   if (!response.ok) throw new Error(data.error ?? `The request failed (${response.status}).`);
   return data;
 }
-import { normalizeWorkbenchId, workbenchRoutes } from '../workbenches';
+import { attachedProjectByName, nextWorkbenchHandoff, normalizeWorkbenchId, resolveAttachedProjectRoot, workbenchFor, workbenchOpenToolDescription, workbenchRoutes, workspaceProjectRoots } from '../workbenches';
 
 /** Tools every workbench shares: moving between workbenches. */
 export function GlobalAgent() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const openedFolder = useUiStore((state) => state.openedFolder?.path ?? '');
+  const activeProjectId = useUiStore((state) => state.activeProjectId);
+  const { data: activeProject } = useProject(activeProjectId);
+  const projectPath = activeProject?.local_path || (activeProject as unknown as Record<string, string> | undefined)?.['Local Path'] || '';
+  const projectName = activeProject?.name || (activeProject as unknown as Record<string, string> | undefined)?.Name || '';
   const workspaceRequest = async <T,>(url: string, signal: AbortSignal, init?: RequestInit): Promise<T> => {
     const response = await fetch(url, {
       ...init,
@@ -30,40 +43,90 @@ export function GlobalAgent() {
   };
   const attachedRoot = (requested?: string) => {
     const state = useUiStore.getState();
-    const roots = state.workspaceFolders.map((folder) => folder.path);
-    const active = state.openedFolder?.path || openedFolder;
-    if (!requested) {
-      if (!active) throw new Error('Create or open a project folder in Workspace first.');
-      return active;
-    }
-    const found = roots.find((root) => root.replace(/[\\/]+$/, '').toLowerCase() === requested.replace(/[\\/]+$/, '').toLowerCase());
-    if (!found) throw new Error('That folder is not attached to this Workspace. Use workspace_create_project or open it in the Explorer first.');
-    return found;
+    const active = state.openedFolder?.path || openedFolder || state.workspaceFolders[0]?.path || projectPath || '';
+    // Persisted project metadata is a fallback only when Explorer has no attached
+    // folders; it can otherwise point at an unrelated, previously active project.
+    const projectFolder = !state.openedFolder && !openedFolder && state.workspaceFolders.length === 0 && projectPath ? { path: projectPath, name: projectName || projectPath.split(/[\\/]/).pop() || 'Project' } : null;
+    const capturedFolder = openedFolder ? { path: openedFolder, name: openedFolder.split(/[\\/]/).pop() || 'Project' } : null;
+    const roots = workspaceProjectRoots(state.openedFolder, projectFolder, [...(capturedFolder ? [capturedFolder] : []), ...state.workspaceFolders]);
+    const found = resolveAttachedProjectRoot(requested, active || undefined, roots);
+    if (found) return found;
+    throw new Error('That folder is not attached to this Workspace. Use workspace_create_project or open it in the Explorer first.');
   };
   const open: AgentTool<{ workbench: string; instruction?: string }> = {
     name: 'app_open_workbench', risk: 'read',
-    description: `Open another VibeForge workbench and continue the user's request there: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. The conversation is shared. When the next workbench must continue immediately, include a concise instruction in instruction.`,
+    description: workbenchOpenToolDescription,
     input: z.object({ workbench: z.preprocess((value) => typeof value === 'string' ? normalizeWorkbenchId(value) : value, z.enum(workbenchRoutes.map((entry) => entry.id) as [string, ...string[]])), instruction: z.string().trim().max(4000).optional() }),
     run: async ({ workbench, instruction }) => {
       const entry = workbenchRoutes.find((candidate) => candidate.id === workbench)!;
-      const query = instruction ? `?agentPrompt=${encodeURIComponent(instruction)}` : '';
-      // A full same-origin navigation is intentional here: it also crosses the
-      // Workspace's separate page shell and guarantees the destination consumes
-      // agentPrompt after all source-workbench React state has been persisted.
-      window.location.assign(`${entry.route}${query}`);
-      return { output: { opened: entry.label, continued: Boolean(instruction), note: instruction ? 'The destination workbench will continue this instruction with its own tools.' : 'The destination workbench is open; the shared conversation is ready.' } };
+      const handoff = nextWorkbenchHandoff(window.location.pathname, workbench);
+      if (!handoff.ok) {
+        const current = workbenchFor(window.location.pathname);
+        const active = current?.label ?? entry.label;
+        return {
+          output: { alreadyActive: current?.id === workbench, workbench: active, alreadyOpen: true, note: handoff.reason },
+        };
+      }
+      const params = new URLSearchParams();
+      if (instruction) {
+        params.set('agentPrompt', instruction);
+        params.set('agentHandoffId', crypto.randomUUID());
+        params.set('agentHandoffFrom', workbenchFor(window.location.pathname)?.id ?? '');
+      }
+      const query = params.size ? `?${params.toString()}` : '';
+      // Keep the shared AgentDock mounted while changing workbenches. Its session
+      // store already holds the source workbench's tool results, and the route
+      // handoff effect consumes agentPrompt in the destination. A document reload
+      // would abort this run before the destination can continue it.
+      router.push(`${entry.route}${query}`);
+      return { output: { opened: entry.label, continued: Boolean(instruction), note: instruction ? `Opening ${entry.label}. The shared conversation will continue there with the tools for that workbench.` : `${entry.label} is open; the shared conversation is ready.` } };
+    },
+  };
+  const openBrowser: AgentTool<{ path?: string; url?: string; root?: string }> = {
+    name: 'app_open_browser', risk: 'read',
+    description: 'Open any file:/// local URL or HTTP(S) website in the built-in browser. A path argument is limited to an attached Workspace project; a url argument can be any file:/// URL or web URL. For plain static HTML, open index.html directly and do not start a server. For a framework project inspect package.json, start its documented dev server only when needed, then open that server URL.',
+    input: z.object({ path: z.string().trim().min(1).max(4096).optional(), url: z.string().trim().url().max(4096).optional(), root: z.string().trim().max(4096).optional() })
+      .refine((input) => Boolean(input.path || input.url), 'Provide a project file path or HTTP(S) URL.'),
+    run: async ({ path, url: requestedUrl, root: requestedRoot }, { signal }) => {
+      if (requestedUrl) {
+        const url = new URL(requestedUrl);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'file:') throw new Error('The Workspace browser accepts file, HTTP, and HTTPS URLs.');
+        if (url.username || url.password) throw new Error('URLs with embedded credentials cannot be opened in the Workspace browser.');
+        openInWorkspaceBrowser(url.toString(), { navigate: (route) => router.push(route) });
+        return { output: { opened: url.toString(), workbench: 'Workspace Browser' } };
+      }
+      if (!path) throw new Error('Choose a project file or server URL to open.');
+      const root = attachedRoot(requestedRoot);
+      await workspaceRequest(`/api/workspace/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`, signal);
+      const url = browserAddress(path, root);
+      openInWorkspaceBrowser(url, { navigate: (route) => router.push(route) });
+      return { output: { opened: path, root, workbench: 'Workspace Browser' } };
     },
   };
   const createProject: AgentTool<{ name: string; base?: string }> = {
     name: 'workspace_create_project', risk: 'write',
-    description: 'Create a new project folder in Downloads or Documents, attach it to the Workspace, and make it the active project. Use this before writing a project when no folder is open; do not ask the user to open a folder manually.',
+    description: 'Create a new project folder in Downloads or Documents, attach it to the Workspace, and make it the active project. Use this only when the requested project does not already exist in workspaceProjects and no matching attached project is open; otherwise continue in the existing folder. Do not ask the user to open a folder manually.',
     input: z.object({ name: z.string().trim().min(1).max(80), base: z.string().trim().max(4096).optional() }),
     preview: ({ name }) => `Create Workspace project folder ${name}`,
     run: async ({ name, base }, { signal }) => {
+      const state = useUiStore.getState();
+      const projectFolder = state.workspaceFolders.length === 0 && !state.openedFolder && !openedFolder && projectPath ? { path: projectPath, name: projectName || projectPath.split(/[\\/]/).pop() || 'Project' } : null;
+      const attached = attachedProjectByName(workspaceProjectRoots(state.openedFolder, projectFolder, state.workspaceFolders), name);
+      if (attached) {
+        state.openFolder(attached);
+        return { output: { created: false, reused: true, path: attached.path, activeProject: attached.name, next: 'The requested project already exists and is active. Write and preview files in this folder; do not create another project.' } };
+      }
       const data = await workspaceRequest<{ path: string; name: string }>('/api/workspace/project', signal, { method: 'POST', body: JSON.stringify({ name, base }) });
       useUiStore.getState().openFolder({ path: data.path, name: data.name });
-      return { output: { created: true, path: data.path, activeProject: data.name, next: 'Write files with workspace_write_file, then call app_open_workbench with workbench="workspace" so the user can see and run the project in Code Workspace.' } };
+      return { output: { created: true, path: data.path, activeProject: data.name, next: 'Write the requested files in this new folder using the shared Workspace tools. After the deliverable exists, open its preview with app_open_browser.' } };
     },
+  };
+  const exportDesignImages: AgentTool = {
+    name: 'design_export_images', risk: 'write',
+    description: 'Export embedded image assets from the currently open Design Studio document into the active attached Workspace project. Use after workspace_create_project when building a project from a Figma design. Defaults to the current design page and assets/; accepts a frameName to export only that frame. Saves original image bytes, not screenshots.',
+    input: designExportImagesInput,
+    preview: ({ frameName, folder }) => `Export Figma image assets${frameName ? ` from ${frameName}` : ''} to ${folder || 'assets'}/`,
+    run: async (input, context) => exportActiveDesignImages(input, context),
   };
   const listFiles: AgentTool<{ depth?: number; root?: string }> = {
     name: 'workspace_list_files', risk: 'read',
@@ -71,7 +134,9 @@ export function GlobalAgent() {
     input: z.object({ depth: z.number().int().min(1).max(12).optional(), root: z.string().trim().max(4096).optional() }),
     run: async ({ depth, root: requestedRoot }, { signal }) => {
       const root = attachedRoot(requestedRoot);
-      return { output: await workspaceRequest(`/api/workspace/tree?path=${encodeURIComponent(root)}&depth=${depth ?? 8}`, signal) };
+      const files = await workspaceRequest<unknown>(`/api/workspace/tree?path=${encodeURIComponent(root)}&depth=${depth ?? 8}`, signal);
+      const empty = Array.isArray(files) ? files.length === 0 : Boolean(files && typeof files === 'object' && 'children' in files && Array.isArray((files as { children?: unknown[] }).children) && (files as { children: unknown[] }).children.length === 0);
+      return { output: { projectRoot: root, files, empty, ...(empty ? { next: 'This project folder is empty. Create the requested deliverable with workspace_write_file; do not repeat this listing.' } : {}) } };
     },
   };
   const readFile: AgentTool<{ path: string; root?: string }> = {
@@ -90,10 +155,107 @@ export function GlobalAgent() {
     preview: ({ path: filePath }) => `Write ${filePath} in the open Workspace project`,
     run: async ({ path: filePath, content, root: requestedRoot }, { signal }) => {
       const root = attachedRoot(requestedRoot);
-      return { output: await workspaceRequest('/api/workspace/file', signal, { method: 'PUT', body: JSON.stringify({ root, path: filePath, content }) }) };
+      const beforeResponse = await fetch(`/api/workspace/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(filePath)}`, {
+        signal, headers: { 'X-VibeForge-Client': 'workbench' },
+      });
+      let before: string | null = null;
+      if (beforeResponse.ok) {
+        const existing = await beforeResponse.json() as { content?: string };
+        before = typeof existing.content === 'string' ? existing.content : '';
+      } else if (beforeResponse.status !== 404) {
+        const detail = await beforeResponse.json().catch(() => ({})) as { error?: string };
+        throw new Error(detail.error ?? `Could not read the existing file (${beforeResponse.status}).`);
+      }
+      const path = `${root.replace(/[\\/]+$/, '')}${root.includes('\\') ? '\\' : '/'}${filePath.replace(/^[\\/]+/, '')}`;
+      const current = useWorkspaceStore.getState().openFiles.find((file) => file.path.replaceAll('\\', '/').toLowerCase() === path.replaceAll('\\', '/').toLowerCase());
+      if (current?.isDirty) throw new Error(`Save or close the unsaved editor changes in ${filePath} before the agent replaces it.`);
+      const formattedExtensions = new Set(['.html', '.css', '.scss', '.js', '.jsx', '.ts', '.tsx', '.json', '.jsonc', '.md', '.mdx', '.yaml', '.yml', '.graphql']);
+      const extension = filePath.match(/\.[^.\\/]+$/)?.[0]?.toLowerCase();
+      let outputContent = content;
+      if (extension && formattedExtensions.has(extension)) {
+        const formatted = await fetch('/api/workspace/format', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: filePath, content }),
+          signal,
+        });
+        const result = await formatted.json().catch(() => ({})) as { content?: string; error?: string };
+        if (!formatted.ok || typeof result.content !== 'string') throw new Error(result.error || `Prettier could not format ${filePath}.`);
+        outputContent = result.content;
+      }
+      if (before === outputContent) {
+        useWorkspaceStore.getState().openFile(path, filePath.split(/[\\/]/).pop() || 'file', outputContent);
+        await queryClient.invalidateQueries({ queryKey: ['workspace-tree'] });
+        router.push('/workspace');
+        return { output: { changed: false, path, next: 'The file already matched the requested content; it was opened in Code Workspace.' } };
+      }
+      await workspaceRequest('/api/workspace/file', signal, { method: 'PUT', body: JSON.stringify({ root, path: filePath, content: outputContent }) });
+      await queryClient.invalidateQueries({ queryKey: ['workspace-tree'] });
+      const state = useUiStore.getState();
+      const folder = state.workspaceFolders.find((item) => item.path === root) || (state.openedFolder?.path === root ? state.openedFolder : null);
+      if (folder && state.openedFolder?.path !== root) state.openFolder(folder);
+      useWorkspaceStore.getState().recordAgentToolChange({ id: crypto.randomUUID(), root, path, before, after: outputContent });
+      router.push('/workspace');
+      return { output: { changed: true, path, next: 'Opened the edited file in Code Workspace with a before/after diff for review.' } };
     },
   };
-  useAgentWorkbench('global', { label: 'VibeForge', context: () => ({ openProject: useUiStore.getState().openedFolder?.path || openedFolder || null, workspaceProjects: useUiStore.getState().workspaceFolders.map((folder) => ({ name: folder.name, path: folder.path })), note: 'Global tools can hand work between workbenches and access any attached Workspace root. Use app_open_workbench for the next area when the user asks for a cross-area workflow.' }), tools: [open, createProject, listFiles, readFile, writeFile] });
+  const editFile: AgentTool<{ path: string; old_text: string; new_text: string; replace_all?: boolean; root?: string }> = {
+    name: 'workspace_edit_file', risk: 'write',
+    description: 'Edit part of an existing text file in the open Workspace project by replacing an exact snippet. The rest of the file is preserved. Use a unique snippet; set replace_all only when every match should change.',
+    input: z.object({
+      path: z.string().trim().min(1).max(4096),
+      old_text: z.string().min(1).max(1_000_000),
+      new_text: z.string().max(1_000_000),
+      replace_all: z.boolean().optional(),
+      root: z.string().trim().max(4096).optional(),
+    }),
+    preview: ({ path: filePath }) => `Edit part of ${filePath} in the open Workspace project`,
+    run: async ({ path: filePath, old_text, new_text, replace_all = false, root: requestedRoot }, { signal }) => {
+      const root = attachedRoot(requestedRoot);
+      const response = await fetch(`/api/workspace/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(filePath)}`, {
+        signal, headers: { 'X-VibeForge-Client': 'workbench' },
+      });
+      const existing = await response.json().catch(() => ({})) as { content?: string; isBinary?: boolean; error?: string };
+      if (!response.ok) throw new Error(existing.error ?? `Could not read ${filePath} (${response.status}).`);
+      if (existing.isBinary || typeof existing.content !== 'string') throw new Error(`${filePath} is not a text file and cannot be edited as source.`);
+
+      const path = `${root.replace(/[\\/]+$/, '')}${root.includes('\\') ? '\\' : '/'}${filePath.replace(/^[\\/]+/, '')}`;
+      const current = useWorkspaceStore.getState().openFiles.find((file) => file.path.replaceAll('\\', '/').toLowerCase() === path.replaceAll('\\', '/').toLowerCase());
+      if (current?.isDirty) throw new Error(`Save or close the unsaved editor changes in ${filePath} before the agent edits it.`);
+
+      const edit = replaceWorkspaceText(existing.content, old_text, new_text, replace_all);
+      const formattedExtensions = new Set(['.html', '.css', '.scss', '.js', '.jsx', '.ts', '.tsx', '.json', '.jsonc', '.md', '.mdx', '.yaml', '.yml', '.graphql']);
+      const extension = filePath.match(/\.[^.\\/]+$/)?.[0]?.toLowerCase();
+      let outputContent = edit.content;
+      if (extension && formattedExtensions.has(extension)) {
+        const formatted = await fetch('/api/workspace/format', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: filePath, content: edit.content }), signal,
+        });
+        const result = await formatted.json().catch(() => ({})) as { content?: string; error?: string };
+        if (!formatted.ok || typeof result.content !== 'string') throw new Error(result.error || `Prettier could not format ${filePath}.`);
+        outputContent = result.content;
+      }
+
+      await workspaceRequest('/api/workspace/file', signal, { method: 'PATCH', body: JSON.stringify({
+        action: 'edit-content', root, path: filePath, expectedContent: existing.content, content: outputContent,
+      }) });
+      await queryClient.invalidateQueries({ queryKey: ['workspace-tree'] });
+      const state = useUiStore.getState();
+      const folder = state.workspaceFolders.find((item) => item.path === root) || (state.openedFolder?.path === root ? state.openedFolder : null);
+      if (folder && state.openedFolder?.path !== root) state.openFolder(folder);
+      useWorkspaceStore.getState().recordAgentToolChange({ id: crypto.randomUUID(), root, path, before: existing.content, after: outputContent });
+      router.push('/workspace');
+      return { output: { changed: true, path, matches: edit.matches, next: 'Edited only the requested snippet, preserved the surrounding file, formatted it, and opened the before/after diff in Code Workspace.' } };
+    },
+  };
+  useAgentWorkbench('global', { label: 'VibeForge', context: () => {
+    const state = useUiStore.getState();
+    const activePath = state.openedFolder?.path || openedFolder || state.workspaceFolders[0]?.path || projectPath || null;
+    const persistedProject = !state.openedFolder && !openedFolder && state.workspaceFolders.length === 0 && projectPath ? { name: projectName || projectPath.split(/[\\/]/).pop() || 'Project', path: projectPath } : null;
+    const projects = workspaceProjectRoots(state.openedFolder, persistedProject, state.workspaceFolders);
+    return { activeWorkbench: workbenchFor(window.location.pathname)?.id ?? null, openProject: activePath, workspaceProjects: projects, designImageExportAvailable: hasDesignImageExporter(), note: 'The Workspace browser accepts any file:/// URL or HTTP(S) web URL. For a local static HTML file, open its file:/// URL directly; do not start a server. For an attached project, app_open_browser path is also available. For framework projects, inspect package.json, start the server only when its documented dev script is needed, and open the resulting HTTP(S) URL. workspace_create_project is available from every workbench and creates/attaches the requested folder without asking the user to open it manually. When continuing a Figma-to-code request, use design_export_images after project creation to save real embedded assets into that project; it remains available after opening Workspace. Use app_open_workbench only when the requested next area is different from activeWorkbench; otherwise use the tools available here.' };
+  }, tools: [open, openBrowser, createProject, exportDesignImages, listFiles, readFile, writeFile, editFile] });
   return null;
 }
 

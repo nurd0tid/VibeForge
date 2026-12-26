@@ -34,6 +34,16 @@ export type BuiltRequest = { protocol: WireProtocol; url: string; headers: Recor
 const trimSlash = (value: string) => value.replace(/\/+$/, '');
 const dataUrl = (attachment: ChatAttachment) => `data:${attachment.mimeType};base64,${attachment.data}`;
 
+/** Some custom OpenAI-compatible endpoints reject function descriptions over 600 chars. */
+export function customProviderToolDescription(description: string, max = 600) {
+  if (description.length <= max) return description;
+  const firstSentenceEnd = description.search(/[.!?](?:\s|$)/);
+  if (firstSentenceEnd >= 0 && firstSentenceEnd + 1 <= max) return description.slice(0, firstSentenceEnd + 1);
+  const prefix = description.slice(0, max - 1);
+  const wordEnd = prefix.lastIndexOf(' ');
+  return `${prefix.slice(0, wordEnd > max * 0.6 ? wordEnd : prefix.length).trimEnd()}…`;
+}
+
 function openAiContent(message: TurnMessage) {
   const attachments = message.attachments ?? [];
   if (!attachments.length) return message.content;
@@ -139,7 +149,7 @@ export function buildTurnRequest(turn: TurnRequest): BuiltRequest {
       type: 'function',
       function: {
         name: tool.name,
-        description: tool.description,
+        description: turn.family === 'custom' ? customProviderToolDescription(tool.description) : tool.description,
         parameters: tool.schema,
       },
     }));

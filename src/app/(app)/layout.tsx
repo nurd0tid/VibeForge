@@ -50,7 +50,7 @@ export default function AppLayout({
       )}
       <div data-app-shell className="flex min-h-0 flex-1 overflow-clip">
         {(!fullWindow || workspaceHome || appNavigationOpen) && <Sidebar onDismiss={fullWindow && !workspaceHome ? () => setAppNavigationOpen(false) : undefined} />}
-        <main className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${fullWindow ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+        <main data-app-main className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${fullWindow ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           {children}
         </main>
         {/* Track E: the contextual agent dock (a side panel when open, a launcher when collapsed). */}

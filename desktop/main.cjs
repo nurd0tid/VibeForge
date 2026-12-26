@@ -14,6 +14,7 @@ const { makeFlutterDevices } = require('./flutter-devices.cjs');
 const { makeApiWorkbench } = require('./api-workbench.cjs');
 const { makeServerSecretKey } = require('./server-secret-key.cjs');
 const { makeFlutterWebPreview, partition: flutterPreviewPartition } = require('./flutter-web-preview.cjs');
+const { workspaceGuestUrl } = require('./workspace-browser-url.cjs');
 
 let port = 3456;
 
@@ -528,15 +529,6 @@ function externalUrl(url) {
 }
 
 /** Workspace browser pages: http(s) only, and never this app's own local server. */
-function workspaceGuestUrl(url) {
-  try {
-    const next = new URL(url);
-    return (next.protocol === 'http:' || next.protocol === 'https:') && next.origin !== new URL(pageUrl('/')).origin;
-  } catch {
-    return false;
-  }
-}
-
 let workspaceGuestSessionReady = false;
 function hardenWorkspaceGuestSession() {
   if (workspaceGuestSessionReady) return;
@@ -579,7 +571,9 @@ function createWindow() {
   let previewSession;
   mainWindow.webContents.on('will-attach-webview', (event, preferences, params) => {
     const flutterGuest = params.partition === flutterPreviewPartition && flutterWebPreview.ownsUrl(params.src);
-    const workspaceGuest = params.partition === 'persist:vibeforge-preview' && workspaceGuestUrl(params.src);
+    const appUrl = mainWindow.webContents.getURL();
+    // A blank guest is attached first so the renderer can install load/error listeners before navigation starts.
+    const workspaceGuest = params.partition === 'persist:vibeforge-preview' && workspaceGuestUrl(params.src || 'about:blank', appUrl);
     if (!flutterGuest && !workspaceGuest) {
       event.preventDefault();
       return;
@@ -599,9 +593,10 @@ function createWindow() {
 
   mainWindow.webContents.on('did-attach-webview', (_event, guest) => {
     if (guest.session === session.fromPartition('persist:vibeforge-preview')) {
-      // P0-SEC-0001: the Workspace browser stays on ordinary web pages: no file:, no VibeForge's own local server
-      // (whose workbench API it could otherwise call same-origin), no popups, no device permissions.
-      const requireWebUrl = (event, url) => { if (!workspaceGuestUrl(event.url ?? url)) event.preventDefault(); };
+      // The Workspace browser may open ordinary web pages and user-selected local files. Keep the app's own local
+      // origin blocked (it exposes workbench APIs); the guest has no Node, preload, popups, or device permissions.
+      const appUrl = mainWindow.webContents.getURL();
+      const requireWebUrl = (event, url) => { if (!workspaceGuestUrl(event.url ?? url, appUrl)) event.preventDefault(); };
       guest.setWindowOpenHandler(() => ({ action: 'deny' }));
       guest.on('will-navigate', requireWebUrl);
       guest.on('will-redirect', requireWebUrl);

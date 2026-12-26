@@ -628,7 +628,8 @@ export default function WorkspacePage() {
   const [selectedModelId] = useState<string>('');
 
   const { data: providersData } = useQuery<Provider[]>({
-    queryKey: ['providers'],
+    // Several other screens cache the raw paginated response under ['providers'].
+    queryKey: ['providers', 'all'],
     enabled: !!projectPath,
     queryFn: ({ signal }) => fetchAllApiPages<Provider>('/api/providers', signal),
   });

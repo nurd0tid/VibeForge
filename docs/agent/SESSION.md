@@ -4,6 +4,12 @@ History only. The current state and next work are in [NEXT_ACTION.md](NEXT_ACTIO
 
 This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
 
+### 26 December 2026 — Provider cache shape crash in AgentDock
+
+- The desktop renderer showed a full-page load failure on `/design`. Electron DevTools captured `TypeError: en.filter is not a function` in `AgentDock`; its provider query expected a flattened array while other screens cached the paginated `{ list, pageInfo }` response under the same React Query key (`['providers']`).
+- AgentDock and Workspace now store the flattened all-pages array under `['providers', 'all']`. Existing invalidations of `['providers']` still invalidate both keys by prefix.
+- Verification: `pnpm run typecheck` passed, targeted ESLint passed for both changed files, and `git diff --check` passed. Desktop development opened `/workspace` with the change loaded. The old packaged app was the failing build.
+
 ### 26 December 2026 — Keep generated handoff text out of the chat
 
 - A workbench transition passed the model-generated `app_open_workbench.instruction` back as a new user message. This made an English implementation note visible as if the owner had typed it and allowed it to compete with the actual request.

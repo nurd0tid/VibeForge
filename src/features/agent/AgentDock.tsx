@@ -238,7 +238,9 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     if (handedOver) for (const attachment of useAttachmentHandoff.getState().take(workbench.id)) addAttachment(attachment);
   }, [handedOver, workbench.id, addAttachment]);
   const providers = useQuery<Provider[]>({
-    queryKey: ['providers'],
+    // Other screens cache the raw { list, pageInfo } response under ['providers']; keep
+    // this flattened, all-pages array in a distinct cache entry to avoid shape collisions.
+    queryKey: ['providers', 'all'],
     queryFn: ({ signal }) => fetchAllApiPages<Provider>('/api/providers', signal),
   });
   const all = useMemo(() => providers.data ?? [], [providers.data]);

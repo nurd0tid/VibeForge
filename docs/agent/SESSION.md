@@ -9,7 +9,7 @@ This file tracks the current development phase, recent changes, and active block
 - Preserved the actual user prompt and complete shared AgentDock wire history during workbench handoffs. Provider approval is recorded per provider; denied sharing withholds protected context without deleting the user's current prompt.
 - Destination workbench tools now register before a handoff turn uses them. Flutter Builder exposes project creation even before a project is open. The E2E fixture now detects the real post-handoff phase and checks produced Flutter content.
 - Removed the remaining 600-character test assertion on a workbench tool description. Interactive prompts, tool descriptions, and results are passed without application-side length truncation; provider-side validation errors are shown as errors. Configured unattended task-run budgets remain isolated from interactive chat.
-- Verification: Electron AgentDock E2E 23/23 journeys; multimodal E2E 8/8; `pnpm test` 794 total (778 passed, 0 failed, 16 skipped); typecheck passed; lint passed with 7 warnings in unrelated files. Release 0.1.30 still requires the production build and successful GitHub Actions packaging before publication is considered complete.
+- Verification: Electron AgentDock E2E 23/23 journeys; multimodal E2E 8/8; `pnpm test` 794 total (778 passed, 0 failed, 16 skipped); typecheck passed; lint passed with 7 warnings, including an existing React effect warning in AgentDock. Release 0.1.30 still requires the production build and successful GitHub Actions packaging before publication is considered complete.
 
 ### 26 December 2026 — Preserve user prompts and canonical agent context
 

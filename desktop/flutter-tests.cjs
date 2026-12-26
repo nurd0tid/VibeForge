@@ -7,9 +7,8 @@ const path = require('node:path');
 const { environmentDefines } = require('./flutter-environments.cjs');
 const { projectEnvironment, stopProcessTree } = require('./flutter-web-preview.cjs');
 
-const testFile = /^test\/vibeforge\/[a-z0-9_]{1,80}_test\.dart$/;
+const testFile = /^test\/vibeforge\/[a-z0-9_]+_test\.dart$/;
 const resultFile = path.join('.vibeforge', 'builder', 'test-results.json');
-const maximumLogs = 200;
 
 /** One line of --machine output, added to the results by file. */
 function readEvent(line, run) {
@@ -22,7 +21,7 @@ function readEvent(line, run) {
   if (event.type === 'print') {
     // The framework prints the failure of a widget test; the error event only says that there was one.
     const test = run.tests.get(event.testID);
-    if (test) test.printed = `${test.printed ?? ''}${event.message}\n`.slice(0, 20_000);
+    if (test) test.printed = `${test.printed ?? ''}${event.message}\n`;
   }
   if (event.type === 'testDone') {
     const test = run.tests.get(event.testID);
@@ -38,10 +37,10 @@ function readEvent(line, run) {
 function failure(test) {
   const printed = test.printed ?? '';
   const start = printed.search(/The following [^\n]* (?:was thrown|running a test)[^\n]*:\n/);
-  if (start < 0) return (test.errors.join('\n') || printed || 'The test failed.').trim().slice(0, 4000);
+  if (start < 0) return (test.errors.join('\n') || printed || 'The test failed.').trim();
   const body = printed.slice(printed.indexOf('\n', start) + 1);
   const end = body.search(/\n(?:When the exception was thrown|The relevant error-causing|The test description|This was caught|═{5})/);
-  return (end < 0 ? body : body.slice(0, end)).trim().slice(0, 4000);
+  return (end < 0 ? body : body.slice(0, end)).trim();
 }
 
 function makeFlutterTests({ resolveSdk, launch = spawn } = {}) {
@@ -76,11 +75,10 @@ function makeFlutterTests({ resolveSdk, launch = spawn } = {}) {
           let pending = '';
           const add = (line) => {
             if (!line.trim() || readEvent(line, run) || /^\[\{"event":/.test(line)) return;
-            run.logs.push(line.slice(0, 2000));
-            if (run.logs.length > maximumLogs) run.logs.shift();
+            run.logs.push(line);
           };
           stream.setEncoding('utf8');
-          stream.on('data', (chunk) => { const lines = (pending + chunk).split('\n'); pending = lines.pop().slice(-1024 * 1024); lines.forEach(add); });
+          stream.on('data', (chunk) => { const lines = (pending + chunk).split('\n'); pending = lines.pop(); lines.forEach(add); });
           stream.once('end', () => add(pending));
         }
         child.once('error', reject);
@@ -111,7 +109,7 @@ function makeFlutterTests({ resolveSdk, launch = spawn } = {}) {
       }
       if (request.action !== 'runTests') return status(root);
       const files = request.files;
-      if (!Array.isArray(files) || !files.length || files.length > 100 || !files.every((file) => typeof file === 'string' && testFile.test(file))) throw new Error('Choose a test to run.');
+      if (!Array.isArray(files) || !files.length || !files.every((file) => typeof file === 'string' && testFile.test(file))) throw new Error('Choose a test to run.');
       if (run?.state === 'running') throw new Error('Tests are running. Wait for them or stop them.');
       for (const file of files) if (!(await fs.lstat(path.join(root, file)).catch(() => null))?.isFile()) throw new Error(`${file} is not there. Generate Dart first.`);
       const next = { state: 'running', files: [...new Set(files)], results: {}, suites: new Map(), tests: new Map(), logs: [] };

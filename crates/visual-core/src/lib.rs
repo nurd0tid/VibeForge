@@ -12,8 +12,6 @@ use operations::Operation;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-pub const MAX_REQUEST_BYTES: usize = 10 * 1024 * 1024;
-const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
 pub const PROTOCOL_VERSION: u32 = 1;
 
 type Result<T> = std::result::Result<T, CoreError>;
@@ -123,12 +121,6 @@ pub fn handle_request(input: &[u8]) -> Vec<u8> {
 }
 
 fn handle(input: &[u8]) -> Result<Vec<u8>> {
-    if input.len() > MAX_REQUEST_BYTES {
-        return Err(CoreError::new(
-            "requestTooLarge",
-            "The visual engine request exceeds 10 MiB.",
-        ));
-    }
     let header: ProtocolHeader = serde_json::from_slice(input).map_err(malformed)?;
     if header.protocol_version != PROTOCOL_VERSION {
         return Err(CoreError::new(
@@ -227,7 +219,6 @@ fn handle(input: &[u8]) -> Result<Vec<u8>> {
         return encode(&Hit { ok: true, hit_id });
     }
     let document_json = serde_json::to_string(&document).map_err(serialization_failed)?;
-    check_document_size(document_json.len())?;
     let canonical = RawValue::from_string(document_json).map_err(serialization_failed)?;
     encode(&Success {
         ok: true,
@@ -248,7 +239,6 @@ fn read_document(raw: Option<&RawValue>, json: Option<&str>) -> Result<Document>
             ))
         }
     };
-    check_document_size(source.len())?;
     #[derive(Deserialize)]
     struct Version {
         version: u32,
@@ -261,16 +251,6 @@ fn read_document(raw: Option<&RawValue>, json: Option<&str>) -> Result<Document>
         ));
     }
     serde_json::from_str(source).map_err(malformed_document)
-}
-
-fn check_document_size(bytes: usize) -> Result<()> {
-    if bytes > MAX_DOCUMENT_BYTES {
-        return Err(CoreError::new(
-            "documentTooLarge",
-            "The visual document exceeds 4 MiB.",
-        ));
-    }
-    Ok(())
 }
 
 fn encode(value: &impl Serialize) -> Result<Vec<u8>> {

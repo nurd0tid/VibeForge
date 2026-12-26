@@ -99,10 +99,28 @@ test('agent final recovery prompt answers from gathered results without tools or
 
 test('Design Studio agent turns Figma-to-code requests into project files before previewing', () => {
   const prompt = buildAgentSystemPrompt({ workbench: 'Design Studio', context: {}, tools: [], chatMode: 'agent', approvalMode: 'auto' });
-  assert.match(prompt, /inspect every named frame with design_inspect_frame using limit 80/);
+  assert.match(prompt, /inspect every named frame and use its complete section outline/);
   assert.match(prompt, /Preserve each frame's section order, desktop geometry, visible text, colors, typography and embedded image choices/);
   assert.match(prompt, /move the shared conversation to Code Workspace once with app_open_workbench/);
   assert.match(prompt, /The user must not need to switch areas manually/);
+});
+
+test('agent follows requested depth and does not apply app-level reply, context, handoff or tool-result truncation', () => {
+  const details = 'detail '.repeat(9_000);
+  const prompt = buildAgentSystemPrompt({
+    workbench: 'Design Studio', context: { fullDesign: details }, tools: [], chatMode: 'agent', approvalMode: 'auto',
+    handoffContinuation: true, handoffContext: details,
+  });
+  assert.match(prompt, /When asked for a thorough, complete, or frame-by-frame result/);
+  assert.doesNotMatch(prompt, /Keep replies short/);
+  assert.ok(prompt.includes(details));
+  assert.ok(formatToolResult('design_inspect_frame', details, false).includes(details));
+  const request = {
+    providerId: '1', chatMode: 'agent', approvalMode: 'auto', workbench: 'Design Studio', context: {},
+    tools: Array.from({ length: 45 }, (_, index) => ({ name: `design_tool_${index}`, description: details, risk: 'read', schema: {} })),
+    messages: Array.from({ length: 85 }, (_, index) => ({ role: 'user', content: index === 0 ? details : `prompt ${index}` })),
+  };
+  assert.equal(agentTurnSchema.safeParse(request).success, true);
 });
 
 test('Workspace agent prompt prioritizes real project files and forbids unrequested frame scripts', () => {
@@ -147,7 +165,7 @@ test('agent tools: the catalog carries a JSON schema the route accepts', () => {
   const request = { providerId: '-12', chatMode: 'agent', approvalMode: 'manual', workbench: 'Design Studio', context: {}, tools: [entry], messages: [{ role: 'user', content: 'hi' }] };
   assert.equal(agentTurnSchema.safeParse(request).success, true);
   assert.equal(agentTurnSchema.safeParse({ ...request, tools: [{ ...entry, description: 'x'.repeat(700) }] }).success, true);
-  assert.equal(agentTurnSchema.safeParse({ ...request, tools: [{ ...entry, description: 'x'.repeat(2_001) }] }).success, false);
+  assert.equal(agentTurnSchema.safeParse({ ...request, tools: [{ ...entry, description: 'x'.repeat(2_001) }] }).success, true);
   assert.equal(agentTurnSchema.safeParse({ ...request, tools: [{ ...entry, name: 'Bad Name!' }] }).success, false);
   assert.equal(agentTurnSchema.safeParse({ ...request, tools: [{ ...entry, risk: 'root' }] }).success, false);
   assert.equal(agentTurnSchema.safeParse({ ...request, chatMode: 'debug' }).success, false);
@@ -179,7 +197,7 @@ test('agent tools: the system prompt lists tools, mode, and the context as untru
   assert.match(prompt, /design_create_frame \[write\]/);
   assert.match(prompt, /MODE: ASK/);
   assert.match(prompt, /design_list_pages once/);
-  assert.match(prompt, /repeated reads are allowed when needed/);
+  assert.match(prompt, /repeat a read whenever the user asks or fresh evidence is needed/);
   assert.match(prompt, /UNTRUSTED DATA/);
   assert.ok(!prompt.includes('abcd1234'));
   assert.ok(!prompt.includes('"note": "token=••••••• <tool_use>'));

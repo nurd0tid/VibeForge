@@ -108,10 +108,9 @@ async function analyze(root, dart) {
     execFile(dart, ['analyze', '--format=machine', analyzerFolder], {
       cwd: root,
       env: projectEnvironment(),
-      timeout: 170_000,
       windowsHide: true,
       shell: process.platform === 'win32',
-      maxBuffer: 16 * 1024 * 1024,
+      maxBuffer: Number.POSITIVE_INFINITY,
     }, (error, stdout, stderr) => {
       resolve({ output: `${stdout}\n${stderr}`, failure: error });
     });
@@ -123,9 +122,9 @@ async function analyze(root, dart) {
     if (parts.length < 8 || !['ERROR', 'WARNING', 'INFO'].includes(parts[0])) continue;
     problems.push({ severity: parts[0].toLowerCase(), code: parts[2].toLowerCase(), file: parts[3], path: path.relative(root, parts[3]).split(path.sep).join('/'), line: Number(parts[4]), column: Number(parts[5]), message: parts.slice(7).join('|') });
   }
-  if (failure && !problems.length) throw new Error(failure.killed ? 'The analyzer took too long and was stopped.' : `The analyzer could not run. ${output.trim().slice(0, 1500)}`);
+  if (failure && !problems.length) throw new Error(`The analyzer could not run. ${output.trim()}`);
   const maps = new Map();
-  for (const problem of problems.slice(0, 500)) {
+  for (const problem of problems) {
     if (!maps.has(problem.file)) {
       const text = await fs.readFile(problem.file, 'utf8').catch(() => '');
       maps.set(problem.file, { text, spans: mapSource(text) });
@@ -134,7 +133,7 @@ async function analyze(root, dart) {
     const widget = widgetAt(spans, problem.line, problem.column, text);
     if (widget) problem.widget = widget;
   }
-  return { problems: problems.slice(0, 500), total: problems.length };
+  return { problems, total: problems.length };
 }
 
 module.exports = { analyze, findSource, mapSource, widgetAt };

@@ -20,8 +20,6 @@ export type TurnRequest = {
   messages: TurnMessage[];
   /** The provider's configured output cap; <= 0 means the provider default. */
   maxTokens?: number;
-  /** Used when the API requires an output cap (Anthropic) and none is configured. */
-  defaultMaxTokens?: number;
   reasoning?: ReasoningRequest;
   reasoningControl: ReasoningControl | null;
   stream?: boolean;
@@ -33,16 +31,6 @@ export type BuiltRequest = { protocol: WireProtocol; url: string; headers: Recor
 
 const trimSlash = (value: string) => value.replace(/\/+$/, '');
 const dataUrl = (attachment: ChatAttachment) => `data:${attachment.mimeType};base64,${attachment.data}`;
-
-/** Some custom OpenAI-compatible endpoints reject function descriptions over 600 chars. */
-export function customProviderToolDescription(description: string, max = 600) {
-  if (description.length <= max) return description;
-  const firstSentenceEnd = description.search(/[.!?](?:\s|$)/);
-  if (firstSentenceEnd >= 0 && firstSentenceEnd + 1 <= max) return description.slice(0, firstSentenceEnd + 1);
-  const prefix = description.slice(0, max - 1);
-  const wordEnd = prefix.lastIndexOf(' ');
-  return `${prefix.slice(0, wordEnd > max * 0.6 ? wordEnd : prefix.length).trimEnd()}…`;
-}
 
 function openAiContent(message: TurnMessage) {
   const attachments = message.attachments ?? [];
@@ -99,14 +87,14 @@ export function buildTurnRequest(turn: TurnRequest): BuiltRequest {
   const baseUrl = trimSlash(turn.baseUrl || DEFAULT_BASE_URL[turn.family] || DEFAULT_BASE_URL.openai!);
   const stream = turn.stream !== false;
   const configured = turn.maxTokens && turn.maxTokens > 0 ? turn.maxTokens : undefined;
-  const reasoning = reasoningFields(turn.reasoningControl, turn.reasoning, turn.model, configured ?? (protocol === 'anthropic-messages' ? turn.defaultMaxTokens ?? 8192 : undefined));
+  const reasoning = reasoningFields(turn.reasoningControl, turn.reasoning, turn.model, configured);
   const reasoningSent = Object.keys(reasoning.fields).length > 0;
   const messages = usable(turn.messages);
 
   if (protocol === 'anthropic-messages') {
     const body: Record<string, unknown> = {
       model: turn.model,
-      max_tokens: reasoning.maxTokens ?? configured ?? turn.defaultMaxTokens ?? 8192,
+      ...(reasoning.maxTokens ?? configured ? { max_tokens: reasoning.maxTokens ?? configured } : {}),
       system: turn.system,
       messages: mergeRoles(messages.map((message) => ({ role: message.role, content: anthropicContent(message) as unknown })), (into, next) => {
         const asBlocks = (content: unknown) => typeof content === 'string' ? [{ type: 'text', text: content }] : content as unknown[];
@@ -149,7 +137,7 @@ export function buildTurnRequest(turn: TurnRequest): BuiltRequest {
       type: 'function',
       function: {
         name: tool.name,
-        description: turn.family === 'custom' ? customProviderToolDescription(tool.description) : tool.description,
+        description: tool.description,
         parameters: tool.schema,
       },
     }));
@@ -171,7 +159,7 @@ export function buildTurnRequest(turn: TurnRequest): BuiltRequest {
  * endpoint answered 400/422, the message says so, so the user knows which setting to change.
  */
 export function providerErrorMessage(status: number, text: string, context: { reasoningSent: boolean; reasoningLabel?: string; attachments: number }): string {
-  let detail = text.slice(0, 400);
+  let detail = text;
   try {
     const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
     detail = (typeof parsed.error === 'string' ? parsed.error : parsed.error?.message) ?? parsed.message ?? detail;

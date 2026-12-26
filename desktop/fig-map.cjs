@@ -6,15 +6,6 @@
 const { createHash } = require('node:crypto');
 
 const IMPORTER = { name: 'vibeforge-fig-import', version: '1.0.0' };
-const MAX_NODES = 10_000;
-const MAX_TEXT_BYTES = 65_536;
-const MAX_RAW_NODE_BYTES = 4096;
-const MAX_RAW_TOTAL_BYTES = 1_200_000;
-const MAX_REPORT_ISSUES = 2000;
-const MAX_DOC_ISSUES = 400;
-// Real Figma photo fills can be larger than 8 MiB even when the .fig archive is within its 256 MiB limit.
-// Keep a per-image bound for hostile inputs while allowing common full-resolution photos through import.
-const MAX_IMAGE_BYTES = 24 * 1024 * 1024;
 
 // Properties an instance layer can override (must match crates/visual-core/src/components.rs PROPERTIES).
 const PROPERTIES = ['name', 'x', 'y', 'width', 'height', 'fill', 'text', 'assetId', 'visible', 'opacity', 'rotation', 'flipX', 'flipY',
@@ -99,14 +90,13 @@ function colorHex(color, opacity = 1) {
 }
 
 /** A JSON-safe copy of a Figma value: byte arrays become their length and digest prefix, big integers strings. */
-function jsonSafe(value, depth = 0) {
-  if (depth > 12) return '[nested]';
+function jsonSafe(value) {
   if (typeof value === 'bigint') return String(value);
   if (value instanceof Uint8Array) return { bytes: value.length, sha1: createHash('sha1').update(value).digest('hex') };
-  if (Array.isArray(value)) return value.slice(0, 200).map((item) => jsonSafe(item, depth + 1));
+  if (Array.isArray(value)) return value.map((item) => jsonSafe(item));
   if (value && typeof value === 'object') {
     const out = {};
-    for (const [key, item] of Object.entries(value)) out[key] = jsonSafe(item, depth + 1);
+    for (const [key, item] of Object.entries(value)) out[key] = jsonSafe(item);
     return out;
   }
   if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
@@ -115,15 +105,13 @@ function jsonSafe(value, depth = 0) {
 
 function cleanName(value, fallback) {
   const text = typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim() : '';
-  let name = text || fallback;
-  while (Buffer.byteLength(name) > 512) name = name.slice(0, -1);
-  return name;
+  return text || fallback;
 }
 
 function documentName(value) {
   const cleaned = String(value || '').normalize('NFC').replace(/\.fig$/i, '').replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim();
   const start = cleaned.replace(/^[^\p{L}\p{N}]+/u, '');
-  return (start || 'Imported design').slice(0, 64).trim() || 'Imported design';
+  return (start || 'Imported design').trim() || 'Imported design';
 }
 
 // ---------------------------------------------------------------- geometry
@@ -181,7 +169,6 @@ function parseVectorNetwork(bytes) {
   const vertexCount = view.readUInt32LE(0);
   const segmentCount = view.readUInt32LE(4);
   const regionCount = view.readUInt32LE(8);
-  if (vertexCount > 100_000 || segmentCount > 100_000 || regionCount > 10_000) return null;
   let offset = 12;
   const need = (bytesNeeded) => { if (offset + bytesNeeded > view.length) throw new Error('vector network truncated'); };
   const vertices = [];
@@ -429,7 +416,6 @@ function networkParts(network) {
     if (part.points.length < 2) { open.delete(first); continue; }
     parts.push(grow(part));
   }
-  if (parts.some((part) => part.points.length > 4096 || part.branches.length > 1024)) return null;
   return parts;
 }
 
@@ -530,16 +516,12 @@ function mapFigma(opened, source = {}) {
   const assets = new Map();
   const images = new Map();
   const missingImages = new Set();
-  let rawBytes = 0;
-  let rawDropped = 0;
   let muted = false;
   const report = (severity, code, message, node) => {
     if (muted) return;
     issueTotals[code] = (issueTotals[code] ?? 0) + 1;
     if (node) (node.keep ??= new Set()).add(code);
-    if (issues.length < MAX_REPORT_ISSUES) {
-      issues.push({ severity, code, message, ...(node ? { nodeId: node.id, sourceId: node.sourceId, name: node.name } : {}) });
-    }
+    issues.push({ severity, code, message, ...(node ? { nodeId: node.id, sourceId: node.sourceId, name: node.name } : {}) });
   };
 
   const nodes = new Map(); // vf id -> node record { node (serialisable), meta }
@@ -560,13 +542,13 @@ function mapFigma(opened, source = {}) {
       applyOnePaint(out, paints[paints.length - 1], kind, record);
       return;
     }
-    // A layer has one base color or gradient, then one image, then up to 16 colors and gradients above.
+    // Preserve every Figma paint in order around the primary image fill.
     const imageAt = paints.map((paint) => paint.type).lastIndexOf('IMAGE');
     const below = imageAt < 0 ? paints.slice(0, 1) : paints.slice(Math.max(0, imageAt - 1), imageAt + 1);
     const above = paints.slice(imageAt < 0 ? 1 : imageAt + 1);
-    if (imageAt > 1 || above.length > 16) report('approximated', 'fill.multiple', `${paints.length} fill layers; only one color or gradient can lie under an image and 16 above it. All fills were kept raw.`, record);
+    if (imageAt > 1) report('approximated', 'fill.multiple', `${paints.length} fill layers; the editable layer model has one base fill under the primary image. All fills are also kept raw.`, record);
     for (const paint of below) applyOnePaint(out, paint, kind, record);
-    const extras = above.slice(0, 16).flatMap((paint) => {
+    const extras = above.flatMap((paint) => {
       const one = { width: out.width, height: out.height };
       applyOnePaint(one, paint, kind, record);
       return one.gradient ? [{ gradient: one.gradient }] : one.fill ? [{ fill: one.fill }] : [];
@@ -580,7 +562,6 @@ function mapFigma(opened, source = {}) {
     if (typeof paint.type === 'string' && paint.type.startsWith('GRADIENT_')) {
       let stops = (paint.stops ?? []).map((stop) => ({ color: colorHex(stop.color, paint.opacity), position: Math.min(1, Math.max(0, finite(stop.position))) }))
         .sort((left, right) => left.position - right.position);
-      if (stops.length > 16) { report('approximated', 'fill.gradientStops', 'Gradient has more than 16 stops; extra stops were dropped from the editable gradient.', record); stops = stops.slice(0, 16); }
       if (stops.length === 1) stops = [stops[0], { ...stops[0], position: 1 }];
       if (stops.length < 2) return;
       const gradientHandles = () => {
@@ -651,7 +632,7 @@ function mapFigma(opened, source = {}) {
     let bytes = null;
     try { bytes = opened.readImage(hash); } catch { bytes = null; }
     const type = bytes && sniff(bytes);
-    if (!bytes || !type || bytes.length > MAX_IMAGE_BYTES) { assets.set(hash, null); return null; }
+    if (!bytes || !type) { assets.set(hash, null); return null; }
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     images.set(sha256, { sha256, mediaType: type, bytes });
     assets.set(hash, sha256);
@@ -669,7 +650,7 @@ function mapFigma(opened, source = {}) {
       out.stroke = colorHex(paint.stops[0].color, paint.opacity);
       report('approximated', 'stroke.paintType', `${paint.type} stroke shown as a solid color (its first color).`, record);
     } else { report('unsupported', 'stroke.paintType', `${paint.type} strokes are not supported yet.`, record); return; }
-    out.strokeWidth = Math.min(1000, weight);
+    out.strokeWidth = weight;
     const rawWeights = fig.borderStrokeWeights ?? fig.strokeWeights ?? (fig.borderTopWeight !== undefined || fig.borderRightWeight !== undefined || fig.borderBottomWeight !== undefined || fig.borderLeftWeight !== undefined
       ? { top: fig.borderTopWeight, right: fig.borderRightWeight, bottom: fig.borderBottomWeight, left: fig.borderLeftWeight }
       : null);
@@ -679,7 +660,7 @@ function mapFigma(opened, source = {}) {
         ? [rawWeights.top, rawWeights.right, rawWeights.bottom, rawWeights.left]
         : null;
     if (fig.borderStrokeWeightsIndependent && sideWeights?.length === 4 && sideWeights.every((value) => Number.isFinite(Number(value)))) {
-      out.strokeWeights = sideWeights.map((value) => Math.min(1000, Math.max(0, finite(value, weight))));
+      out.strokeWeights = sideWeights.map((value) => Math.max(0, finite(value, weight)));
       out.strokeWidth = Math.max(...out.strokeWeights);
     }
     if (fig.strokeAlign === 'INSIDE' || fig.strokeAlign === 'OUTSIDE') {
@@ -692,7 +673,7 @@ function mapFigma(opened, source = {}) {
     if (cap && kind !== 'text') out.strokeCap = cap;
     else if (fig.borderStrokeWeightsIndependent) report('approximated', 'stroke.independentWeights', 'Figma supplied independent border weights without readable side values; the uniform stroke weight is used.', record);
     if (Array.isArray(fig.dashPattern) && fig.dashPattern.length && kind !== 'group') {
-      const dash = fig.dashPattern.slice(0, 8).map((length) => Math.min(1000, Math.max(0.01, finite(length, 1))));
+    const dash = fig.dashPattern.map((length) => Math.max(0.01, finite(length, 1)));
       if (fig.dashPattern.some((length) => !(length > 0))) report('approximated', 'stroke.dashZero', 'Zero-length dashes are drawn as 0.01 px dashes.', record);
       out.dash = dash;
     }
@@ -705,16 +686,16 @@ function mapFigma(opened, source = {}) {
     const shadows = [];
     for (const effect of effects) {
       const inner = effect.type === 'INNER_SHADOW';
-      if ((effect.type === 'DROP_SHADOW' || (inner && !['line', 'text'].includes(kind))) && kind !== 'group' && shadows.length < 8) {
-        const spread = Math.max(-1000, Math.min(1000, round(finite(effect.spread))));
+      if ((effect.type === 'DROP_SHADOW' || (inner && !['line', 'text'].includes(kind))) && kind !== 'group') {
+        const spread = round(finite(effect.spread));
         shadows.push({
-          x: round(finite(effect.offset?.x)), y: round(finite(effect.offset?.y)), blur: Math.min(1000, Math.max(0, round(finite(effect.radius)))),
+          x: round(finite(effect.offset?.x)), y: round(finite(effect.offset?.y)), blur: Math.max(0, round(finite(effect.radius))),
           color: colorHex(effect.color) ?? '#00000040', ...(spread ? { spread } : {}), ...(inner ? { inner: true } : {}),
         });
       } else if (effect.type === 'FOREGROUND_BLUR' && kind !== 'group') {
-        out.blur = Math.min(1000, Math.max(0, round(finite(effect.radius))));
+        out.blur = Math.max(0, round(finite(effect.radius)));
       } else if (effect.type === 'BACKGROUND_BLUR' && !['group', 'line'].includes(kind)) {
-        out.backgroundBlur = Math.min(1000, Math.max(0, round(finite(effect.radius))));
+        out.backgroundBlur = Math.max(0, round(finite(effect.radius)));
       } else {
         report('unsupported', `effect.${String(effect.type).toLowerCase()}`, `${String(effect.type).replace('_', ' ').toLowerCase()} effect is not supported yet${kind === 'group' ? ' on groups' : ''}; kept raw.`, record);
       }
@@ -733,14 +714,10 @@ function mapFigma(opened, source = {}) {
   function applyText(out, fig, record) {
     const characters = String(fig.textData?.characters ?? '');
     let text = characters;
-    if (Buffer.byteLength(text) > MAX_TEXT_BYTES) {
-      while (Buffer.byteLength(text) > MAX_TEXT_BYTES) text = text.slice(0, -1024);
-      report('unsupported', 'text.tooLong', 'Text longer than 64 KB was truncated; the full text was kept raw.', record);
-    }
     out.text = text;
     const size = finite(fig.fontSize, 12);
-    out.fontSize = Math.min(1000, Math.max(1, size));
-    const family = String(fig.fontName?.family ?? '').replace(/[;{}"\\\u0000-\u001f]/g, '').trim().slice(0, 64);
+    out.fontSize = Math.max(0.01, size);
+    const family = String(fig.fontName?.family ?? '').replace(/[;{}"\\\u0000-\u001f]/g, '').trim();
     if (family) out.fontFamily = family;
     const style = fig.fontName?.style ?? 'Regular';
     out.fontWeight = fontWeight(style);
@@ -752,7 +729,7 @@ function mapFigma(opened, source = {}) {
     const lineHeight = fig.lineHeight;
     if (lineHeight && Number.isFinite(lineHeight.value)) {
       const px = lineHeight.units === 'PIXELS' ? lineHeight.value : lineHeight.units === 'PERCENT' ? (lineHeight.value / 100) * size : lineHeight.value * size;
-      if (px > 0 && px <= 1000) out.lineHeight = round(px);
+      if (px > 0) out.lineHeight = round(px);
     }
     const align = { LEFT: 'left', CENTER: 'center', RIGHT: 'right', JUSTIFIED: 'left' }[fig.textAlignHorizontal ?? 'LEFT'];
     if (align && align !== 'left') out.textAlign = align;
@@ -764,8 +741,8 @@ function mapFigma(opened, source = {}) {
       : spacing(fig.textTracking, size);
     const letterSpacing = tracking || spacing(fig.letterSpacing, size);
     const paragraphSpacing = finite(fig.paragraphSpacing);
-    if (paragraphSpacing > 0) out.paragraphSpacing = round(Math.min(1000, paragraphSpacing));
-    if (letterSpacing) out.letterSpacing = round(Math.max(-1000, Math.min(1000, letterSpacing)));
+    if (paragraphSpacing > 0) out.paragraphSpacing = round(paragraphSpacing);
+    if (letterSpacing) out.letterSpacing = round(letterSpacing);
     const textCase = { UPPER: 'upper', LOWER: 'lower', TITLE: 'title' }[fig.textCase];
     const textResize = { WIDTH_AND_HEIGHT: 'autoWidth', HEIGHT: 'autoHeight' }[fig.textAutoResize];
     if (textResize) out.textResize = textResize;
@@ -778,13 +755,12 @@ function mapFigma(opened, source = {}) {
     const points = Array.from(text);
     const ranges = [];
     let unit = 0;
-    let dropped = false;
     const styleAt = (id) => {
       const entry = id ? table.get(id) : undefined;
       const range = {};
       const entryStyle = entry?.fontName?.style;
       if (entry?.fontName?.family && entry.fontName.family !== fig.fontName?.family) {
-        const runFamily = String(entry.fontName.family).replace(/[;{}"\\\u0000-\u001f]/g, '').trim().slice(0, 64);
+        const runFamily = String(entry.fontName.family).replace(/[;{}"\\\u0000-\u001f]/g, '').trim();
         if (runFamily) {
           range.fontFamily = runFamily;
           if (!fonts.has(runFamily)) fonts.set(runFamily, { family: runFamily, styles: new Set(), layers: 0 });
@@ -794,7 +770,7 @@ function mapFigma(opened, source = {}) {
       if (entryStyle !== undefined && fontWeight(entryStyle) !== out.fontWeight) range.fontWeight = fontWeight(entryStyle);
       const runItalic = entryStyle !== undefined ? /italic|oblique/i.test(entryStyle) : italic;
       if (runItalic) range.italic = true;
-      const runSize = Number.isFinite(entry?.fontSize) ? Math.min(1000, Math.max(1, entry.fontSize)) : out.fontSize;
+      const runSize = Number.isFinite(entry?.fontSize) ? Math.max(0.01, entry.fontSize) : out.fontSize;
       if (runSize !== out.fontSize) range.fontSize = round(runSize);
       const paints = visiblePaints(entry?.fillPaints);
       if (paints.length && paints.at(-1).type === 'SOLID') range.fill = colorHex(paints.at(-1).color, paints.at(-1).opacity);
@@ -814,12 +790,10 @@ function mapFigma(opened, source = {}) {
       const key = JSON.stringify(range);
       const last = ranges.at(-1);
       if (last && last.end === index && last.key === key) last.end = index + 1;
-      else if (ranges.length < 1024) ranges.push({ start: index, end: index + 1, ...range, key });
-      else dropped = true;
+      else ranges.push({ start: index, end: index + 1, ...range, key });
     }
     for (const range of ranges) delete range.key;
     if (ranges.length) out.textRanges = ranges;
-    if (dropped) report('approximated', 'text.styleRuns', 'A text layer has more than 1024 styled runs; the rest use the base style.', record);
   }
 
   // ---- shared styles: named records off the canvas that layers refer to
@@ -867,7 +841,6 @@ function mapFigma(opened, source = {}) {
         } else reason = 'a style has no supported visible effects';
       }
       muted = false;
-      if (value && Object.keys(styles).length >= 500) { value = null; reason = 'a design holds up to 500 shared styles'; }
       if (value) styles[vfId(fig.guid)] = { name, value };
       else report('unsupported', 'style.unsupported', `Shared style "${name}" was not imported: ${reason}. Layers keep the look it gave them.`);
       for (const key of [gid(fig.guid), fig.key]) if (key) styleIds.set(key, value ? vfId(fig.guid) : null);
@@ -921,7 +894,7 @@ function mapFigma(opened, source = {}) {
   /** Whether a Figma grid behaves as equal columns filled row by row, judged by where Figma put its children. */
   function planGrid(fig) {
     const columns = trackCount(fig.gridColumns);
-    if (!columns || columns > 100) return { reason: 'its columns could not be read' };
+    if (!columns) return { reason: 'its columns could not be read' };
     const order = (tracks) => new Map([...(tracks?.entries ?? [])].sort((a, b) => (a.position < b.position ? -1 : 1)).map((entry, index) => [gid(entry.id), index]));
     const [rowAt, columnAt] = [order(fig.gridRows), order(fig.gridColumns)];
     const all = childrenOf.get(gid(fig.guid)) ?? [];
@@ -1022,16 +995,14 @@ function mapFigma(opened, source = {}) {
         raw[field] = jsonSafe(fig[field]);
         if (field === 'vectorData' && fig.vectorData?.vectorNetworkBlob !== undefined) {
           const bytes = blob(fig.vectorData.vectorNetworkBlob);
-          if (bytes && bytes.length <= 2048) raw.vectorNetworkBase64 = Buffer.from(bytes).toString('base64');
+          if (bytes) raw.vectorNetworkBase64 = Buffer.from(bytes).toString('base64');
         }
       }
     }
     for (const [key, value] of Object.entries(extra)) if (value !== undefined) raw[key] = jsonSafe(value);
     const figma = { id: gid(fig.guid), type: fig.type };
     if (Object.keys(raw).length) {
-      const text = JSON.stringify(raw);
-      if (text.length <= MAX_RAW_NODE_BYTES && rawBytes + text.length <= MAX_RAW_TOTAL_BYTES) { figma.raw = raw; rawBytes += text.length; }
-      else { figma.rawOmitted = Object.keys(raw); rawDropped++; }
+      figma.raw = raw;
     }
     out.extensions = { figma };
   }
@@ -1042,11 +1013,11 @@ function mapFigma(opened, source = {}) {
     const variant = {};
     for (const part of String(name ?? '').split(',')) {
       const [key, value, extra] = part.split('=').map((item) => item.trim());
-      const label = (text) => text && text.length <= 64 && !/[,=\u0000-\u001f]/.test(text);
+      const label = (text) => text && !/[,=\u0000-\u001f]/.test(text);
       if (extra !== undefined || !label(key) || !label(value) || key in variant) return null;
       variant[key] = value;
     }
-    return Object.keys(variant).length && Object.keys(variant).length <= 32 ? variant : null;
+    return Object.keys(variant).length ? variant : null;
   }
 
   /** A variant set: a state group whose layers are all main components with distinct values for the same properties. */
@@ -1184,10 +1155,10 @@ function mapFigma(opened, source = {}) {
       let evenOdd = false;
       for (const geometry of fig.fillGeometry ?? []) {
         for (const subpath of commandSubpaths(blob(geometry.commandsBlob))) {
-          if (subpath.points.length < 2 || contours.length >= 4096) continue;
+          if (subpath.points.length < 2) continue;
           if (geometry.windingRule === 'ODD') evenOdd = true;
           const clamp = (value, limit) => round(Math.min(limit, Math.max(0, value)));
-          contours.push(subpath.points.slice(0, 4096).map((point) => ({
+          contours.push(subpath.points.map((point) => ({
             x: clamp(point.x, width), y: clamp(point.y, height),
             ...(point.handleIn ? { handleIn: [round(point.handleIn[0]), round(point.handleIn[1])] } : {}),
             ...(point.handleOut ? { handleOut: [round(point.handleOut[0]), round(point.handleOut[1])] } : {}),
@@ -1228,7 +1199,7 @@ function mapFigma(opened, source = {}) {
       if (Number.isFinite(Number(fig.cornerSmoothing))) out.cornerSmoothing = Math.min(1, Math.max(0, Number(fig.cornerSmoothing)));
       if (fig.rectangleCornerRadiiIndependent) {
         const corners = [fig.rectangleTopLeftCornerRadius, fig.rectangleTopRightCornerRadius, fig.rectangleBottomRightCornerRadius, fig.rectangleBottomLeftCornerRadius].map((value) => finite(value, radius));
-        if (new Set(corners).size > 1) out.cornerRadii = corners.map((corner) => round(Math.min(Math.max(corner, 0), 10_000_000)));
+        if (new Set(corners).size > 1) out.cornerRadii = corners.map((corner) => round(Math.max(corner, 0)));
         radius = corners[0];
       }
       if (radius > 0 && !out.cornerRadii) out.cornerRadius = round(Math.min(radius, 10_000_000));
@@ -1236,7 +1207,7 @@ function mapFigma(opened, source = {}) {
       report('approximated', 'shape.cornerRadius', `Corner radius on ${out.kind} layers is not supported yet; kept raw.`, record);
     }
     if (out.kind === 'polygon' || out.kind === 'star') {
-      out.pointCount = Math.min(60, Math.max(3, Math.round(finite(fig.count, out.kind === 'star' ? 5 : 3))));
+      out.pointCount = Math.max(3, Math.round(finite(fig.count, out.kind === 'star' ? 5 : 3)));
       if (out.kind === 'star') out.innerRadius = Math.min(1, Math.max(0.01, round(finite(fig.starInnerScale, 0.38))));
     }
     if (out.kind === 'ellipse' && fig.arcData && (finite(fig.arcData.startingAngle) !== 0 || Math.abs(finite(fig.arcData.endingAngle, 2 * Math.PI) - 2 * Math.PI) > 1e-3 || finite(fig.arcData.innerRadius) > 0)) {
@@ -1257,10 +1228,10 @@ function mapFigma(opened, source = {}) {
     else if (horizontal !== 'min' || vertical !== 'min') out.constraints = { ...(horizontal !== 'min' ? { horizontal } : {}), ...(vertical !== 'min' ? { vertical } : {}) };
     if (['frame', 'component', 'instance', 'componentSet'].includes(out.kind) && Array.isArray(fig.layoutGrids)) {
       const grids = [];
-      for (const grid of fig.layoutGrids.slice(0, 32)) {
+      for (const grid of fig.layoutGrids) {
         const pattern = grid.pattern === 'GRID' ? 'grid' : grid.axis === 'Y' ? 'rows' : 'columns';
         const align = { MIN: 'min', CENTER: 'center', STRETCH: 'stretch', MAX: 'max' }[grid.type] ?? 'stretch';
-        const clamp = (value) => Math.min(10_000, Math.max(0, round(finite(value))));
+        const clamp = (value) => Math.max(0, round(finite(value)));
         if (finite(grid.offset) < 0) report('approximated', 'layout.gridOffset', `A layout grid offset of ${round(grid.offset)} px is shown as 0; negative offsets are not supported yet.`, record);
         const count = Number.isInteger(grid.numSections) && grid.numSections >= 1 && grid.numSections <= 1000 ? grid.numSections : undefined;
         grids.push({
@@ -1284,7 +1255,7 @@ function mapFigma(opened, source = {}) {
    * only where anchors lie outside it. Returns anchors relative to the box and the box offset in the original space.
    */
   function boxFor(subpath, width, height, tight) {
-    const points = subpath.points.slice(0, 4096);
+    const points = subpath.points;
     const branches = subpath.branches ?? [];
     const contours = subpath.contours ?? [];
     const all = [...points, ...contours.flat(), ...branches.flatMap((branch) => branch.points)];
@@ -1302,7 +1273,7 @@ function mapFigma(opened, source = {}) {
     const pair = ([x, y]) => [round(x), round(y)];
     return {
       points: points.map(shift), closed: subpath.closed, offsetX: minX, offsetY: minY, width: maxX - minX, height: maxY - minY, filled: subpath.filled, evenOdd: subpath.rule === 'ODD' && contours.length > 0,
-      contours: contours.map((contour) => contour.slice(0, 4096).map(shift)),
+      contours: contours.map((contour) => contour.map(shift)),
       branches: branches.map((branch) => ({
         from: branch.from, ...(branch.to === undefined ? {} : { to: branch.to }), points: branch.points.map(shift),
         ...(branch.fromHandle ? { fromHandle: pair(branch.fromHandle) } : {}), ...(branch.toHandle ? { toHandle: pair(branch.toHandle) } : {}),
@@ -1322,7 +1293,6 @@ function mapFigma(opened, source = {}) {
       if (subpaths.length) report('approximated', 'vector.fromGeometry', 'The vector network could not be read; the outline was rebuilt from the rendered fill geometry.', record);
       return subpaths;
     }
-    if (subpaths.some((subpath) => subpath.points.length > 4096)) report('approximated', 'vector.points', 'A vector path with more than 4096 anchors was shortened.', record);
     const scale = (point) => ({
       x: point.x * scaleX, y: point.y * scaleY,
       ...(point.handleIn ? { handleIn: [point.handleIn[0] * scaleX, point.handleIn[1] * scaleY] } : {}),
@@ -1386,7 +1356,7 @@ function mapFigma(opened, source = {}) {
 
   /** One box around several closed subpaths: the first is the path, the rest its contours. */
   function compoundBox(subpaths, width, height) {
-    const kept = subpaths.slice(0, 4097).map((subpath) => subpath.points.slice(0, 4096));
+    const kept = subpaths.map((subpath) => subpath.points);
     const all = kept.flat();
     const minX = Math.min(0, ...all.map((point) => point.x));
     const minY = Math.min(0, ...all.map((point) => point.y));
@@ -1417,9 +1387,6 @@ function mapFigma(opened, source = {}) {
   const counts = { figmaNodes: changes.length, pages: 0, layers: 0, components: 0, instances: 0, detachedInstances: 0, images: 0, textLayers: 0, vectors: 0 };
 
   function add(id, props, meta) {
-    if (nodes.size >= MAX_NODES) {
-      throw Object.assign(new Error(`This file has more than ${MAX_NODES.toLocaleString('en-US')} layers after expanding instances, the current Design Studio limit.`), { code: 'tooLarge' });
-    }
     if (nodes.has(id)) throw new Error(`Duplicate layer id ${id}`);
     nodes.set(id, { node: { ...props, children: [] }, meta });
   }
@@ -1757,8 +1724,8 @@ function mapFigma(opened, source = {}) {
   const collections = {};
   const variableMap = {};
   const variableIds = new Map();
-  for (const set of changes.filter((node) => node.type === 'VARIABLE_SET').slice(0, 256)) {
-    const modes = (set.variableSetModes ?? []).filter((mode) => mode?.id).slice(0, 40).map((mode, index) => ({ id: vfId(mode.id), name: String(mode.name || `Mode ${index + 1}`).slice(0, 64) }));
+  for (const set of changes.filter((node) => node.type === 'VARIABLE_SET')) {
+    const modes = (set.variableSetModes ?? []).filter((mode) => mode?.id).map((mode, index) => ({ id: vfId(mode.id), name: String(mode.name || `Mode ${index + 1}`) }));
     if (!modes.length) { report('unsupported', 'variables.collection', `Variable collection "${cleanName(set.name, 'Collection')}" has no modes and was not imported.`); continue; }
     collections[vfId(set.guid)] = { name: cleanName(set.name, 'Collection'), modes };
   }
@@ -1766,7 +1733,7 @@ function mapFigma(opened, source = {}) {
     if (!value) return undefined;
     if (kind === 'color' && value.colorValue) return colorHex(value.colorValue);
     if (kind === 'number' && Number.isFinite(value.floatValue)) return round(value.floatValue);
-    if (kind === 'string' && typeof value.textValue === 'string') return value.textValue.slice(0, 10_000);
+    if (kind === 'string' && typeof value.textValue === 'string') return value.textValue;
     if (kind === 'boolean' && typeof value.boolValue === 'boolean') return value.boolValue;
     return undefined;
   };
@@ -1804,7 +1771,7 @@ function mapFigma(opened, source = {}) {
     const figScopes = (variable.variableScopes ?? []).filter((scope) => scope !== 'ALL_SCOPES');
     const scopes = [...new Set(figScopes.flatMap((scope) => SCOPES[scope] ?? []))].filter((scope) => (SCOPE_KIND[scope] ?? 'number') === kind);
     if (figScopes.length && !scopes.length) report('approximated', 'variables.scope', `Variable "${cleanName(variable.name, 'Variable')}" scopes (${figScopes.join(', ').toLowerCase()}) have no VibeForge equivalent; it can bind to any ${kind} property.`);
-    variableMap[id] = { name: cleanName(variable.name, 'Variable').slice(0, 512), collectionId, kind, values, ...(scopes.length ? { scopes } : {}) };
+    variableMap[id] = { name: cleanName(variable.name, 'Variable'), collectionId, kind, values, ...(scopes.length ? { scopes } : {}) };
   }
   // Aliases of variables that were dropped, or of another type, fall back to the alias's own first literal.
   for (const variable of Object.values(variableMap)) {
@@ -1882,7 +1849,7 @@ function mapFigma(opened, source = {}) {
   const frameIds = new Set([...nodes].filter(([, record]) => ['frame', 'component', 'instance', 'section', 'componentSet', 'group'].includes(record.node.kind)).map(([id]) => id));
   const transitionOf = (action, record) => {
     const type = String(action.transitionType ?? 'INSTANT_TRANSITION');
-    const duration = Math.min(10_000, Math.max(0, Math.round(finite(action.transitionDuration, 0.3) * 1000)));
+    const duration = Math.max(0, Math.round(finite(action.transitionDuration, 0.3) * 1000));
     const easing = EASINGS[action.easingType ?? 'OUT_CUBIC'] ?? 'easeOut';
     if (action.easingType && !EASINGS[action.easingType]) report('approximated', 'prototype.easing', `Easing ${String(action.easingType).toLowerCase().replace(/_/g, ' ')} plays as ease out.`, record);
     if (type === 'INSTANT_TRANSITION') return undefined;
@@ -1945,18 +1912,18 @@ function mapFigma(opened, source = {}) {
     const interactions = (fig.prototypeInteractions ?? []).filter((interaction) => interaction && !interaction.isDeleted);
     if (!interactions.length && fig.transitionNodeID) interactions.push({ event: { interactionType: fig.interactionType ?? 'ON_CLICK', transitionTimeout: fig.transitionTimeout }, actions: [{ connectionType: 'INTERNAL_NODE', navigationType: 'NAVIGATE', transitionNodeID: fig.transitionNodeID, transitionType: fig.transitionType, transitionDuration: fig.transitionDuration, easingType: fig.easingType }] });
     const reactions = [];
-    for (const interaction of interactions.slice(0, 32)) {
+    for (const interaction of interactions) {
       const type = TRIGGERS[interaction.event?.interactionType ?? 'ON_CLICK'];
       if (!type) { report('unsupported', 'prototype.trigger', `Prototype trigger ${String(interaction.event?.interactionType).toLowerCase().replace(/_/g, ' ')} is not supported yet; kept raw.`, where); continue; }
       let trigger = { type };
-      if (type === 'afterDelay') trigger = { type, delay: Math.min(600_000, Math.max(0, Math.round(finite(interaction.event.transitionTimeout, 0.8) * 1000))) };
+      if (type === 'afterDelay') trigger = { type, delay: Math.max(0, Math.round(finite(interaction.event.transitionTimeout, 0.8) * 1000)) };
       if (type === 'key') {
         const code = interaction.event?.keyTrigger?.keyCodes?.[0];
         const key = KEYS[code] ?? (code >= 48 && code <= 90 ? String.fromCharCode(code).toLowerCase() : undefined);
         if (!key) { report('unsupported', 'prototype.key', 'A key trigger with this key is not supported yet; kept raw.', where); continue; }
         trigger = { type, key };
       }
-      const actions = (Array.isArray(interaction.actions) ? interaction.actions : [interaction.actions]).filter(Boolean).slice(0, 16).map((action) => actionOf(action, where)).filter(Boolean);
+      const actions = (Array.isArray(interaction.actions) ? interaction.actions : [interaction.actions]).filter(Boolean).map((action) => actionOf(action, where)).filter(Boolean);
       if (actions.length) reactions.push({ trigger, actions });
     }
     if (reactions.length) { record.node.reactions = reactions; reactionCount += reactions.length; }
@@ -1964,11 +1931,11 @@ function mapFigma(opened, source = {}) {
   for (const page of pages) {
     const flows = [];
     for (const fig of changes) {
-      if (!fig.prototypeStartingPoint || flows.length >= 64) continue;
+      if (!fig.prototypeStartingPoint) continue;
       const id = vfId(fig.guid);
       if (!nodes.has(id) || !frameIds.has(id)) continue;
       if (!page.children.includes(id)) continue;
-      flows.push({ id: `flow-${id}`.slice(0, 128), name: String(fig.prototypeStartingPoint.name || 'Flow').slice(0, 64), startId: id });
+      flows.push({ id: `flow-${id}`, name: String(fig.prototypeStartingPoint.name || 'Flow'), startId: id });
     }
     if (flows.length) page.flows = flows;
   }
@@ -1994,22 +1961,17 @@ function mapFigma(opened, source = {}) {
   counts.layers = nodes.size;
   counts.images = images.size;
   counts.styles = Object.keys(styles).length;
-  // Variables and other document records, kept raw (bounded) in the document's import record.
+  // Variables and other document records, kept raw in the document's import record.
   const records = [];
-  let recordBytes = 0;
   for (const node of changes) {
     if (!NOT_LAYERS.has(node.type)) continue;
     const entry = { id: gid(node.guid), type: node.type, name: cleanName(node.name, node.type), parent: gid(node.parentIndex?.guid) || null };
     for (const field of ['variableSetID', 'variableResolvedType', 'variableDataValues', 'variableScopes', 'variableSetModes']) if (node[field] !== undefined) entry[field] = jsonSafe(node[field]);
-    const size = JSON.stringify(entry).length;
-    if (recordBytes + size > 200_000) { report('info', 'variables.budget', 'Some variable values did not fit the import record; their names are listed in the report only.'); break; }
-    recordBytes += size;
     records.push(entry);
   }
   const skippedTypes = {};
   for (const node of changes) if (!['DOCUMENT', 'CANVAS'].includes(node.type) && !NOT_LAYERS.has(node.type) && !isStyle(node) && !nodes.has(vfId(node.guid))) skippedTypes[node.type] = (skippedTypes[node.type] ?? 0) + 1;
   for (const [type, count] of Object.entries(skippedTypes)) report('unsupported', 'node.notReached', `${count} ${type} node(s) are not attached to any page and were not imported.`);
-  if (rawDropped) report('info', 'raw.budget', `${rawDropped} layer(s) had more unsupported data than fits the design file; only the property names were kept.`);
   if (opened.rejected?.length) report('unsupported', 'archive.unsafeEntries', `${opened.rejected.length} archive entr${opened.rejected.length === 1 ? 'y has' : 'ies have'} unsafe names and were not read.`);
 
   const fontList = [...fonts.values()].map((font) => ({ family: font.family, styles: [...font.styles].sort(), layers: font.layers })).sort((a, b) => a.family.localeCompare(b.family));
@@ -2017,7 +1979,7 @@ function mapFigma(opened, source = {}) {
     importer: IMPORTER,
     source: {
       fileName: source.fileName ?? null, path: source.path ?? null, sha256: source.sha256 ?? null, byteLength: source.byteLength ?? null,
-      container: opened.container, formatVersion: opened.version, figmaFileName: typeof opened.meta?.file_name === 'string' ? opened.meta.file_name.slice(0, 200) : null,
+      container: opened.container, formatVersion: opened.version, figmaFileName: typeof opened.meta?.file_name === 'string' ? opened.meta.file_name : null,
     },
     importedAt: source.importedAt ?? new Date().toISOString(),
     counts,
@@ -2031,7 +1993,7 @@ function mapFigma(opened, source = {}) {
     ...(variableCount ? { variables: { collections, variables: variableMap } } : {}),
     ...(Object.keys(styles).length ? { styles } : {}),
     ...(images.size ? { assets: Object.fromEntries([...images.values()].map((image) => [image.sha256, { sha256: image.sha256, mediaType: image.mediaType, byteLength: image.bytes.length }])) } : {}),
-    extensions: { 'vibeforge.figImport': { ...summary, issues: issues.slice(0, MAX_DOC_ISSUES), issuesTruncated: issues.length > MAX_DOC_ISSUES, ...(records.length ? { records } : {}) } },
+    extensions: { 'vibeforge.figImport': { ...summary, issues, issuesTruncated: false, ...(records.length ? { records } : {}) } },
   };
   return { document, images: [...images.values()], report: { ...summary, name, issues, issuesTruncated: Object.values(issueTotals).reduce((sum, value) => sum + value, 0) > issues.length } };
 }

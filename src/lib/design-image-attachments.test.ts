@@ -13,12 +13,12 @@ test('design image attachments preserve small source image bytes and use the lay
   assert.equal(attachment.source, 'design');
 });
 
-test('oversized design images fail clearly when the runtime cannot resize them', async () => {
+test('large design images preserve original pixels without an app-imposed resize or size cap', async () => {
   const oversized = 'A'.repeat(7 * 1024 * 1024);
-  await assert.rejects(
-    designImageAttachment({ id: 'large', name: 'Large image', mediaType: 'image/png', data: oversized }),
-    /larger than the provider attachment limit/,
-  );
+  const attachment = await designImageAttachment({ id: 'large', name: 'Large image', mediaType: 'image/png', data: oversized });
+  assert.equal(attachment.data, oversized);
+  assert.equal(attachment.mimeType, 'image/png');
+  assert.equal(attachment.size, Math.floor(oversized.length * 3 / 4));
 });
 
 test('only the legacy implicit canvas capture is recognized for purge', () => {

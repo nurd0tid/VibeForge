@@ -12,7 +12,9 @@ import { browserAddress } from '@/lib/browser-address';
 import { openInWorkspaceBrowser } from '@/lib/open-in-browser';
 import { replaceWorkspaceText } from '@/lib/workspace-text-edit';
 import { useAgentWorkbench, type AgentTool } from '../registry';
+import { useAgentDock } from '../store';
 import { designExportImagesInput, exportActiveDesignImages, hasDesignImageExporter } from '../design-export-bridge';
+import { fetchAllApiPages } from '@/lib/api-pagination';
 
 async function api<T>(url: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, signal, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
@@ -56,7 +58,7 @@ export function GlobalAgent() {
   const open: AgentTool<{ workbench: string; instruction?: string }> = {
     name: 'app_open_workbench', risk: 'read',
     description: workbenchOpenToolDescription,
-    input: z.object({ workbench: z.preprocess((value) => typeof value === 'string' ? normalizeWorkbenchId(value) : value, z.enum(workbenchRoutes.map((entry) => entry.id) as [string, ...string[]])), instruction: z.string().trim().max(4000).optional() }),
+    input: z.object({ workbench: z.preprocess((value) => typeof value === 'string' ? normalizeWorkbenchId(value) : value, z.enum(workbenchRoutes.map((entry) => entry.id) as [string, ...string[]])), instruction: z.string().trim().optional() }),
     run: async ({ workbench, instruction }) => {
       const entry = workbenchRoutes.find((candidate) => candidate.id === workbench)!;
       const handoff = nextWorkbenchHandoff(window.location.pathname, workbench);
@@ -72,6 +74,7 @@ export function GlobalAgent() {
         params.set('agentPrompt', instruction);
         params.set('agentHandoffId', crypto.randomUUID());
         params.set('agentHandoffFrom', workbenchFor(window.location.pathname)?.id ?? '');
+        params.set('agentSessionId', useAgentDock.getState().activeSessionId);
       }
       const query = params.size ? `?${params.toString()}` : '';
       // Keep the shared AgentDock mounted while changing workbenches. Its session
@@ -85,7 +88,7 @@ export function GlobalAgent() {
   const openBrowser: AgentTool<{ path?: string; url?: string; root?: string }> = {
     name: 'app_open_browser', risk: 'read',
     description: 'Open any file:/// local URL or HTTP(S) website in the built-in browser. A path argument is limited to an attached Workspace project; a url argument can be any file:/// URL or web URL. For plain static HTML, open index.html directly and do not start a server. For a framework project inspect package.json, start its documented dev server only when needed, then open that server URL.',
-    input: z.object({ path: z.string().trim().min(1).max(4096).optional(), url: z.string().trim().url().max(4096).optional(), root: z.string().trim().max(4096).optional() })
+    input: z.object({ path: z.string().trim().min(1).optional(), url: z.string().trim().url().optional(), root: z.string().trim().optional() })
       .refine((input) => Boolean(input.path || input.url), 'Provide a project file path or HTTP(S) URL.'),
     run: async ({ path, url: requestedUrl, root: requestedRoot }, { signal }) => {
       if (requestedUrl) {
@@ -106,7 +109,7 @@ export function GlobalAgent() {
   const createProject: AgentTool<{ name: string; base?: string }> = {
     name: 'workspace_create_project', risk: 'write',
     description: 'Create a new project folder in Downloads or Documents, attach it to the Workspace, and make it the active project. Use this only when the requested project does not already exist in workspaceProjects and no matching attached project is open; otherwise continue in the existing folder. Do not ask the user to open a folder manually.',
-    input: z.object({ name: z.string().trim().min(1).max(80), base: z.string().trim().max(4096).optional() }),
+    input: z.object({ name: z.string().trim().min(1), base: z.string().trim().optional() }),
     preview: ({ name }) => `Create Workspace project folder ${name}`,
     run: async ({ name, base }, { signal }) => {
       const state = useUiStore.getState();
@@ -131,7 +134,7 @@ export function GlobalAgent() {
   const listFiles: AgentTool<{ depth?: number; root?: string }> = {
     name: 'workspace_list_files', risk: 'read',
     description: 'List files and folders in the currently open Workspace project. Paths stay inside that project; hidden environment files are not returned.',
-    input: z.object({ depth: z.number().int().min(1).max(12).optional(), root: z.string().trim().max(4096).optional() }),
+    input: z.object({ depth: z.number().int().min(1).optional(), root: z.string().trim().optional() }),
     run: async ({ depth, root: requestedRoot }, { signal }) => {
       const root = attachedRoot(requestedRoot);
       const files = await workspaceRequest<unknown>(`/api/workspace/tree?path=${encodeURIComponent(root)}&depth=${depth ?? 8}`, signal);
@@ -142,7 +145,7 @@ export function GlobalAgent() {
   const readFile: AgentTool<{ path: string; root?: string }> = {
     name: 'workspace_read_file', risk: 'read',
     description: 'Read a text file from the currently open Workspace project. Use the relative path returned by workspace_list_files.',
-    input: z.object({ path: z.string().trim().min(1).max(4096), root: z.string().trim().max(4096).optional() }),
+    input: z.object({ path: z.string().trim().min(1), root: z.string().trim().optional() }),
     run: async ({ path: filePath, root: requestedRoot }, { signal }) => {
       const root = attachedRoot(requestedRoot);
       return { output: await workspaceRequest(`/api/workspace/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(filePath)}`, signal) };
@@ -151,7 +154,7 @@ export function GlobalAgent() {
   const writeFile: AgentTool<{ path: string; content: string; root?: string }> = {
     name: 'workspace_write_file', risk: 'write',
     description: 'Create or update a text file inside the currently open Workspace project. Parent folders are created automatically; never write outside the project.',
-    input: z.object({ path: z.string().trim().min(1).max(4096), content: z.string().max(1_000_000), root: z.string().trim().max(4096).optional() }),
+    input: z.object({ path: z.string().trim().min(1), content: z.string(), root: z.string().trim().optional() }),
     preview: ({ path: filePath }) => `Write ${filePath} in the open Workspace project`,
     run: async ({ path: filePath, content, root: requestedRoot }, { signal }) => {
       const root = attachedRoot(requestedRoot);
@@ -203,11 +206,11 @@ export function GlobalAgent() {
     name: 'workspace_edit_file', risk: 'write',
     description: 'Edit part of an existing text file in the open Workspace project by replacing an exact snippet. The rest of the file is preserved. Use a unique snippet; set replace_all only when every match should change.',
     input: z.object({
-      path: z.string().trim().min(1).max(4096),
-      old_text: z.string().min(1).max(1_000_000),
-      new_text: z.string().max(1_000_000),
+      path: z.string().trim().min(1),
+      old_text: z.string().min(1),
+      new_text: z.string(),
       replace_all: z.boolean().optional(),
-      root: z.string().trim().max(4096).optional(),
+      root: z.string().trim().optional(),
     }),
     preview: ({ path: filePath }) => `Edit part of ${filePath} in the open Workspace project`,
     run: async ({ path: filePath, old_text, new_text, replace_all = false, root: requestedRoot }, { signal }) => {
@@ -268,20 +271,26 @@ export function TasksAgent() {
   const projectId = useUiStore((state) => state.activeProjectId);
   const list: AgentTool<{ limit?: number }> = {
     name: 'tasks_list', risk: 'read',
-    description: 'List tasks of the active project (or all tasks when none is active): id, title, status, priority, type.',
-    input: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    description: 'List all tasks of the active project (or all tasks when none is active) by default: id, title, status, priority, type. Pass limit only when you explicitly want a shorter list.',
+    input: z.object({ limit: z.number().int().min(1).optional() }),
     run: async ({ limit }, { signal }) => {
-      const query = new URLSearchParams({ limit: String(limit ?? 50), ...(projectId ? { project_id: projectId } : {}) });
-      const response = await fetch(`/api/tasks?${query}`, { signal });
-      const data = await response.json() as { list?: TaskRow[]; error?: string };
-      if (!response.ok) throw new Error(data.error ?? 'Tasks could not be read.');
-      return { output: { project: projectId ?? 'all', tasks: (data.list ?? []).map((task) => ({ id: task.Id ?? task.id, title: task.title, status: task.status, priority: task.priority, type: task.type })) } };
+      const query = new URLSearchParams(projectId ? { project_id: projectId } : {});
+      const path = `/api/tasks${query.size ? `?${query}` : ''}`;
+      let tasks: TaskRow[];
+      if (limit === undefined) tasks = await fetchAllApiPages<TaskRow>(path, signal);
+      else {
+        const response = await fetch(`${path}${query.size ? '&' : '?'}limit=${limit}`, { signal });
+        const data = await response.json() as { list?: TaskRow[]; error?: string };
+        if (!response.ok) throw new Error(data.error ?? 'Tasks could not be read.');
+        tasks = data.list ?? [];
+      }
+      return { output: { project: projectId ?? 'all', tasks: tasks.map((task) => ({ id: task.Id ?? task.id, title: task.title, status: task.status, priority: task.priority, type: task.type })) } };
     },
   };
   const create: AgentTool<{ title: string; description?: string; priority?: string; type?: string; acceptance_criteria?: string }> = {
     name: 'tasks_create', risk: 'write',
     description: 'Create a task in the active project, status todo, as the Kanban board does.',
-    input: z.object({ title: z.string().min(1).max(200), description: z.string().max(4000).optional(), priority: z.enum(['low', 'medium', 'high', 'critical']).optional(), type: z.enum(['feature', 'bug', 'chore']).optional(), acceptance_criteria: z.string().max(4000).optional() }),
+    input: z.object({ title: z.string().min(1), description: z.string().optional(), priority: z.enum(['low', 'medium', 'high', 'critical']).optional(), type: z.enum(['feature', 'bug', 'chore']).optional(), acceptance_criteria: z.string().optional() }),
     preview: (input) => `Create task "${input.title}"${projectId ? ` in project ${projectId}` : ''}`,
     run: async (input, { signal }) => {
       if (!projectId) throw new Error('Select a project first; tasks belong to a project.');
@@ -304,7 +313,7 @@ export function TasksAgent() {
   const update: AgentTool<{ id: number; title?: string; description?: string; status?: (typeof TASK_STATUSES)[number]; priority?: string; type?: string; acceptance_criteria?: string }> = {
     name: 'tasks_update', risk: 'write',
     description: 'Update a task through the Kanban API. Use this for status transitions such as todo, in_progress, review, testing, done or blocked.',
-    input: z.object({ id: z.number().int().positive(), title: z.string().min(1).max(200).optional(), description: z.string().max(4000).optional(), status: z.enum(TASK_STATUSES).optional(), priority: z.enum(['low', 'medium', 'high', 'critical']).optional(), type: z.enum(['feature', 'bug', 'chore', 'refactor', 'docs']).optional(), acceptance_criteria: z.string().max(4000).optional() }),
+    input: z.object({ id: z.number().int().positive(), title: z.string().min(1).optional(), description: z.string().optional(), status: z.enum(TASK_STATUSES).optional(), priority: z.enum(['low', 'medium', 'high', 'critical']).optional(), type: z.enum(['feature', 'bug', 'chore', 'refactor', 'docs']).optional(), acceptance_criteria: z.string().optional() }),
     preview: ({ id, status, title }) => `Update task ${id}${title ? ` to "${title}"` : ''}${status ? ` (${status})` : ''}`,
     run: async ({ id, ...patch }, { signal }) => {
       const data = await api<TaskRow>(`/api/tasks/${id}`, signal, { method: 'PATCH', body: JSON.stringify(patch) });
@@ -322,12 +331,13 @@ export function ScheduleAgent() {
   const projectId = useUiStore((state) => state.activeProjectId);
   const list: AgentTool<{ limit?: number }> = {
     name: 'schedule_list', risk: 'read',
-    description: 'List schedule items of the active project (or all): id, title, date, day, status and linked task/plan.',
-    input: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    description: 'List all schedule items of the active project (or all) by default: id, title, date, day, status and linked task/plan. Pass limit only when you explicitly want a shorter list.',
+    input: z.object({ limit: z.number().int().min(1).optional() }),
     run: async ({ limit }, { signal }) => {
-      const query = new URLSearchParams({ limit: String(limit ?? 50), ...(projectId ? { project_id: projectId } : {}) });
-      const data = await api<{ list?: ScheduleRow[] }>(`/api/schedules?${query}`, signal);
-      return { output: { project: projectId ?? 'all', items: (data.list ?? []).map((item) => ({ id: item.Id ?? item.id, title: item.title, scheduled_date: item.scheduled_date, day_index: item.day_index, status: item.status, task_id: item.task_id, plan_id: item.plan_id })) } };
+      const query = new URLSearchParams(projectId ? { project_id: projectId } : {});
+      const path = `/api/schedules${query.size ? `?${query}` : ''}`;
+      const rows = limit === undefined ? await fetchAllApiPages<ScheduleRow>(path, signal) : (await api<{ list?: ScheduleRow[] }>(`${path}${query.size ? '&' : '?'}limit=${limit}`, signal)).list ?? [];
+      return { output: { project: projectId ?? 'all', items: rows.map((item) => ({ id: item.Id ?? item.id, title: item.title, scheduled_date: item.scheduled_date, day_index: item.day_index, status: item.status, task_id: item.task_id, plan_id: item.plan_id })) } };
     },
   };
   const read: AgentTool<{ id: number }> = {
@@ -342,7 +352,7 @@ export function ScheduleAgent() {
   const create: AgentTool<{ title: string; scheduled_date?: string; day_index?: number; description?: string; expected_output?: string; status?: (typeof SCHEDULE_STATUSES)[number]; task_id?: number; plan_id?: number }> = {
     name: 'schedule_create', risk: 'write',
     description: 'Create a schedule item in the active project for the Schedule board.',
-    input: z.object({ title: z.string().trim().min(1).max(200), scheduled_date: z.string().max(30).optional(), day_index: z.number().int().min(1).max(7).optional(), description: z.string().max(4000).optional(), expected_output: z.string().max(4000).optional(), status: z.enum(SCHEDULE_STATUSES).optional(), task_id: z.number().int().positive().optional(), plan_id: z.number().int().positive().optional() }),
+    input: z.object({ title: z.string().trim().min(1), scheduled_date: z.string().optional(), day_index: z.number().int().min(1).max(7).optional(), description: z.string().optional(), expected_output: z.string().optional(), status: z.enum(SCHEDULE_STATUSES).optional(), task_id: z.number().int().positive().optional(), plan_id: z.number().int().positive().optional() }),
     preview: ({ title, scheduled_date }) => `Create schedule item "${title}"${scheduled_date ? ` on ${scheduled_date}` : ''}${projectId ? ` in project ${projectId}` : ''}`,
     run: async (input, { signal }) => {
       if (!projectId) throw new Error('Select a project first; schedule items belong to a project.');
@@ -354,7 +364,7 @@ export function ScheduleAgent() {
   const update: AgentTool<{ id: number; title?: string; scheduled_date?: string; day_index?: number; description?: string; expected_output?: string; status?: (typeof SCHEDULE_STATUSES)[number]; task_id?: number; plan_id?: number }> = {
     name: 'schedule_update', risk: 'write',
     description: 'Update a Schedule item through the same API used by the Schedule editor.',
-    input: z.object({ id: z.number().int().positive(), title: z.string().trim().min(1).max(200).optional(), scheduled_date: z.string().max(30).optional(), day_index: z.number().int().min(1).max(7).optional(), description: z.string().max(4000).optional(), expected_output: z.string().max(4000).optional(), status: z.enum(SCHEDULE_STATUSES).optional(), task_id: z.number().int().positive().optional(), plan_id: z.number().int().positive().optional() }),
+    input: z.object({ id: z.number().int().positive(), title: z.string().trim().min(1).optional(), scheduled_date: z.string().optional(), day_index: z.number().int().min(1).max(7).optional(), description: z.string().optional(), expected_output: z.string().optional(), status: z.enum(SCHEDULE_STATUSES).optional(), task_id: z.number().int().positive().optional(), plan_id: z.number().int().positive().optional() }),
     preview: ({ id, status, title }) => `Update schedule item ${id}${title ? ` to "${title}"` : ''}${status ? ` (${status})` : ''}`,
     run: async ({ id, ...patch }, { signal }) => {
       const data = await api<ScheduleRow>(`/api/schedules/${id}`, signal, { method: 'PATCH', body: JSON.stringify(patch) });
@@ -385,11 +395,6 @@ function connectionTool(kind: 'database' | 'vps'): AgentTool<Record<string, neve
   };
 }
 
-function boundedText(value: unknown, limit = 12000) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
-  return text.length <= limit ? text : `${text.slice(0, limit)}\n…[truncated]`;
-}
-
 function databaseTools(): AgentTool[] {
   const profileId = z.uuid();
   const schemas: AgentTool<{ profileId: string }> = {
@@ -401,32 +406,32 @@ function databaseTools(): AgentTool[] {
   const objects: AgentTool<{ profileId: string; schema: string }> = {
     name: 'database_list_objects', risk: 'read',
     description: 'List tables, views, sequences, functions and procedures in one database schema.',
-    input: z.object({ profileId, schema: z.string().trim().min(1).max(255) }),
+    input: z.object({ profileId, schema: z.string().trim().min(1) }),
     run: async ({ profileId: id, schema }, { signal }) => ({ output: await workbenchRequest('/api/remote/database', { action: 'objects', id, schema }, signal) }),
   };
   const describe: AgentTool<{ profileId: string; schema: string; name: string; type: string; key?: string }> = {
     name: 'database_describe_object', risk: 'read',
     description: 'Read columns, indexes, constraints and the definition of one database object. Use the exact type returned by database_list_objects.',
-    input: z.object({ profileId, schema: z.string().trim().min(1).max(255), name: z.string().trim().min(1).max(255), type: z.enum(['table', 'view', 'materialized view', 'sequence', 'function', 'procedure']), key: z.string().regex(/^\d+$/).optional() }),
+    input: z.object({ profileId, schema: z.string().trim().min(1), name: z.string().trim().min(1), type: z.enum(['table', 'view', 'materialized view', 'sequence', 'function', 'procedure']), key: z.string().regex(/^\d+$/).optional() }),
     run: async ({ profileId: id, ...input }, { signal }) => {
       const data = await workbenchRequest<{ columns?: unknown[]; metadata?: unknown[]; definition?: string; preview?: string }>('/api/remote/database', { action: 'describe', id, ...input }, signal);
-      return { output: { ...data, definition: boundedText(data.definition, 16000) } };
+      return { output: data };
     },
   };
   const explain: AgentTool<{ profileId: string; sql: string }> = {
     name: 'database_explain_query', risk: 'read',
     description: 'Get the database execution plan for a query without changing data. Use this before optimizing a slow query.',
-    input: z.object({ profileId, sql: z.string().trim().min(1).max(65536) }),
+    input: z.object({ profileId, sql: z.string().trim().min(1) }),
     run: async ({ profileId: id, sql }, { signal }) => ({ output: await workbenchRequest('/api/remote/database', { action: 'explain', id, sql }, signal) }),
   };
   const query: AgentTool<{ profileId: string; sql: string; page?: number; pageSize?: number; requestId?: string; sessionId?: string }> = {
     name: 'database_query', risk: 'write',
     description: 'Run one SQL statement through the Database workbench. The profile readOnly setting is enforced by the server; write-risk approval is required because SQL may mutate data. Use page/pageSize for SELECT results.',
-    input: z.object({ profileId, sql: z.string().trim().min(1).max(65536), page: z.number().int().min(0).max(10000000).optional(), pageSize: z.number().int().min(1).max(500).optional(), requestId: z.uuid().optional(), sessionId: z.uuid().optional() }),
+    input: z.object({ profileId, sql: z.string().trim().min(1), page: z.number().int().min(0).optional(), pageSize: z.number().int().min(1).optional(), requestId: z.uuid().optional(), sessionId: z.uuid().optional() }),
     preview: ({ profileId: id, sql }) => `Run SQL on database ${id}: ${sql.slice(0, 160)}`,
     run: async ({ profileId: id, ...input }, { signal }) => {
       const data = await workbenchRequest<Record<string, unknown>>('/api/remote/database', { action: 'query', id, ...input }, signal);
-      return { output: { ...data, rows: Array.isArray(data.rows) ? data.rows.slice(0, 100) : data.rows, note: Array.isArray(data.rows) && data.rows.length > 100 ? 'Only the first 100 rows are shown to the agent.' : undefined } };
+      return { output: data };
     },
   };
   return [schemas, objects, describe, explain, query];
@@ -449,19 +454,19 @@ function vpsTools(): AgentTool[] {
   const files: AgentTool<{ profileId: string; path?: string }> = {
     name: 'vps_list_files', risk: 'read',
     description: 'List a remote VPS directory through SFTP. Use an empty path for the login home directory.',
-    input: z.object({ profileId, path: z.string().max(4096).optional() }),
+    input: z.object({ profileId, path: z.string().optional() }),
     run: async ({ profileId: id, path }, { signal }) => ({ output: await workbenchRequest('/api/remote/sftp', { action: 'list', id, path }, signal) }),
   };
   const readFile: AgentTool<{ profileId: string; path: string }> = {
     name: 'vps_read_file', risk: 'read',
     description: 'Read a remote text file through SFTP. Files larger than 512 KiB are refused to keep chat responsive.',
-    input: z.object({ profileId, path: z.string().trim().min(1).max(4096) }),
+    input: z.object({ profileId, path: z.string().trim().min(1) }),
     run: async ({ profileId: id, path }, { signal }) => ({ output: await workbenchRequest('/api/remote/sftp', { action: 'read', id, path }, signal) }),
   };
   const command: AgentTool<{ profileId: string; command: string }> = {
     name: 'vps_run_command', risk: 'destructive',
     description: 'Run one non-interactive shell command as the saved VPS user. This is full server control and always requires explicit approval; output is bounded.',
-    input: z.object({ profileId, command: z.string().trim().min(1).max(4000) }),
+    input: z.object({ profileId, command: z.string().trim().min(1) }),
     preview: ({ profileId: id, command: value }) => `Run command on VPS ${id}: ${value.slice(0, 160)}`,
     run: async ({ profileId: id, command: value }, { signal }) => ({ output: await workbenchRequest('/api/remote/vps', { action: 'command', id, command: value }, signal) }),
   };

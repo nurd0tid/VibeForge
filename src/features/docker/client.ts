@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export type StreamEvent = { id: number; type: 'data'; text: string } | { id: number; type: 'exit'; code: number | null; stopped?: boolean; error?: string | null };
 export type StreamRequest =
-  | { kind: 'logs'; context: string; id: string; tail?: number; follow?: boolean }
+  | { kind: 'logs'; context: string; id: string; tail?: number | 'all'; follow?: boolean }
   | { kind: 'stats'; context: string; id: string }
   | { kind: 'events'; context: string }
   | { kind: 'pull'; context: string; ref: string }

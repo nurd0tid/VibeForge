@@ -9,7 +9,6 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 
-const MAX_FIG_BYTES = 256 * 1024 * 1024;
 const jobPattern = /^[A-Za-z0-9-]{8,64}$/;
 
 /** Decode and map in this thread. Used by the worker and by tests. */
@@ -37,13 +36,12 @@ if (!isMainThread && workerData?.figImport) {
   }
 }
 
-/** Read a regular file read-only, with a size limit. The original is never written. */
+/** Read the complete regular file read-only. The original is never written. */
 async function readOriginal(file) {
   if (typeof file !== 'string' || !file || file.length > 4096 || !path.isAbsolute(file)) throw new Error('Choose a .fig file to import.');
   if (!/\.fig$/i.test(file)) throw new Error('Choose a Figma design file with the .fig extension.');
   const info = await fs.stat(file).catch(() => null);
   if (!info || !info.isFile()) throw new Error('The chosen .fig file could not be found.');
-  if (info.size > MAX_FIG_BYTES) throw Object.assign(new Error('This .fig file is larger than the 256 MB import limit.'), { code: 'tooLarge' });
   if (info.size < 12) throw Object.assign(new Error('This file is too small to be a Figma design file.'), { code: 'notFig' });
   const handle = await fs.open(file, constants.O_RDONLY);
   try {
@@ -126,4 +124,4 @@ function makeFigImport({ importDocument, spawn = (data) => new Worker(__filename
   };
 }
 
-module.exports = { makeFigImport, convert, readOriginal, MAX_FIG_BYTES };
+module.exports = { makeFigImport, convert, readOriginal };

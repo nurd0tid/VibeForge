@@ -6,9 +6,6 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const maxVersions = 200;
-const maxBranches = 50;
-const maxFileBytes = 64 * 1024 * 1024;
 const versionFolder = '.vibeforge/builder/versions';
 const branchFolder = '.vibeforge/builder/branches';
 const versionFile = /^(\d{13}-[0-9a-f]{8})\.json$/;
@@ -17,7 +14,7 @@ const main = { id: 'main', name: 'Main' };
 
 const cleanName = (value, what) => {
   const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
-  if (!name || name.length > 80) throw new Error(`Give the ${what} a name of 1 to 80 characters.`);
+  if (!name) throw new Error(`Give the ${what} a name.`);
   return name;
 };
 /** The same app gives the same digest at any revision. */
@@ -27,7 +24,7 @@ function makeFlutterVersions({ safePath, readText, writeAtomic }) {
   const write = async (root, relative, content) => writeAtomic((await safePath(root, relative, true)).file, content);
   const read = async (root, relative, what) => {
     const { file, missing } = await safePath(root, relative, false);
-    const text = missing ? undefined : await readText(file, maxFileBytes);
+    const text = missing ? undefined : await readText(file);
     if (text === undefined) return undefined;
     try { return JSON.parse(text); } catch { throw new Error(`${what} is damaged. Its file was left as it is.`); }
   };
@@ -52,14 +49,6 @@ function makeFlutterVersions({ safePath, readText, writeAtomic }) {
   }
   async function saveVersion(root, document, { name, auto = false, merge }) {
     const existing = await names(root);
-    // Automatic versions make room; a version somebody named is never removed for them.
-    const all = existing.length >= maxVersions ? await Promise.all(existing.map((entry) => details(root, entry))) : [];
-    const extra = existing.length - maxVersions + 1;
-    if (extra > 0) {
-      const removable = existing.filter((_, index) => all[index]?.auto).reverse().slice(0, extra);
-      if (removable.length < extra) throw new Error(`An app keeps at most ${maxVersions} versions. Delete one first.`);
-      for (const entry of removable) await fs.rm((await safePath(root, `${versionFolder}/${entry}`, false)).file, { force: true });
-    }
     const created = Math.max(Date.now(), Number(existing[0]?.slice(0, 13) ?? 0) + 1);
     const id = `${created}-${randomUUID().slice(0, 8)}`;
     const meta = { name, auto, created, branch: (await current(root)).name, pages: document.pages?.length, widgets: Object.keys(document.widgets ?? {}).length, ...(merge && { merge }) };
@@ -69,7 +58,7 @@ function makeFlutterVersions({ safePath, readText, writeAtomic }) {
   async function readVersion(root, id) {
     if (typeof id !== 'string' || !versionFile.test(`${id}.json`)) throw new Error('Choose a saved version.');
     const { file, missing } = await safePath(root, `${versionFolder}/${id}.json`, false);
-    const text = missing ? undefined : await readText(file, maxFileBytes);
+    const text = missing ? undefined : await readText(file);
     if (text === undefined) throw new Error('This version no longer exists.');
     const end = text.indexOf('\n');
     try {
@@ -117,7 +106,6 @@ function makeFlutterVersions({ safePath, readText, writeAtomic }) {
   async function createBranch(root, document, name) {
     const value = await settled(root, document);
     const title = cleanName(name, 'branch');
-    if (value.branches.length >= maxBranches) throw new Error(`An app can have at most ${maxBranches} branches. Delete one first.`);
     if ([main, ...value.branches].some((entry) => entry.name.toLowerCase() === title.toLowerCase())) throw new Error(`There is already a branch named ${title}.`);
     const id = randomUUID();
     await store(root, value.current, { ...await branch(root, value.current), document });
@@ -178,7 +166,7 @@ function makeFlutterVersions({ safePath, readText, writeAtomic }) {
     const own = await branch(root, holder);
     const { document: theirs } = id === holder ? own : await branch(root, id);
     const record = { into: value.current, before: digest(before), after: digest(after), was: own.base, base: theirs };
-    await store(root, holder, { ...own, base: theirs, merges: [...(own.merges ?? []), record].slice(-5) });
+    await store(root, holder, { ...own, base: theirs, merges: [...(own.merges ?? []), record] });
   }
   /** Undo, redo or a restored version may take a merge back or bring it again; the common version follows. */
   async function follow(root, document) {

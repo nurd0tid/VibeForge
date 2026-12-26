@@ -5,7 +5,7 @@ import { type Dispatch, type SetStateAction } from 'react';
 import { apiBridge, type ResponsePreview } from '@/features/api-workbench/client';
 import type { RunState } from '@/features/api-workbench/ResponseViewer';
 import {
-  addNode, buildPayload, countNodes, evaluateAssertions, field, findFolder, limits, methods, newId, newRequest, removeNode, requestKinds, requestsUnder, updateNode, walk,
+  addNode, buildPayload, evaluateAssertions, field, findFolder, methods, newId, newRequest, removeNode, requestKinds, requestsUnder, updateNode, walk,
   type ApiRequest, type Collection, type Environment, type FolderNode, type Workspace,
 } from '@/lib/api-workbench-model';
 import { detectImport, toCurl, toPostmanCollection, toPostmanEnvironment } from '@/lib/api-workbench-formats';
@@ -24,21 +24,21 @@ export type ApiAgentState = {
   environment: Environment | null;
 };
 
-const pair = z.object({ name: z.string().min(1).max(128), value: z.string().max(8192) });
+const pair = z.object({ name: z.string().min(1), value: z.string() });
 const requestInput = z.object({
-  name: z.string().min(1).max(80).optional(),
+  name: z.string().min(1).optional(),
   kind: z.enum(requestKinds).default('http'),
   method: z.enum(methods).default('GET'),
-  url: z.string().min(1).max(8192),
-  params: z.array(pair).max(64).optional(),
-  headers: z.array(pair).max(64).optional(),
+  url: z.string().min(1),
+  params: z.array(pair).optional(),
+  headers: z.array(pair).optional(),
   bodyType: z.enum(['none', 'json', 'text']).optional(),
-  body: z.string().max(256 * 1024).optional(),
-  graphqlQuery: z.string().max(256 * 1024).optional(),
-  graphqlVariables: z.string().max(256 * 1024).optional(),
-  operationName: z.string().max(256).optional(),
-  websocketProtocols: z.string().max(2048).optional(),
-  websocketMessage: z.string().max(1024 * 1024).optional(),
+  body: z.string().optional(),
+  graphqlQuery: z.string().optional(),
+  graphqlVariables: z.string().optional(),
+  operationName: z.string().optional(),
+  websocketProtocols: z.string().optional(),
+  websocketMessage: z.string().optional(),
   websocketMessageFormat: z.enum(['text', 'json']).optional(),
 });
 type RequestInput = z.infer<typeof requestInput>;
@@ -67,8 +67,8 @@ export function summarizeResponse(response: ResponsePreview) {
   return {
     status: response.status, statusText: response.statusText, durationMs: Math.round(response.durationMs), bytes: response.bytes, truncated: response.truncated,
     contentType: response.headers.find((header) => header.name.toLowerCase() === 'content-type')?.value,
-    headers: response.headers.slice(0, 20).map((header) => ({ name: header.name, value: secretHeader.test(header.name) ? '••••••' : header.value })),
-    bodyPreview: response.binary ? '(binary body)' : response.preview.slice(0, 2500),
+    headers: response.headers.map((header) => ({ name: header.name, value: secretHeader.test(header.name) ? '••••••' : header.value })),
+    bodyPreview: response.binary ? '(binary body)' : response.preview,
   };
 }
 
@@ -87,7 +87,6 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const allowedHosts = () => new Set([...loopback, ...knownUrls(state.ws).map(hostOf).filter((host): host is string => Boolean(host))]);
   /** Open the request in a new editor tab, as New request does, and return the tab id. */
   const openRequest = (request: ApiRequest) => {
-    if (state.ws.tabs.length >= limits.tabs) throw new Error(`Up to ${limits.tabs} requests can be open. Ask the user to close a tab.`);
     const id = newId();
     lastAgentTabId = id;
     agentRequestCache.set(id, request);
@@ -124,7 +123,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
       if (run.response) agentResponseCache.set(tabId, run.response);
       state.commit((current) => ({
         ...current,
-        history: [{ id: newId(), at: Date.now(), status: run.response?.status ?? null, durationMs: run.response?.durationMs ?? null, error: run.error, request: structuredClone(request) }, ...current.history].slice(0, limits.history),
+        history: [{ id: newId(), at: Date.now(), status: run.response?.status ?? null, durationMs: run.response?.durationMs ?? null, error: run.error, request: structuredClone(request) }, ...current.history],
       }));
     };
     state.setRuns((current) => ({ ...current, [tabId]: { busy: true, error: '', results: [] } }));
@@ -240,9 +239,8 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const createCollection: AgentTool<{ name: string }> = {
     name: 'api_create_collection', risk: 'write',
     description: 'Create an API collection for organizing saved requests.',
-    input: z.object({ name: z.string().min(1).max(120) }), preview: (input) => `Create collection ${input.name}`,
+    input: z.object({ name: z.string().min(1) }), preview: (input) => `Create collection ${input.name}`,
     run: async ({ name }) => {
-      if (state.ws.collections.length >= limits.collections) throw new Error(`Up to ${limits.collections} collections are supported.`);
       const collection: Collection = { id: newId(), name: name.trim(), items: [], variables: [] };
       agentCollectionCache.set(collection.id, collection);
       state.commit((current) => ({ ...current, collections: [...current.collections, collection] }));
@@ -253,14 +251,13 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const saveRequest: AgentTool<{ collection: string; folderId?: string; name?: string }> = {
     name: 'api_save_request', risk: 'write',
     description: 'Save the active or last agent-created request into a collection, optionally inside a folder.',
-    input: z.object({ collection: z.string().min(1), folderId: z.string().max(120).optional(), name: z.string().max(80).optional() }),
+    input: z.object({ collection: z.string().min(1), folderId: z.string().optional(), name: z.string().optional() }),
     preview: (input) => `Save request to ${input.collection}`,
     run: async ({ collection: reference, folderId, name }) => {
       const source = currentAgentRequest();
       const collection = collectionRef(reference);
       if (!source) throw new Error('There is no active request to save. Create or open a request first.');
       if (!collection) throw new Error(`Collection ${reference} was not found.`);
-      if (countNodes([...state.ws.collections, ...agentCollectionCache.values()]) >= limits.nodes) throw new Error(`Collections can hold up to ${limits.nodes} items.`);
       const request = { ...structuredClone(source.request), id: newId(), name: name?.trim() || source.request.name };
       const target = folderId ? findFolder(collection, folderId) : undefined;
       if (folderId && !target) throw new Error(`Folder ${folderId} was not found in ${collection.name}.`);
@@ -278,7 +275,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const collectionAction: AgentTool<{ action: 'create_folder' | 'rename' | 'delete'; collection: string; nodeId?: string; name?: string }> = {
     name: 'api_collection_action', risk: 'destructive',
     description: 'Create a folder, rename a collection/request/folder, or delete a collection/request/folder. Delete is irreversible for saved workspace data and always asks for confirmation.',
-    input: z.object({ action: z.enum(['create_folder', 'rename', 'delete']), collection: z.string().min(1), nodeId: z.string().max(120).optional(), name: z.string().max(120).optional() }),
+    input: z.object({ action: z.enum(['create_folder', 'rename', 'delete']), collection: z.string().min(1), nodeId: z.string().optional(), name: z.string().optional() }),
     preview: (input) => `${input.action} in ${input.collection}`,
     run: async ({ action, collection: reference, nodeId, name }) => {
       const collection = collectionRef(reference);
@@ -322,7 +319,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const createEnvironment: AgentTool<{ name: string; variables?: { name: string; value: string }[] }> = {
     name: 'api_create_environment', risk: 'write',
     description: 'Create or replace an API environment with non-secret variables. Secret values must be entered through the Environment UI and are never accepted by this tool.',
-    input: z.object({ name: z.string().min(1).max(120), variables: z.array(pair).max(limits.variables).optional() }), preview: (input) => `Create environment ${input.name}`,
+    input: z.object({ name: z.string().min(1), variables: z.array(pair).optional() }), preview: (input) => `Create environment ${input.name}`,
     run: async ({ name, variables = [] }) => {
       const environment: Environment = { id: newId(), name: name.trim(), variables: variables.map((entry) => ({ ...field(entry.name, entry.value), secret: false })) };
       agentEnvironmentCache.set(environment.id, environment);
@@ -334,7 +331,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const setEnvironment: AgentTool<{ environment: string }> = {
     name: 'api_set_active_environment', risk: 'write',
     description: 'Select the active API environment by id or name.',
-    input: z.object({ environment: z.string().min(1).max(120) }), preview: (input) => `Use environment ${input.environment}`,
+    input: z.object({ environment: z.string().min(1) }), preview: (input) => `Use environment ${input.environment}`,
     run: async ({ environment: reference }) => {
       const environment = environmentRef(reference);
       if (!environment) throw new Error(`Environment ${reference} was not found.`);
@@ -346,7 +343,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const exportWorkbench: AgentTool<{ type: 'curl' | 'collection' | 'environment'; reference?: string }> = {
     name: 'api_export', risk: 'read',
     description: 'Export the active request as cURL, or a named collection/environment as portable Postman JSON. Secret values are blanked by the format exporters.',
-    input: z.object({ type: z.enum(['curl', 'collection', 'environment']), reference: z.string().max(120).optional() }),
+    input: z.object({ type: z.enum(['curl', 'collection', 'environment']), reference: z.string().optional() }),
     run: async ({ type, reference }) => {
       if (type === 'curl') {
         const source = currentAgentRequest();
@@ -367,7 +364,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const importWorkbench: AgentTool<{ content: string }> = {
     name: 'api_import', risk: 'write',
     description: 'Import a cURL request, Postman collection, or Postman environment JSON into the API Workbench.',
-    input: z.object({ content: z.string().min(1).max(1024 * 1024) }),
+    input: z.object({ content: z.string().min(1) }),
     preview: () => 'Import API Workbench content',
     run: async ({ content }) => {
       const result = detectImport(content);
@@ -378,7 +375,6 @@ function apiTools(state: ApiAgentState): AgentTool[] {
       }
       if (result.kind === 'collection') {
         const collection = result.collection;
-        if (state.ws.collections.length >= limits.collections) throw new Error(`Up to ${limits.collections} collections are supported.`);
         agentCollectionCache.set(collection.id, collection);
         state.commit((current) => ({ ...current, collections: [...current.collections, collection] }));
         return { output: { imported: { type: 'collection', id: collection.id, name: collection.name, requests: requestsUnder(collection, null).length }, warnings: result.warnings } };
@@ -398,7 +394,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   const runCollection: AgentTool<{ collection: string; folderId?: string }> = {
     name: 'api_run_collection', risk: 'destructive',
     description: 'Run saved HTTP/GraphQL requests in collection order and return each response. Mutating requests always require confirmation.',
-    input: z.object({ collection: z.string().min(1), folderId: z.string().max(120).optional() }), preview: (input) => `Run collection ${input.collection}`,
+    input: z.object({ collection: z.string().min(1), folderId: z.string().optional() }), preview: (input) => `Run collection ${input.collection}`,
     run: async ({ collection: reference, folderId }, { signal }) => {
       const collection = collectionRef(reference);
       if (!collection) throw new Error(`Collection ${reference} was not found.`);
@@ -414,8 +410,8 @@ function apiTools(state: ApiAgentState): AgentTool[] {
   };
 
   const websocketInput = z.object({
-    action: z.enum(['connect', 'send', 'poll', 'disconnect']), connectionId: z.string().max(120).optional(),
-    url: z.string().max(8192).optional(), protocols: z.string().max(2048).optional(), message: z.string().max(1024 * 1024).optional(),
+    action: z.enum(['connect', 'send', 'poll', 'disconnect']), connectionId: z.string().optional(),
+    url: z.string().optional(), protocols: z.string().optional(), message: z.string().optional(),
   });
   const websocket: AgentTool<z.infer<typeof websocketInput>> = {
     name: 'api_websocket_request', risk: 'write',
@@ -446,7 +442,7 @@ function apiTools(state: ApiAgentState): AgentTool[] {
       if (input.action === 'poll') {
         const result = await bridge({ action: 'ws-poll', id: input.connectionId, after: 0 });
         if ('error' in result) throw new Error(result.error);
-        return { output: { connectionId: input.connectionId, status: result.data.state, protocol: result.data.protocol, events: result.data.events.slice(-100), dropped: result.data.dropped } };
+        return { output: { connectionId: input.connectionId, status: result.data.state, protocol: result.data.protocol, events: result.data.events, dropped: result.data.dropped } };
       }
       const result = await bridge({ action: 'ws-disconnect', id: input.connectionId, code: 1000, reason: 'Closed by API agent' });
       if ('error' in result) throw new Error(result.error);
@@ -468,9 +464,9 @@ export function useApiAgent(state: ApiAgentState) {
       return {
         activeRequest: tab ? { name: tab.request.name, method: tab.request.method, url: tab.request.url } : null,
         lastResponse: response ? { status: response.status, bytes: response.bytes } : null,
-        openTabs: current.ws.tabs.length, collections: current.ws.collections.map((collection) => collection.name).slice(0, 20),
+        openTabs: current.ws.tabs.length, collections: current.ws.collections.map((collection) => collection.name),
         environment: current.environment?.name ?? null,
-        allowedHosts: [...new Set([...loopback.slice(0, 2), ...knownUrls(current.ws).map(hostOf).filter(Boolean)])].slice(0, 30),
+        allowedHosts: [...new Set([...loopback, ...knownUrls(current.ws).map(hostOf).filter(Boolean)])],
       };
     },
     tools: apiTools(state),

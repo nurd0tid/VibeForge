@@ -36,7 +36,7 @@ function summary(node: DesignNode) {
     x: Math.round(node.x), y: Math.round(node.y), width: Math.round(node.width), height: Math.round(node.height),
     cornerRadius: Math.round(node.cornerRadius), ...(node.cornerRadii ? { cornerRadii: node.cornerRadii } : {}),
     matrix: node.matrix.map((value) => Math.round(value * 1000) / 1000),
-    ...(node.fill ? { fill: node.fill } : {}), ...(node.text !== undefined ? { text: node.text.slice(0, 200), fontSize: node.fontSize, textResize: node.textResize ?? 'fixed' } : {}),
+    ...(node.fill ? { fill: node.fill } : {}), ...(node.text !== undefined ? { text: node.text, fontSize: node.fontSize, textResize: node.textResize ?? 'fixed' } : {}),
     ...(node.extraFills?.length ? { extraFills: node.extraFills } : {}), ...(node.assetId ? { image: true, imageCrop: node.imageCrop ?? null } : {}),
     ...(node.fillStyle ? { fillStyle: node.fillStyle } : {}), ...(node.textStyle ? { textStyle: node.textStyle } : {}),
     ...(node.devStatus ? { devStatus: node.devStatus } : {}), ...(node.annotations?.length ? { annotations: node.annotations } : {}),
@@ -48,7 +48,7 @@ function layerListing(node: DesignNode) {
   return {
     id: node.id, name: node.name, kind: node.kind, parentId: node.parentId ?? null,
     x: Math.round(node.x), y: Math.round(node.y), width: Math.round(node.width), height: Math.round(node.height),
-    ...(node.text !== undefined ? { text: node.text.slice(0, 160) } : {}),
+    ...(node.text !== undefined ? { text: node.text } : {}),
     ...(node.assetId ? { hasImage: true } : {}),
     ...(node.visible ? {} : { hidden: true }),
   };
@@ -60,7 +60,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const createDesign: AgentTool<{ name: string }> = {
     name: 'design_create_design', risk: 'write',
     description: 'Create and open a new Design Studio document in the current design source. Use this first when no design is open.',
-    input: z.object({ name: z.string().min(1).max(80) }),
+    input: z.object({ name: z.string().min(1) }),
     preview: ({ name }) => `Create design "${name}"`,
     run: async ({ name }) => {
       const view = await designRequest<DesignView>({ action: 'create', location: state.source, name });
@@ -137,7 +137,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const createFrame: AgentTool<{ name: string; x: number; y: number; width: number; height: number; fill?: string; parentId?: string; cornerRadius?: number; autoLayout?: AutoLayoutInput }> = {
     name: 'design_create_frame', risk: 'write',
     description: 'Create a frame on the current page (or inside parentId). x/y are relative to the parent, or the page when there is none. Optional auto layout.',
-    input: z.object({ name: z.string().min(1).max(80), x: coordinate, y: coordinate, width: size, height: size, fill: color.optional(), parentId: z.string().max(80).optional(), cornerRadius: z.number().min(0).max(1000).optional(), autoLayout: autoLayout.optional() }),
+    input: z.object({ name: z.string().min(1), x: coordinate, y: coordinate, width: size, height: size, fill: color.optional(), parentId: z.string().optional(), cornerRadius: z.number().min(0).optional(), autoLayout: autoLayout.optional() }),
     preview: (input) => `Create frame "${input.name}" ${input.width}×${input.height} at ${input.x}, ${input.y}`,
     run: async (input) => {
       const pageId = state.pageId;
@@ -156,7 +156,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const createRectangle: AgentTool<{ name?: string; x: number; y: number; width: number; height: number; fill?: string; parentId?: string; cornerRadius?: number }> = {
     name: 'design_create_rectangle', risk: 'write',
     description: 'Create a rectangle on the current page or inside parentId (x/y relative to the parent).',
-    input: z.object({ name: z.string().min(1).max(80).optional(), x: coordinate, y: coordinate, width: size, height: size, fill: color.optional(), parentId: z.string().max(80).optional(), cornerRadius: z.number().min(0).max(1000).optional() }),
+    input: z.object({ name: z.string().min(1).optional(), x: coordinate, y: coordinate, width: size, height: size, fill: color.optional(), parentId: z.string().optional(), cornerRadius: z.number().min(0).optional() }),
     preview: (input) => `Create rectangle ${input.width}×${input.height} at ${input.x}, ${input.y}`,
     run: async (input) => {
       if (!state.pageId) throw new Error('Open a page first.');
@@ -172,8 +172,8 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const createText: AgentTool<{ text: string; x: number; y: number; parentId?: string; fontSize?: number; fill?: string; name?: string; width?: number }> = {
     name: 'design_create_text', risk: 'write',
     description: 'Create an editable text layer on the current page or inside parentId (x/y relative to the parent). With a width the text wraps to it; without one it stays on one line per paragraph.',
-    input: z.object({ text: z.string().min(1).max(2000), x: coordinate, y: coordinate, parentId: z.string().max(80).optional(), fontSize: z.number().min(1).max(400).optional(), fill: color.optional(), name: z.string().min(1).max(80).optional(), width: size.optional() }),
-    preview: (input) => `Create text "${input.text.slice(0, 40)}"`,
+    input: z.object({ text: z.string().min(1), x: coordinate, y: coordinate, parentId: z.string().optional(), fontSize: z.number().min(1).optional(), fill: color.optional(), name: z.string().min(1).optional(), width: size.optional() }),
+    preview: (input) => `Create text "${input.text}"`,
     run: async (input) => {
       if (!state.pageId) throw new Error('Open a page first.');
       const id = crypto.randomUUID();
@@ -183,7 +183,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
       const height = Math.ceil(fontSize * 1.3 * input.text.split('\n').length);
       const position = positionForCreate(input.parentId, input.x, input.y, width, height);
       const { view, undo } = await apply([
-        { type: 'addNode', id, pageId: state.pageId, parentId: parentCheck(input.parentId), kind: 'text', name: input.name ?? input.text.slice(0, 40), x: position.x, y: position.y, width, height, fill: input.fill ?? '#111111', text: input.text },
+        { type: 'addNode', id, pageId: state.pageId, parentId: parentCheck(input.parentId), kind: 'text', name: input.name ?? input.text, x: position.x, y: position.y, width, height, fill: input.fill ?? '#111111', text: input.text },
         // The box is measured with the real font as part of the same step.
         { type: 'updateNode', id, patch: { fontSize, textResize: input.width ? 'autoHeight' : 'autoWidth' } },
       ], 'create text', [id]);
@@ -194,7 +194,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const updateLayer: AgentTool<{ id: string } & LayerPatchInput> = {
     name: 'design_update_layer', risk: 'write',
     description: 'Change properties of a layer. x/y are page coordinates (the tool converts them to the layer parent-local space); geometry, fill, image crop, text, textResize, auto-layout sizing, styles, opacity, visibility, Dev Mode status and annotations are supported.',
-    input: z.object({ id: z.string().max(80), ...layerPatch }),
+    input: z.object({ id: z.string(), ...layerPatch }),
     preview: (input) => `Update ${findNode(input.id).name}: ${Object.keys(input).filter((key) => key !== 'id').join(', ')}`,
     run: async ({ id, ...input }) => {
       const node = findNode(id);
@@ -240,7 +240,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const deleteStyle: AgentTool<{ id: string }> = {
     name: 'design_delete_style', risk: 'destructive',
     description: 'Delete a shared style. Layers linked to it keep their current look and are no longer linked.',
-    input: z.object({ id: z.string().max(80) }),
+    input: z.object({ id: z.string() }),
     preview: ({ id }) => `Delete style ${latest()?.document.styles?.[id]?.name ?? id}`,
     run: async ({ id }) => {
       const style = latest()?.document.styles?.[id];
@@ -265,7 +265,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const setAutoLayout: AgentTool<{ id: string; autoLayout: AutoLayoutInput | null }> = {
     name: 'design_set_auto_layout', risk: 'write',
     description: 'Add, change or remove (null) auto layout on a frame or component: direction, gap, padding, primaryAlign, counterAlign (baseline for text in a row), wrap, or columns for a grid.',
-    input: z.object({ id: z.string().max(80), autoLayout: autoLayout.nullable() }),
+    input: z.object({ id: z.string(), autoLayout: autoLayout.nullable() }),
     preview: (input) => `${input.autoLayout ? 'Set' : 'Remove'} auto layout on ${findNode(input.id).name}`,
     run: async ({ id, autoLayout: value }) => {
       const node = findNode(id);
@@ -278,7 +278,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const deleteLayer: AgentTool<{ id: string }> = {
     name: 'design_delete_layer', risk: 'destructive',
     description: 'Delete a layer and everything inside it. Always asks the user first; can be undone from the action history or the editor.',
-    input: z.object({ id: z.string().max(80) }),
+    input: z.object({ id: z.string() }),
     preview: (input) => { const node = findNode(input.id); return `Delete ${node.kind} "${node.name}" and its children`; },
     run: async ({ id }) => {
       const node = findNode(id);
@@ -290,7 +290,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
 
   const listPages: AgentTool<Record<string, never>> = {
     name: 'design_list_pages', risk: 'read',
-    description: 'Inspect every non-library page in the open design in one call: page id/name, layer count, and top-level frame names and sizes. Use this first for a multi-page design to identify the real design page; then use design_list_layers with its pageId and paginate nextOffset when a complete tree is needed. Do not repeat an unchanged page listing.',
+    description: 'Inspect every non-library page in the open design in one call: page id/name, layer count, and top-level frame names and sizes. Use this first for a multi-page design to identify the real design page; then use design_list_layers with its pageId and paginate nextOffset when a complete tree is needed. Run it again when the user asks to refresh or the design may have changed.',
     input: z.object({}),
     run: async () => {
       const view = latest();
@@ -298,7 +298,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
       const pages = view.document.pages.filter((page) => !isLibraryPage(page.id));
       return { output: { currentPageId: state.pageId, pages: pages.map((page) => {
         const nodes = view.scene.nodes.filter((node) => node.pageId === page.id);
-        return { id: page.id, name: page.name, layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).slice(0, 20).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text.slice(0, 120) } : {}) })) };
+        return { id: page.id, name: page.name, layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text } : {}) })) };
       }) } };
     },
   };
@@ -306,7 +306,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const openPage: AgentTool<{ pageId: string }> = {
     name: 'design_open_page', risk: 'read',
     description: 'Show a page from the current design in the Design Studio canvas by its page id. Use design_list_pages first when the user did not name a page. This changes navigation only, not design content.',
-    input: z.object({ pageId: z.string().min(1).max(80) }),
+    input: z.object({ pageId: z.string().min(1) }),
     run: async ({ pageId }) => {
       const page = latest()?.document.pages.find((candidate) => candidate.id === pageId && !isLibraryPage(candidate.id));
       if (!page) throw new Error(`Page ${pageId} was not found in this design.`);
@@ -317,24 +317,25 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
 
   const listLayers: AgentTool<{ pageId?: string; parentId?: string; offset?: number; limit?: number; imagesOnly?: boolean }> = {
     name: 'design_list_layers', risk: 'read',
-    description: 'Read a compact, paginated layer listing for one page. Pass pageId for a non-active page. Follow nextOffset until null to inspect every layer, or pass parentId to inspect only the direct children of one frame/group. Set imagesOnly=true to find image-filled nodes without dumping unrelated layers.',
-    input: z.object({ pageId: z.string().max(80).optional(), parentId: z.string().max(80).optional(), offset: z.number().int().min(0).max(10_000).optional(), limit: z.number().int().min(1).max(100).optional(), imagesOnly: z.boolean().optional() }),
-    run: async ({ pageId = state.pageId, parentId, offset = 0, limit = 20, imagesOnly = false }) => {
+    description: 'Read the layer listing for one page. By default returns every matching layer in one call. Pass pageId for a non-active page, parentId for direct children of one frame/group, imagesOnly=true to find image-filled nodes, or offset/limit when you explicitly want a page of results.',
+    input: z.object({ pageId: z.string().optional(), parentId: z.string().optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), imagesOnly: z.boolean().optional() }),
+    run: async ({ pageId = state.pageId, parentId, offset = 0, limit, imagesOnly = false }) => {
       const targetParentId = parentId?.trim() || undefined;
       const view = imagesOnly ? await inspectCurrent() : latest();
       const page = view?.document.pages.find((candidate) => candidate.id === pageId);
       if (!page || isLibraryPage(page.id)) throw new Error(`Page ${pageId ?? '(none)'} was not found in this design.`);
       const pageNodes = (view?.scene.nodes ?? []).filter((node) => node.pageId === pageId);
-      const pageSlice = listDesignLayerPage(pageNodes, { parentId: targetParentId, offset, limit, imagesOnly });
+      const matchingCount = pageNodes.filter((node) => (targetParentId === undefined || node.parentId === targetParentId) && (!imagesOnly || Boolean(node.assetId))).length;
+      const pageSlice = listDesignLayerPage(pageNodes, { parentId: targetParentId, offset, limit: limit ?? matchingCount, imagesOnly });
       return { output: { pageId: page.id, page: page.name, pageNodeCount: pageNodes.length, imageNodeCount: pageNodes.filter((node) => node.assetId).length, ...(targetParentId ? { parentId: targetParentId } : {}), imagesOnly, count: pageSlice.count, offset: pageSlice.offset, layers: pageSlice.layers.map(layerListing), nextOffset: pageSlice.nextOffset } };
     },
   };
 
   const inspectFrame: AgentTool<{ frameName: string; pageId?: string; offset?: number; limit?: number; imageOffset?: number; imageLimit?: number }> = {
     name: 'design_inspect_frame', risk: 'read',
-    description: 'Read one named Figma frame as a paginated subtree: exact frame dimensions, a compact ordered outline of its direct sections (with representative visible text and image names), nested text/layer geometry and styles, and embedded image fills as image attachments. Use this to reproduce the named frame in code. Match frameName against the real frame name shown by design_list_pages; include pageId if names collide. Read 80 layers per page by default; continue with returned nextOffset until complete. Image batches use nextImageOffset.',
-    input: z.object({ frameName: z.string().trim().min(1).max(160), pageId: z.string().max(80).optional(), offset: z.number().int().min(0).max(20_000).optional(), limit: z.number().int().min(1).max(800).optional(), imageOffset: z.number().int().min(0).max(20_000).optional(), imageLimit: z.number().int().min(0).max(6).optional() }),
-    run: async ({ frameName, pageId, offset = 0, limit = 80, imageOffset = 0, imageLimit = 6 }, context) => {
+    description: 'Read one named Figma frame in full: exact dimensions, ordered section outline, nested layer geometry/styles/text, and every embedded image fill as original image attachments. Match frameName against the real frame name shown by design_list_pages; include pageId if names collide. Optional offset/limit and imageOffset/imageLimit let you request a smaller range; otherwise the whole frame and all its images are returned.',
+    input: z.object({ frameName: z.string().trim().min(1), pageId: z.string().optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), imageOffset: z.number().int().min(0).optional(), imageLimit: z.number().int().min(0).optional() }),
+    run: async ({ frameName, pageId, offset = 0, limit, imageOffset = 0, imageLimit }) => {
       const view = await inspectCurrent();
       const pages = view.document.pages.filter((page) => !isLibraryPage(page.id) && (!pageId || page.id === pageId));
       const pageNodes = view.scene.nodes.filter((node) => pages.some((page) => page.id === node.pageId));
@@ -343,22 +344,21 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
       const candidates = pageNodes.filter((node) => frameLike.has(node.kind) && normalize(node.name) === requestedName);
       const matches = candidates.length ? candidates : pageNodes.filter((node) => frameLike.has(node.kind) && normalize(node.name).includes(requestedName));
       if (matches.length !== 1) {
-        return { output: { found: matches.length, candidates: matches.slice(0, 30).map((node) => ({ id: node.id, name: node.name, pageId: node.pageId, page: pages.find((page) => page.id === node.pageId)?.name, width: Math.round(node.width), height: Math.round(node.height) })), note: matches.length ? 'Several frames match. Call again with a more specific exact frameName and pageId.' : 'No frame matched. Use the exact frame name from design_list_pages.' } };
+        return { output: { found: matches.length, candidates: matches.map((node) => ({ id: node.id, name: node.name, pageId: node.pageId, page: pages.find((page) => page.id === node.pageId)?.name, width: Math.round(node.width), height: Math.round(node.height) })), note: matches.length ? 'Several frames match. Call again with a more specific exact frameName and pageId.' : 'No frame matched. Use the exact frame name from design_list_pages.' } };
       }
       const frame = matches[0];
       const page = view.document.pages.find((candidate) => candidate.id === frame.pageId)!;
       const scopedNodes = view.scene.nodes.filter((node) => node.pageId === frame.pageId);
-      const framePage = listDesignFramePage(scopedNodes, frame.id, { offset, limit });
-      const allFrameNodes = listDesignFramePage(scopedNodes, frame.id, { limit: 20_000 }).layers;
+      const allFrameNodes = listDesignFramePage(scopedNodes, frame.id, { limit: scopedNodes.length }).layers;
+      const framePage = listDesignFramePage(scopedNodes, frame.id, { offset, limit: limit ?? allFrameNodes.length });
       const images = allFrameNodes.filter((node) => node.assetId);
       const uniqueImages = [...new Map(images.map((node) => [node.assetId!, node])).values()];
-      const imageBatch = uniqueImages.slice(imageOffset, imageOffset + imageLimit);
+      const effectiveImageLimit = imageLimit ?? uniqueImages.length;
+      const imageBatch = uniqueImages.slice(imageOffset, imageOffset + effectiveImageLimit);
       const attachments = [];
       const returned: { nodeId: string; layer: string; file: string; size: number; mediaType: string }[] = [];
       const unavailable: { nodeId: string; layer: string; reason: string }[] = [];
-      if (imageLimit > 0 && !context.accepts?.image) {
-        unavailable.push(...imageBatch.map((node) => ({ nodeId: node.id, layer: node.name, reason: 'The selected model is not verified to accept image input; no image data was sent.' })));
-      } else {
+      if (effectiveImageLimit > 0) {
         for (const node of imageBatch) {
           try {
             const asset = await designRequest<{ mediaType: string; data: string }>({ action: 'get-image', location: view.location ?? current!.location, id: view.id, sha256: node.assetId! });
@@ -398,10 +398,9 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
 
   const readImages: AgentTool<{ pageId?: string; nodeIds?: string[]; offset?: number; limit?: number }> = {
     name: 'design_read_images', risk: 'read',
-    description: 'Read the actual embedded Figma image fills as multimodal image attachments so you can inspect what each photo depicts. Use only when the user asks about visual image contents or when matching a design to code; first identify the relevant page/layers with design_list_pages/design_list_layers. Supports one page, optional exact layer nodeIds, and pagination. Sends the original embedded assets (resized only when needed for the 5 MB attachment limit), never a screenshot of the canvas. Do not call repeatedly for the same page and range.',
-    input: z.object({ pageId: z.string().max(80).optional(), nodeIds: z.array(z.string().max(80)).max(30).optional(), offset: z.number().int().min(0).max(500).optional(), limit: z.number().int().min(1).max(6).optional() }),
-    run: async ({ pageId = state.pageId, nodeIds, offset = 0, limit = 4 }, context) => {
-      if (!context.accepts?.image) throw new Error('The selected model is not verified to accept image input. Choose a vision-capable model to inspect embedded Figma images; no image data was sent.');
+    description: 'Read the actual embedded Figma image fills as multimodal image attachments so you can inspect what each photo depicts. Use when the user asks about visual image contents or when matching a design to code. Supports one page and optional exact layer nodeIds. By default returns all matching original image assets without resizing or omission, never a canvas screenshot; pass offset/limit only when you explicitly want a range.',
+    input: z.object({ pageId: z.string().optional(), nodeIds: z.array(z.string()).optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
+    run: async ({ pageId = state.pageId, nodeIds, offset = 0, limit }) => {
       const view = await inspectCurrent();
       const page = view?.document.pages.find((candidate) => candidate.id === pageId && !isLibraryPage(candidate.id));
       if (!view || !page) throw new Error(`Page ${pageId ?? '(none)'} was not found in this design.`);
@@ -412,7 +411,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
       const imageNodes = pageNodes.filter((node) => node.assetId);
       const candidates = imageNodes.filter((node) => !requested || requested.has(node.id));
       const unique = [...new Map(candidates.map((node) => [node.assetId!, node])).values()];
-      const batch = unique.slice(offset, offset + limit);
+      const batch = unique.slice(offset, offset + (limit ?? unique.length));
       const attachments = [];
       const returned: { nodeId: string; layer: string; file: string; size: number; mediaType: string }[] = [];
       const unavailable: { id: string; name: string; reason: string }[] = [];
@@ -455,7 +454,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
         const matches = pageNodes.filter((node) => frameLike.has(node.kind) && normalize(node.name) === wanted);
         if (matches.length !== 1) throw new Error(matches.length ? `More than one frame is named “${frameName}”; provide a page with a unique frame name.` : `Frame “${frameName}” was not found on ${page.name}.`);
         const frame = matches[0];
-        scope = listDesignFramePage(pageNodes, frame.id, { limit: 20_000 }).layers;
+        scope = listDesignFramePage(pageNodes, frame.id, { limit: pageNodes.length }).layers;
       }
       const requested = nodeIds?.length ? new Set(nodeIds) : null;
       const candidates = scope.filter((node) => node.assetId && (!requested || requested.has(node.id)));
@@ -496,7 +495,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
   const select: AgentTool<{ ids: string[] }> = {
     name: 'design_select', risk: 'read',
     description: 'Select layers on the current page so the user sees them highlighted (changes no content).',
-    input: z.object({ ids: z.array(z.string().max(80)).max(50) }),
+    input: z.object({ ids: z.array(z.string()) }),
     run: async ({ ids }) => {
       const known = new Set(nodesOnPage().map((node) => node.id));
       const missing = ids.filter((id) => !known.has(id));
@@ -537,9 +536,9 @@ export function useDesignAgent(state: DesignAgentState) {
         visualInspection: 'For questions about what embedded photos/images depict or for design-to-code fidelity, use design_read_images on relevant page/layers. Layer metadata alone does not reveal image pixels; only claim visual inspection after that tool returns actual embedded image attachments.',
         pages: view.document.pages.filter((candidate) => !isLibraryPage(candidate.id)).map((candidate) => {
           const pageNodes = view.scene.nodes.filter((node) => node.pageId === candidate.id);
-          return { id: candidate.id, name: candidate.name, layerCount: pageNodes.length, topLevel: pageNodes.filter((node) => !node.parentId).slice(0, 12).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text.slice(0, 100) } : {}) })) };
+          return { id: candidate.id, name: candidate.name, layerCount: pageNodes.length, topLevel: pageNodes.filter((node) => !node.parentId).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text } : {}) })) };
         }),
-        layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).slice(0, 30).map(summary),
+        layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).map(summary),
         selection: state.selection.map((id) => nodes.find((node) => node.id === id)).filter(Boolean).map((node) => summary(node!)),
         canUndo: view.history.canUndo,
       };

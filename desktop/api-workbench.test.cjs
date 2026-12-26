@@ -251,7 +251,7 @@ test('workspace state saves atomically, export writes the chosen file, and per-r
   chooser = async () => null;
   assert.equal(expectData(await api.handle({ action: 'export-file', defaultName: 'c.json', content: '{}' })), null);
   assert.match((await api.handle({ ...defaultInput, url: url + '/slow', timeoutMs: 150 })).error, /timed out after 150 ms/);
-  assert.match((await api.handle({ ...defaultInput, url, timeoutMs: 5 })).error, /timeout between/);
+  assert.match((await api.handle({ ...defaultInput, url: `${url}/slow`, timeoutMs: 5 })).error, /timed out after 5 ms/);
 });
 
 // Track C: WebSocket connections in the desktop process and GraphQL requests, against local fixture servers.
@@ -339,7 +339,7 @@ test('WebSocket server close, rejected handshakes, refused ports and invalid dra
   assert.equal(server.handshakes.filter(({ url }) => url !== '/reject').length, 1);
 });
 
-test('WebSocket logs are bounded, secrets are redacted, and connections close with their window or the app', async (t) => {
+test('WebSocket logs retain all events, secrets are redacted, and connections close with their window or the app', async (t) => {
   const server = await startWebSocketEcho();
   t.after(() => server.close());
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'vibeforge-test-api-'));
@@ -360,7 +360,7 @@ test('WebSocket logs are bounded, secrets are redacted, and connections close wi
   assert.ok(JSON.parse(received(early.events)[0]).fixture === '••••••');
   for (let index = 0; index < 600; index++) expectData(await api.handle({ action: 'ws-send', id: 'secret', data: `m${index}` }, owner));
   const { state, events } = await pollUntil(api, 'secret', (_, all) => received(all).includes('m599'), owner);
-  assert.ok(state.events.length <= 500 && state.dropped > 0, `log kept ${state.events.length}, dropped ${state.dropped}`);
+  assert.ok(state.events.length >= 600 && state.dropped === 0, `log kept ${state.events.length}, dropped ${state.dropped}`);
   const all = JSON.stringify([...early.events, ...events]);
   assert.ok(!all.includes('socket-secret-456'), 'secret leaked into the event log');
   assert.ok(server.received.some(({ text }) => text === 'echo socket-secret-456'));

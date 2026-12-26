@@ -46,10 +46,6 @@ export type DockMessage = {
 export type AgentSession = { messages: DockMessage[]; wire: KeptMessage[]; actions: ActionEntry[]; title?: string; titleSource?: 'auto' | 'manual' };
 
 const emptySession = (): AgentSession => ({ messages: [], wire: [], actions: [] });
-const MAX_MESSAGES = 60;
-const MAX_WIRE = 60;
-const MAX_ACTIONS = 120;
-
 type DockState = {
   open: boolean;
   maximized: boolean;
@@ -106,7 +102,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   update: (workbench, change) => set((state) => {
     const next = change(state.sessions[workbench] ?? emptySession());
     return { sessions: { ...state.sessions, [workbench]: {
-      messages: next.messages.slice(-MAX_MESSAGES), wire: next.wire.slice(-MAX_WIRE), actions: next.actions.slice(-MAX_ACTIONS), title: next.title ?? state.sessions[workbench]?.title, titleSource: next.titleSource ?? state.sessions[workbench]?.titleSource,
+      messages: next.messages, wire: next.wire, actions: next.actions, title: next.title ?? state.sessions[workbench]?.title, titleSource: next.titleSource ?? state.sessions[workbench]?.titleSource,
     } } };
   }),
   setRunning: (workbench, running) => set((state) => ({ running: { ...state.running, [workbench]: running } })),
@@ -133,7 +129,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   reopenSession: (sessionId) => set((state) => state.sessions[sessionId] && !state.openSessionIds.includes(sessionId)
     ? { openSessionIds: [...state.openSessionIds, sessionId], activeSessionId: sessionId }
     : { activeSessionId: sessionId }),
-  renameSession: (sessionId, title) => set((state) => ({ sessions: { ...state.sessions, [sessionId]: { ...(state.sessions[sessionId] ?? emptySession()), title: title.trim().slice(0, 80), titleSource: 'manual' } } })),
+  renameSession: (sessionId, title) => set((state) => ({ sessions: { ...state.sessions, [sessionId]: { ...(state.sessions[sessionId] ?? emptySession()), title: title.trim(), titleSource: 'manual' } } })),
   deleteSession: (sessionId) => set((state) => {
     if (state.running[sessionId]) return state;
     const sessions = { ...state.sessions };
@@ -178,9 +174,9 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
       const legacy = Object.entries(sessions).filter(([key]) => key !== DEFAULT_SESSION_ID).map(([, session]) => session);
       sessions[activeSessionId] = legacy.length
         ? {
-          messages: legacy.flatMap((session) => session.messages).slice(-MAX_MESSAGES),
-          wire: legacy.flatMap((session) => session.wire).slice(-MAX_WIRE),
-          actions: legacy.flatMap((session) => session.actions).slice(-MAX_ACTIONS),
+          messages: legacy.flatMap((session) => session.messages),
+          wire: legacy.flatMap((session) => session.wire),
+          actions: legacy.flatMap((session) => session.actions),
         }
         : emptySession();
     }

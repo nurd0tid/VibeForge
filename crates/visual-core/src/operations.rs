@@ -5,13 +5,12 @@ use crate::model::{
     Shadow, SharedStyle, Sizing, StrokeAlign, StrokeCap, StrokeJoin, TextAlign, TextCase, TextPath,
     TextRange, TextResize, Variables, MAX_REVISION,
 };
-use crate::scene::{scene, validate_id, MAX_NODES, MAX_PAGES};
+use crate::scene::{scene, validate_id};
 use crate::{components, geometry, layout, styles, variables};
 use crate::{CoreError, Result};
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
 
-const MAX_OPERATIONS: usize = 256;
 
 #[derive(Debug, Deserialize)]
 #[serde(
@@ -417,9 +416,9 @@ pub fn apply(
     ops: Vec<Operation>,
 ) -> Result<Document> {
     check_revision(&document, expected_revision)?;
-    if ops.is_empty() || ops.len() > MAX_OPERATIONS {
+    if ops.is_empty() {
         return Err(CoreError::invalid(
-            "A transaction must contain 1–256 operations.",
+            "A transaction must contain at least one operation.",
         ));
     }
     scene(&document)?;
@@ -500,11 +499,6 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
             if document.nodes.contains_key(&id) {
                 return Err(CoreError::invalid(
                     "A visual layer with that ID already exists.",
-                ));
-            }
-            if document.nodes.len() >= MAX_NODES {
-                return Err(CoreError::invalid(
-                    "The document has reached its visual layer limit.",
                 ));
             }
             if matches!(kind, Kind::Component | Kind::Instance) {
@@ -919,11 +913,6 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
                 copy.children = children;
                 copies.push((target, copy));
             }
-            if document.nodes.len() + copies.len() > MAX_NODES {
-                return Err(CoreError::invalid(
-                    "The document has reached its visual layer limit.",
-                ));
-            }
             if let Some(root) = copies.first_mut() {
                 root.1.x += offset_x.unwrap_or(0.0);
                 root.1.y += offset_y.unwrap_or(0.0);
@@ -1027,8 +1016,8 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
                     "A visual layer with that ID already exists.",
                 ));
             }
-            if ids.is_empty() || ids.len() > MAX_OPERATIONS {
-                return Err(CoreError::invalid("Select 1–256 layers to group."));
+            if ids.is_empty() {
+                return Err(CoreError::invalid("Select at least one layer to group."));
             }
             if ids
                 .iter()
@@ -1134,11 +1123,8 @@ fn apply_op(document: &mut Document, op: Operation) -> Result<()> {
         }
         Operation::AddPage { id, name, index } => {
             validate_id(&id)?;
-            if document.pages.iter().any(|page| page.id == id) || document.pages.len() >= MAX_PAGES
-            {
-                return Err(CoreError::invalid(
-                    "The page ID already exists or the document has reached its page limit.",
-                ));
+            if document.pages.iter().any(|page| page.id == id) {
+                return Err(CoreError::invalid("A page with that ID already exists."));
             }
             let index = index.unwrap_or(document.pages.len());
             if index > document.pages.len() {

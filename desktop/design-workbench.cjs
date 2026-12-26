@@ -12,12 +12,6 @@ const { makeSnapshotHistory } = require('./snapshot-history.cjs');
 const documentName = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,63}$/u;
 const documentFile = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}--([\p{L}\p{N}][\p{L}\p{N} _-]{0,63})\.vfdesign\.json$/u;
 const externalName = /\.vfdesign\.json$/i;
-const maxRecent = 20;
-const maxDocumentBytes = 4 * 1024 * 1024;
-const maxMessageBytes = 10 * 1024 * 1024;
-// Keep this aligned with the Figma importer. Large embedded assets must survive
-// import, persistence, and subsequent reads without being rejected downstream.
-const maxImageBytes = 24 * 1024 * 1024;
 const digest = /^[\da-f]{64}$/;
 
 /** The image type from its leading bytes; anything else is refused, whatever its name or claimed type. */
@@ -32,12 +26,8 @@ function imageType(bytes) {
 function nativeCore(binary, request) {
   return new Promise((resolve, reject) => {
     const input = JSON.stringify({ ...request, protocolVersion: 1 });
-    if (Buffer.byteLength(input) > maxMessageBytes) {
-      reject(new Error('The visual edit exceeds the current document size limit.'));
-      return;
-    }
     const child = execFile(binary, [], {
-      timeout: 5000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, cwd: path.dirname(binary),
+      maxBuffer: Number.MAX_SAFE_INTEGER, windowsHide: true, cwd: path.dirname(binary),
     }, (error, stdout) => {
       let result;
       try { result = JSON.parse(stdout); } catch {}
@@ -77,7 +67,6 @@ async function readDocument(file) {
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   try {
     const { size } = await handle.stat();
-    if (size > maxDocumentBytes) throw new Error('This document is larger than the current design file limit.');
     const buffer = Buffer.alloc(size + 1);
     let count = 0;
     while (count < buffer.length) {
@@ -99,7 +88,6 @@ async function readDocument(file) {
 async function saveDocument(file, document, previous) {
   if (typeof document !== 'string') throw new Error('The visual engine did not return a design document.');
   const content = document + '\n';
-  if (Buffer.byteLength(content) > maxDocumentBytes) throw new Error('The document exceeds the current design file limit.');
   const temp = path.join(path.dirname(file), `.${randomUUID()}.tmp`);
   try {
     const handle = await fs.open(temp, 'wx', 0o600);
@@ -177,7 +165,7 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
     const text = await fs.readFile(recentPath(), 'utf8').catch((error) => (error.code === 'ENOENT' ? '[]' : Promise.reject(error)));
     let rows;
     try { rows = JSON.parse(text); } catch { rows = []; }
-    return Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === 'string' && typeof row.name === 'string' && row.location && typeof row.location.kind === 'string').slice(0, maxRecent) : [];
+    return Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === 'string' && typeof row.name === 'string' && row.location && typeof row.location.kind === 'string') : [];
   }
   const sameRow = (row, location, id) => row.id === id && row.location.kind === location.kind && row.location.path === location.path;
   // Changes to the list run one after another, so two quick ones cannot lose each other's rows.
@@ -190,7 +178,7 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
       const file = recentPath();
       const temp = `${file}.${randomUUID()}.tmp`;
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(temp, JSON.stringify(rows.slice(0, maxRecent)) + '\n', { mode: 0o600 });
+      await fs.writeFile(temp, JSON.stringify(rows) + '\n', { mode: 0o600 });
       await fs.rename(temp, file);
     });
     recentQueue = next.catch(() => {});
@@ -278,10 +266,10 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
   }
   /** Store an image once per folder, whatever its file was called. `expect` puts back one particular image and no other. */
   async function putImage(location, id, data, expect) {
-    if (typeof data !== 'string' || data.length > Math.ceil(maxImageBytes / 3) * 4 + 4) throw new Error('Choose a PNG, JPEG, GIF or WebP image up to 24 MB.');
+    if (typeof data !== 'string') throw new Error('Choose a PNG, JPEG, GIF or WebP image.');
     const bytes = Buffer.from(data, 'base64');
     const mediaType = imageType(bytes);
-    if (!mediaType || bytes.length > maxImageBytes) throw new Error('Choose a PNG, JPEG, GIF or WebP image up to 24 MB.');
+    if (!mediaType) throw new Error('Choose a PNG, JPEG, GIF or WebP image.');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     if (expect !== undefined && expect !== sha256) throw new Error('This is a different image from the one that is missing. Choose the original file, or use Replace to change the image.');
     const folder = await assetFolder(location, id, true);
@@ -304,7 +292,7 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
     const folder = await assetFolder(location, id, false);
     const file = folder && path.join(folder, sha256);
     const info = file && await fs.lstat(file).catch(() => null);
-    if (!info || !info.isFile() || info.size > maxImageBytes) throw new Error('This design image is missing. Place it again.');
+    if (!info || !info.isFile()) throw new Error('This design image is missing. Place it again.');
     const bytes = await fs.readFile(file);
     const mediaType = imageType(bytes);
     if (!mediaType || createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error('This design image is damaged. Place it again.');
@@ -398,7 +386,7 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
       return null;
     }
     if (action === 'copy-image') {
-      const bytes = Buffer.from(typeof request.data === 'string' && request.data.length <= Math.ceil(maxImageBytes / 3) * 4 + 4 ? request.data : '', 'base64');
+      const bytes = Buffer.from(typeof request.data === 'string' ? request.data : '', 'base64');
       if (imageType(bytes) !== 'image/png') throw new Error('The image is too large to copy.');
       clipboard.writeImage(bytes);
       return null;
@@ -425,7 +413,7 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
     const file = await sourceFile(location, id, directory);
     if (action === 'open') return openFile(file, id, location);
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('Send an edit with a valid document revision.');
-    if (action === 'apply' && (!Array.isArray(operations) || operations.length < 1 || operations.length > 100)) {
+    if (action === 'apply' && (!Array.isArray(operations) || operations.length < 1)) {
       throw new Error('Send an edit with a valid document revision.');
     }
     if (writing.has(file)) throw new Error('This design is saving. Wait for the current edit to finish.');
@@ -586,7 +574,7 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
       clip = { roots: [{ id: 'image' }], nodes: { image: { kind: 'rectangle', name: 'Image', x: 0, y: 0, width, height, assetId: asset.sha256 } }, styles: {}, collections: {}, variables: {}, assets: { [asset.sha256]: asset } };
       positions = [{ x: Math.round(spot.x - origin.x - (request.over ? 0 : width / 2)), y: Math.round(spot.y - origin.y - (request.over ? 0 : height / 2)) }];
     } else if (text.trim()) {
-      clip = { roots: [{ id: 'text' }], nodes: { text: { kind: 'text', name: text.trim().split('\n')[0].slice(0, 64), x: 0, y: 0, width: 200, height: 24, text: text.slice(0, 20_000), fill: '#e8eaf2', textResize: 'autoWidth' } }, styles: {}, collections: {}, variables: {}, assets: {} };
+      clip = { roots: [{ id: 'text' }], nodes: { text: { kind: 'text', name: text.trim().split('\n')[0], x: 0, y: 0, width: 200, height: 24, text, fill: '#e8eaf2', textResize: 'autoWidth' } }, styles: {}, collections: {}, variables: {}, assets: {} };
       positions = [{ x: Math.round(spot.x - origin.x), y: Math.round(spot.y - origin.y) }];
     } else throw new Error('Copy layers, text or an image first.');
     if (writing.has(file)) throw new Error('This design is saving. Wait for the current edit to finish.');
@@ -609,7 +597,6 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
    * `<design>.comments.json` the comment threads anchored to layers. Nothing leaves the machine.
    */
   const versionName = /^(\d{13})-([\da-f]{8})\.json$/;
-  const maxVersions = 200;
   const versionsOf = (file) => `${file}.versions`;
   const branchOf = (file) => `${file}.branch.json`;
   const commentsOf = (file) => `${file}.comments.json`;
@@ -651,12 +638,6 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
     const document = JSON.parse(documentJson);
     const folder = versionsOf(file);
     await fs.mkdir(folder, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
-    const existing = (await fs.readdir(folder)).filter((entry) => versionName.test(entry)).sort();
-    // Automatic versions make room for themselves; named versions are kept until the user deletes them.
-    if (existing.length >= maxVersions) {
-      if (!auto) throw new Error(`This design has ${maxVersions} versions. Delete older ones first.`);
-      await fs.rm(path.join(folder, existing[0]), { force: true });
-    }
     const id = `${Date.now()}-${randomUUID().slice(0, 8)}`;
     await atomicJson(path.join(folder, `${id}.json`), { name, created: new Date().toISOString(), revision: document.revision, auto, document });
     return `${id}.json`;
@@ -665,18 +646,18 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
     try { return os.userInfo().username || 'You'; } catch { return 'You'; }
   };
   function validComments(threads) {
-    if (!Array.isArray(threads) || threads.length > 500) throw new Error('Keep up to 500 comment threads.');
+    if (!Array.isArray(threads)) throw new Error('Comment threads must be a list.');
     const id = (value) => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
     return threads.map((thread) => {
-      if (!thread || !id(thread.id) || !Array.isArray(thread.messages) || thread.messages.length < 1 || thread.messages.length > 200) throw new Error('A comment thread needs 1 to 200 messages.');
+      if (!thread || !id(thread.id) || !Array.isArray(thread.messages) || thread.messages.length < 1) throw new Error('A comment thread needs at least one message.');
       if (thread.nodeId !== undefined && (typeof thread.nodeId !== 'string' || thread.nodeId.length > 128)) throw new Error('A comment is anchored to a layer.');
       if (thread.pageId !== undefined && (typeof thread.pageId !== 'string' || thread.pageId.length > 128)) throw new Error('A comment belongs to a page.');
       for (const at of [thread.x, thread.y]) if (at !== undefined && (!Number.isFinite(at) || Math.abs(at) > 1e7)) throw new Error('A comment pin needs a position on the canvas.');
       return {
         id: thread.id, ...(thread.nodeId ? { nodeId: thread.nodeId } : {}), ...(thread.pageId ? { pageId: thread.pageId } : {}), ...(thread.x !== undefined && thread.y !== undefined ? { x: thread.x, y: thread.y } : {}), resolved: Boolean(thread.resolved),
         messages: thread.messages.map((message) => {
-          if (!message || !id(message.id) || typeof message.text !== 'string' || !message.text.trim() || message.text.length > 4000) throw new Error('A comment is 1 to 4000 characters.');
-          return { id: message.id, text: message.text, author: typeof message.author === 'string' && message.author ? message.author.slice(0, 64) : author(), created: typeof message.created === 'string' ? message.created.slice(0, 40) : new Date().toISOString() };
+          if (!message || !id(message.id) || typeof message.text !== 'string' || !message.text.trim()) throw new Error('A comment must contain text.');
+          return { id: message.id, text: message.text, author: typeof message.author === 'string' && message.author ? message.author : author(), created: typeof message.created === 'string' ? message.created : new Date().toISOString() };
         }),
       };
     });
@@ -867,7 +848,6 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
       }
       const version = (last?.version ?? 0) + 1;
       const content = JSON.stringify({ id: ownId, name: document.name, version, created: new Date().toISOString(), description: label(request.description, '', 500), pack });
-      if (Buffer.byteLength(content) > maxDocumentBytes) throw new Error('This library is larger than the current design file limit.');
       // A published version is written once and never replaced.
       await fs.writeFile(path.join(folder, `v${version}.json`), content, { mode: 0o400, flag: 'wx' });
       await fs.rm(path.join(folder, unpublished), { force: true });
@@ -952,7 +932,6 @@ function makeDesignWorkbench(getBinary, invoke = nativeCore, { getUserData, choo
     importDocument,
     async handle(request) {
       if (active < 4) active++;
-      else if (waiting.length >= 500) return { error: 'The design workbench is busy. Try again in a moment.' };
       // A finished request hands its place to the one that waited longest.
       else await new Promise((resolve) => waiting.push(resolve));
       try {

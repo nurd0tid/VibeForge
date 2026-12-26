@@ -7,7 +7,6 @@
 const zlib = require('node:zlib');
 
 const limits = {
-  maxFileBytes: 256 * 1024 * 1024,
   maxEntryBytes: 256 * 1024 * 1024,
   maxTotalInflatedBytes: 512 * 1024 * 1024,
   maxEntries: 20_000,
@@ -321,7 +320,6 @@ function decodeMessage(schema, bytes, rootName = 'Message', options = limits) {
  */
 function openFig(bytes, { onProgress = () => {}, options = limits } = {}) {
   if (!Buffer.isBuffer(bytes)) bytes = Buffer.from(bytes);
-  if (bytes.length > options.maxFileBytes) throw new FigFormatError('This .fig file is larger than the 256 MB import limit.', 'tooLarge');
   const budget = { remaining: options.maxTotalInflatedBytes };
   let canvas = bytes;
   let meta = null;

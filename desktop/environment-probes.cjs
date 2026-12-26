@@ -132,12 +132,12 @@ function files() {
     list: (target) => { try { return fs.readdirSync(target); } catch { return []; } },
     readJson(target) {
       const info = stat(target);
-      if (!info?.isFile() || info.size > 256 * 1024) return null;
+      if (!info?.isFile()) return null;
       try { return JSON.parse(fs.readFileSync(target, 'utf8')); } catch { return null; }
     },
-    readText(target, limit = 256 * 1024) {
+    readText(target) {
       const info = stat(target);
-      if (!info?.isFile() || info.size > limit) return null;
+      if (!info?.isFile()) return null;
       try { return fs.readFileSync(target, 'utf8'); } catch { return null; }
     },
   };

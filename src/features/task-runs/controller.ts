@@ -315,7 +315,7 @@ async function workInWorkspace(run: RunRecord, item: RunItem, task: Task, worker
       body: JSON.stringify({
         messages: [{ role: 'user', content: prompt }], providerId: run.spec.providerId, model: run.spec.model || undefined, reasoning: reasoningFor(run.spec.providerId, run.spec.model),
         skill: 'task-play-workflow', mode: 'agent', projectPath: run.projectPath, projectId: String(run.spec.projectId), approval: strictest(run),
-        allowedTools: allowedWorkspaceTools(run.spec.tools), maxIterations: stepsLeft(run),
+        allowedTools: allowedWorkspaceTools(run.spec.tools),
       }),
     });
     if (!response.ok || !response.body) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error || `The agent request failed (${response.status}).`);

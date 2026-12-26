@@ -9,12 +9,7 @@ use crate::scene::{hex_color, valid_gradient, validate_id, validate_name};
 use crate::{CoreError, Result};
 use std::collections::BTreeMap;
 
-const MAX_STYLES: usize = 500;
-
 pub fn validate(styles: &BTreeMap<String, SharedStyle>) -> Result<()> {
-    if styles.len() > MAX_STYLES {
-        return Err(CoreError::invalid("A design has up to 500 shared styles."));
-    }
     for (id, style) in styles {
         validate_id(id)?;
         validate_name(&style.name)?;
@@ -34,16 +29,15 @@ pub fn validate(styles: &BTreeMap<String, SharedStyle>) -> Result<()> {
             } => {
                 font_family
                     .as_deref()
-                    .is_none_or(|family| !family.trim().is_empty() && family.len() <= 128)
+                    .is_none_or(|family| !family.trim().is_empty())
                     && (1..=1000).contains(font_weight)
                     && font_size.is_finite()
-                    && (1.0..=1000.0).contains(font_size)
+                    && *font_size > 0.0
                     && line_height
-                        .is_none_or(|value| value.is_finite() && value > 0.0 && value <= 1000.0)
+                        .is_none_or(|value| value.is_finite() && value > 0.0)
                     && letter_spacing.is_finite()
-                    && letter_spacing.abs() <= 1000.0
                     && paragraph_spacing.is_finite()
-                    && (0.0..=1000.0).contains(paragraph_spacing)
+                    && *paragraph_spacing >= 0.0
             }
             StyleValue::Stroke {
                 stroke,
@@ -54,16 +48,14 @@ pub fn validate(styles: &BTreeMap<String, SharedStyle>) -> Result<()> {
             } => {
                 stroke.as_deref().is_none_or(hex_color)
                     && stroke_width.is_finite()
-                    && (0.0..=1000.0).contains(stroke_width)
-                    && stroke_weights.is_none_or(|weights| weights.iter().all(|value| value.is_finite() && (0.0..=1000.0).contains(value)))
-                    && dash.len() <= 8
-                    && dash.iter().all(|value| value.is_finite() && *value > 0.0 && *value <= 1000.0)
+                    && *stroke_width >= 0.0
+                    && stroke_weights.is_none_or(|weights| weights.iter().all(|value| value.is_finite() && *value >= 0.0))
+                    && dash.iter().all(|value| value.is_finite() && *value > 0.0)
             }
             StyleValue::Effect { shadows, blur, background_blur } => {
-                shadows.len() <= 8
-                    && shadows.iter().all(|shadow| shadow.blur.is_finite() && (0.0..=1000.0).contains(&shadow.blur) && shadow.spread.is_finite() && shadow.spread.abs() <= 1000.0 && hex_color(&shadow.color))
-                    && blur.is_finite() && (0.0..=1000.0).contains(blur)
-                    && background_blur.is_finite() && (0.0..=1000.0).contains(background_blur)
+                shadows.iter().all(|shadow| shadow.blur.is_finite() && shadow.blur >= 0.0 && shadow.spread.is_finite() && hex_color(&shadow.color))
+                    && blur.is_finite() && *blur >= 0.0
+                    && background_blur.is_finite() && *background_blur >= 0.0
             }
         };
         if !valid {

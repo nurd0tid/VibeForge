@@ -16,8 +16,6 @@ export type TestStep =
 export type TestAnswer = { call: string; status: number; body: string };
 export type AppTest = { id: string; name: string; page: string; steps: TestStep[]; answers?: TestAnswer[] };
 
-export const MAX_TESTS = 100;
-export const MAX_STEPS = 200;
 export const TEST_ROOT = 'test/vibeforge';
 export const stepLabels: Record<TestStep['type'], string> = { tap: 'Tap', enterText: 'Enter text', seeText: 'Text shows', seeWidget: 'Widget shows', wait: 'Wait' };
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -25,31 +23,31 @@ const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 /** Checks the shape only. A widget, page or call that is gone fails the test when it runs, not the app. */
 export function checkTests(tests: unknown, fail: (message: string) => never) {
   if (tests === undefined) return;
-  if (!Array.isArray(tests) || !tests.length || tests.length > MAX_TESTS) fail(`An app can have 1 to ${MAX_TESTS} tests.`);
+  if (!Array.isArray(tests)) fail('App tests must be a list.');
   const ids = new Set<string>();
   const names = new Set<string>();
   const only = (value: unknown, keys: string[]) => Boolean(value) && typeof value === 'object' && Object.keys(value as object).every((key) => keys.includes(key));
-  const line = (value: unknown, limit: number) => typeof value === 'string' && value.length <= limit;
+  const line = (value: unknown) => typeof value === 'string';
   for (const test of tests as AppTest[]) {
     if (!only(test, ['id', 'name', 'page', 'steps', 'answers']) || typeof test.id !== 'string' || !idPattern.test(test.id) || ids.has(test.id)) fail('A test is invalid.');
     ids.add(test.id);
-    if (!line(test.name, 80) || !test.name.trim() || /[\r\n]/.test(test.name)) fail('Tests need a name of 1 to 80 characters.');
+    if (!line(test.name) || !test.name.trim() || /[\r\n]/.test(test.name)) fail('Tests need a name.');
     if (names.has(test.name.trim().toLowerCase())) fail(`There is already a test named ${test.name}.`);
     names.add(test.name.trim().toLowerCase());
     if (typeof test.page !== 'string' || !idPattern.test(test.page)) fail(`${test.name} needs a page to start on.`);
-    if (!Array.isArray(test.steps) || test.steps.length > MAX_STEPS) fail(`${test.name} can have at most ${MAX_STEPS} steps.`);
+    if (!Array.isArray(test.steps)) fail(`${test.name} steps must be a list.`);
     for (const step of test.steps) {
       const widget = () => typeof (step as { widget?: unknown }).widget === 'string' && idPattern.test((step as { widget: string }).widget);
       const valid = step?.type === 'tap' ? only(step, ['type', 'widget']) && widget()
-        : step?.type === 'enterText' ? only(step, ['type', 'widget', 'text']) && widget() && line(step.text, 2000)
-          : step?.type === 'seeText' ? only(step, ['type', 'text', 'shown']) && line(step.text, 2000) && step.text.length > 0 && typeof step.shown === 'boolean'
+        : step?.type === 'enterText' ? only(step, ['type', 'widget', 'text']) && widget() && line(step.text)
+          : step?.type === 'seeText' ? only(step, ['type', 'text', 'shown']) && line(step.text) && step.text.length > 0 && typeof step.shown === 'boolean'
             : step?.type === 'seeWidget' ? only(step, ['type', 'widget', 'shown']) && widget() && typeof step.shown === 'boolean'
               : step?.type === 'wait' && only(step, ['type', 'milliseconds']) && Number.isInteger(step.milliseconds) && step.milliseconds > 0 && step.milliseconds <= 60_000;
       if (!valid) fail(step?.type === 'seeText' && step.text === '' ? `A step of ${test.name} needs the text to look for.` : `A step of ${test.name} is invalid.`);
     }
-    if (test.answers !== undefined && (!Array.isArray(test.answers) || !test.answers.length || test.answers.length > 50)) fail(`${test.name} has invalid server answers.`);
+    if (test.answers !== undefined && !Array.isArray(test.answers)) fail(`${test.name} server answers must be a list.`);
     for (const answer of test.answers ?? []) {
-      if (!only(answer, ['call', 'status', 'body']) || typeof answer.call !== 'string' || !line(answer.body, 65_536)) fail(`${test.name} has an invalid server answer.`);
+      if (!only(answer, ['call', 'status', 'body']) || typeof answer.call !== 'string' || !line(answer.body)) fail(`${test.name} has an invalid server answer.`);
       if (!Number.isInteger(answer.status) || (answer.status !== 0 && (answer.status < 100 || answer.status > 599))) fail(`A server answer in ${test.name} has a status from 100 to 599, or 0 for no connection.`);
     }
   }

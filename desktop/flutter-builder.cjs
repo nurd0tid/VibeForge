@@ -17,8 +17,7 @@ const { makeFlutterTests } = require('./flutter-tests.cjs');
 const { makeFlutterVersions } = require('./flutter-versions.cjs');
 const { textFont } = require('./flutter-text-font.cjs');
 
-const maxDocumentBytes = 4 * 1024 * 1024;
-const maxGeneratedBytes = 2 * 1024 * 1024;
+const maxGeneratedBytes = Number.POSITIVE_INFINITY;
 const documentPath = ['.vibeforge', 'builder', 'app.vfapp.json'];
 const generatedFile = /^(?:vibeforge_server\/server|test\/vibeforge\/(?:support|[a-z0-9_]{1,80}_test)|lib\/vibeforge\/(?:app|auth_session|environment|backend|data_types|local_database|app_colors|localization|animations|barcodes|calendars|carousels|data_tables|drag_drop|markdown_views|pickers|pin_codes|shape_charts|signatures|sticky_headers|swipe_stacks|app_state|api_calls|action_blocks|badges|count_controls|credit_card_form|dividers|expandables|flip_cards|progress_bars|rating_bars|charts|timers|tooltips|vectors|media_display|lottie_animation|rive_animation|keep_alive|nav_bar|responsive|tabs|(?:pages|components)\/[a-z0-9_]{1,120}))\.dart$/;
 // Generated files that are removed when the app no longer needs them, besides stale pages and components.
@@ -97,11 +96,10 @@ async function safePath(root, relative, create) {
   return { file: path.join(folder, parts.at(-1)), missing: false };
 }
 
-async function readText(file, limit) {
+async function readText(file) {
   const info = await fs.lstat(file).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!info) return undefined;
   if (!info.isFile() || info.isSymbolicLink()) throw new Error(`${path.basename(file)} must be a regular file.`);
-  if (info.size > limit) throw new Error(`${path.basename(file)} is larger than the supported size.`);
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   try {
     return await handle.readFile('utf8');
@@ -250,7 +248,7 @@ function parseDocument(text) {
 
 /** Detects an existing project's state-management evidence without changing its Builder document. */
 async function detectStateManagement(root, document) {
-  const pubspec = await readText(path.join(root, 'pubspec.yaml'), maxDocumentBytes) ?? '';
+  const pubspec = await readText(path.join(root, 'pubspec.yaml')) ?? '';
   const packages = declaredDependencies(pubspec);
   const source = `${await readText(path.join(root, 'lib/vibeforge/app_state.dart'), maxGeneratedBytes) ?? ''}\n${await readText(path.join(root, 'lib/vibeforge/app.dart'), maxGeneratedBytes) ?? ''}`;
   let detected;
@@ -278,9 +276,7 @@ async function detectStateManagement(root, document) {
 }
 
 function serialize(document) {
-  const text = JSON.stringify(document, null, 2);
-  if (Buffer.byteLength(text) > maxDocumentBytes) throw new Error('The Builder document exceeds 4 MiB.');
-  return text;
+  return JSON.stringify(document, null, 2);
 }
 
 /**
@@ -300,8 +296,8 @@ function makeDartFormatter(resolveDart) {
         await fs.writeFile(path.join(folder, relative), body, { flag: 'wx' });
       }
       await new Promise((resolve, reject) => {
-        execFile(dart, ['format', '--output=write', folder], { cwd: root, timeout: 60_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-          if (error) reject(new Error(`Dart could not format the generated code. ${String(stderr || stdout).slice(0, 2000)}`));
+        execFile(dart, ['format', '--output=write', folder], { cwd: root, windowsHide: true, maxBuffer: Number.POSITIVE_INFINITY }, (error, stdout, stderr) => {
+          if (error) reject(new Error(`Dart could not format the generated code. ${String(stderr || stdout)}`));
           else resolve();
         });
       });
@@ -323,9 +319,9 @@ function makePubAdd(resolveSdk) {
     const sdk = await resolveSdk(root);
     if (!sdk?.executable || !path.isAbsolute(sdk.executable) || !Array.isArray(sdk.prefix)) throw new Error('Choose an installed Flutter SDK in Flutter Devices.');
     const run = (extra) => new Promise((resolve, reject) => {
-      execFile(sdk.executable, [...sdk.prefix, 'pub', ...args, ...extra], { cwd: root, timeout: 180_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-        if (error) reject(new Error(String(stderr || stdout || error.message).trim().slice(-1500)));
-        else resolve(String(stdout).trim().slice(-8000));
+      execFile(sdk.executable, [...sdk.prefix, 'pub', ...args, ...extra], { cwd: root, windowsHide: true, maxBuffer: Number.POSITIVE_INFINITY }, (error, stdout, stderr) => {
+        if (error) reject(new Error(String(stderr || stdout || error.message).trim()));
+        else resolve(String(stdout).trim());
       });
     });
     return run([]).catch(() => run(['--offline']));
@@ -353,7 +349,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     });
 
     if (action === 'open') {
-      const text = await readText(file, maxDocumentBytes);
+      const text = await readText(file);
       if (text === undefined) return { document: null, history: histories.flags() };
       const document = parseDocument(text);
       const detection = await detectStateManagement(root, document);
@@ -362,7 +358,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     if (busy.has(file)) throw new Error('The Builder is saving. Wait for the current edit to finish.');
     busy.add(file);
     try {
-      const current = await readText(file, maxDocumentBytes);
+      const current = await readText(file);
       if (action === 'create') {
         if (current !== undefined) throw new Error('This project already has a Builder app. Open it instead.');
         const document = parseDocument(serialize(request.document));
@@ -416,7 +412,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     if (action === 'restoreVersion') {
       const version = await versions.readVersion(root, request.id);
       const document = parseDocument(serialize(version.document));
-      await versions.saveVersion(root, saved, { name: `Before restoring ${version.name}`.slice(0, 80), auto: true });
+      await versions.saveVersion(root, saved, { name: `Before restoring ${version.name}`, auto: true });
       const result = await edit(document);
       await versions.follow(root, result.document);
       return result;
@@ -432,8 +428,8 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     const source = await versions.mergeSource(root, saved, request.id);
     if (source.theirsDigest !== request.theirsDigest) throw new Error('The other branch changed while you merged. Merge it again.');
     const document = parseDocument(serialize(request.document));
-    const summary = Array.isArray(request.summary) ? request.summary.filter((line) => typeof line === 'string').slice(0, 200).map((line) => line.slice(0, 300)) : [];
-    await versions.saveVersion(root, saved, { name: `Before merging ${source.name}`.slice(0, 80), auto: true, merge: { from: source.name, summary } });
+    const summary = Array.isArray(request.summary) ? request.summary.filter((line) => typeof line === 'string') : [];
+    await versions.saveVersion(root, saved, { name: `Before merging ${source.name}`, auto: true, merge: { from: source.name, summary } });
     const result = await edit(document);
     await versions.merged(root, request.id, saved, result.document);
     return result;
@@ -443,7 +439,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
   async function readVersions(request) {
     const root = await projectRoot(request?.projectPath);
     const { file } = await safePath(root, documentPath.join('/'), false);
-    const text = await readText(file, maxDocumentBytes);
+    const text = await readText(file);
     if (text === undefined) throw new Error('This project has no Builder app yet.');
     const saved = parseDocument(text);
     if (request.action === 'versions') return versions.list(root, saved);
@@ -491,7 +487,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     const root = await projectRoot(request?.projectPath);
     const files = request?.files;
     const overwrite = new Set(Array.isArray(request?.overwrite) ? request.overwrite : []);
-    if (!Array.isArray(files) || !files.length || files.length > 500) throw new Error('Generate at least one Dart file.');
+    if (!Array.isArray(files) || !files.length) throw new Error('Generate at least one Dart file.');
     const wanted = new Map();
     for (const entry of files) {
       if (typeof entry?.path !== 'string' || !generatedFile.test(entry.path) || typeof entry.content !== 'string') throw new Error('Generated files must be Dart files under lib/vibeforge/ or the private API server.');
@@ -532,7 +528,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
         if (text !== undefined && !broken) {
           writes.push({ relative, body: text, generated: body, before: existing, backup: existing });
           plan.merged.push({ path: relative, edits: merge.edits });
-        } else plan.conflicts.push({ path: relative, reason: state.state, current: existing.slice(0, 200_000), next: body, ...(merge && { token, broken, pieces: shortPieces(merge) }) });
+        } else plan.conflicts.push({ path: relative, reason: state.state, current: existing, next: body, ...(merge && { token, broken, pieces: shortPieces(merge) }) });
       }
     }
     const removals = [];
@@ -543,7 +539,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
       if (existing === undefined) continue;
       const state = inspectManaged(existing);
       if (state.state === 'managed' || overwrite.has(relative)) removals.push({ relative, before: existing, backup: state.state !== 'managed' ? existing : undefined });
-      else plan.conflicts.push({ path: relative, reason: state.state === 'unmanaged' ? 'unmanagedStale' : 'modifiedStale', current: existing.slice(0, 200_000), next: null });
+      else plan.conflicts.push({ path: relative, reason: state.state === 'unmanaged' ? 'unmanagedStale' : 'modifiedStale', current: existing, next: null });
     }
     for (const generatedFolder of generatedFolders) {
       const { file: probe, missing } = await safePath(root, `${generatedFolder}/x.dart`, false);
@@ -555,12 +551,12 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
         if (existing === undefined) continue;
         const state = inspectManaged(existing);
         if (state.state === 'managed' || overwrite.has(relative)) removals.push({ relative, before: existing, backup: state.state !== 'managed' ? existing : undefined });
-        else plan.conflicts.push({ path: relative, reason: state.state === 'unmanaged' ? 'unmanagedStale' : 'modifiedStale', current: existing.slice(0, 200_000), next: null });
+        else plan.conflicts.push({ path: relative, reason: state.state === 'unmanaged' ? 'unmanagedStale' : 'modifiedStale', current: existing, next: null });
       }
     }
     const languages = request?.languages;
     if (languages !== undefined) {
-      if (!Array.isArray(languages) || languages.length > 100 || !languages.every((code) => typeof code === 'string' && /^[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(code))) throw new Error('The app languages are invalid.');
+      if (!Array.isArray(languages) || !languages.every((code) => typeof code === 'string' && /^[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(code))) throw new Error('The app languages are invalid.');
       for (const relative of languageFiles) {
         const { file, missing } = await safePath(root, relative, false);
         const existing = missing ? undefined : await readText(file, maxGeneratedBytes);
@@ -625,7 +621,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
   async function writePreview(request) {
     const root = await projectRoot(request?.projectPath);
     const files = request?.files;
-    if (!Array.isArray(files) || !files.length || files.length > 500 || !files.some((entry) => entry?.path === 'main.dart')) throw new Error('The preview has no files.');
+    if (!Array.isArray(files) || !files.length || !files.some((entry) => entry?.path === 'main.dart')) throw new Error('The preview has no files.');
     const pubspec = await readText(path.join(root, 'pubspec.yaml'), 1024 * 1024) ?? '';
     const name = /^name:\s*['"]?([a-z_][a-z0-9_]*)/m.exec(pubspec)?.[1];
     if (!name) throw new Error('pubspec.yaml has no package name.');
@@ -699,31 +695,29 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
   async function findSymbols(request) {
     const root = await projectRoot(request?.projectPath);
     const names = request?.names;
-    if (!Array.isArray(names) || !names.length || names.length > 20 || !names.every((name) => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,200}(?:\.dart)?$/.test(name))) throw new Error('Choose the names to look for.');
+    if (!Array.isArray(names) || !names.length || !names.every((name) => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,200}(?:\.dart)?$/.test(name))) throw new Error('Choose the names to look for.');
     const pattern = new RegExp(`(?<![A-Za-z0-9_$])(?:${names.map((name) => name.replace('.', '\\.')).join('|')})(?![A-Za-z0-9_$])`);
     const found = [];
-    let scanned = 0;
-    const visit = async (relative, depth) => {
+    const visit = async (relative) => {
       const entries = await fs.readdir(path.join(root, relative), { withFileTypes: true }).catch(() => []);
       for (const entry of entries) {
         const child = `${relative}/${entry.name}`;
-        if (child === 'lib/vibeforge' || scanned >= 5000 || found.length >= 200) continue;
-        if (entry.isDirectory() && depth < 20) await visit(child, depth + 1);
+        if (child === 'lib/vibeforge') continue;
+        if (entry.isDirectory()) await visit(child);
         else if (entry.isFile() && entry.name.endsWith('.dart')) {
-          scanned += 1;
           const text = await readText(path.join(root, child), maxGeneratedBytes).catch(() => '');
-          text.split('\n').forEach((line, index) => { if (found.length < 200 && pattern.test(line)) found.push({ path: child, line: index + 1, text: line.trim().slice(0, 200) }); });
+          text.split('\n').forEach((line, index) => { if (pattern.test(line)) found.push({ path: child, line: index + 1, text: line.trim() }); });
         }
       }
     };
-    for (const folder of ['lib', 'test', 'integration_test']) await visit(folder, 0);
+    for (const folder of ['lib', 'test', 'integration_test']) await visit(folder);
     return { uses: found };
   }
 
   /** Replace lib/main.dart with the Builder entry point after an explicit request, keeping a backup. */
   async function useEntry(request) {
     const root = await projectRoot(request?.projectPath);
-    if (typeof request?.content !== 'string' || request.content.length > 4096) throw new Error('Send the Builder entry point.');
+    if (typeof request?.content !== 'string') throw new Error('Send the Builder entry point.');
     const { file } = await safePath(root, 'lib/main.dart', true);
     const existing = await readText(file, maxGeneratedBytes);
     if (existing === request.content) return { changed: false };
@@ -833,7 +827,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     const types = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
     const extension = types[request?.mediaType];
     if (!extension) throw new Error('Only PNG, JPEG, GIF and WebP images can be added as assets.');
-    if (typeof request.data !== 'string' || request.data.length > 28 * 1024 * 1024) throw new Error('The image is too large.');
+    if (typeof request.data !== 'string') throw new Error('The image data is invalid.');
     const bytes = Buffer.from(request.data, 'base64');
     const digest = createHash('sha256').update(bytes).digest('hex');
     if (request.sha256 !== undefined && request.sha256 !== digest) throw new Error('The image changed while it was being copied.');
@@ -867,7 +861,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     const weight = request?.weight;
     if (!Number.isInteger(weight) || weight < 100 || weight > 900 || weight % 100) throw new Error('A font weight is 100, 200, … or 900.');
     const italic = request?.italic === true;
-    if (typeof request?.data !== 'string' || request.data.length > 28 * 1024 * 1024) throw new Error('The font file is too large.');
+    if (typeof request?.data !== 'string') throw new Error('The font data is invalid.');
     const bytes = Buffer.from(request.data, 'base64');
     if (bytes.length < 12) throw new Error('This is not a TrueType or OpenType font.');
     // sfnt version: 0x00010000 or 'true' for TrueType outlines, 'OTTO' for CFF (OpenType).
@@ -911,7 +905,6 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
     if (target.missing) throw new Error(`${relative} is missing.`);
     const info = await fs.lstat(target.file).catch(() => null);
     if (!info?.isFile() || info.isSymbolicLink()) throw new Error(`${relative} is missing.`);
-    if (info.size > 20 * 1024 * 1024) throw new Error(`${relative} is larger than the supported size.`);
     return { mediaType: types[extension], data: (await fs.readFile(target.file)).toString('base64') };
   }
 
@@ -942,7 +935,7 @@ function makeFlutterBuilder({ formatter, pubAdd, pub = pubAdd?.run, build = pubA
    */
   async function customStatus(request) {
     const root = await projectRoot(request?.projectPath);
-    const entries = Array.isArray(request?.widgets) ? request.widgets.slice(0, 100) : [];
+    const entries = Array.isArray(request?.widgets) ? request.widgets : [];
     const results = [];
     for (const entry of entries) {
       const relative = customFile(entry?.file);

@@ -16,7 +16,7 @@ export const reasoningSettingSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('default') }),
   z.object({ mode: z.literal('off') }),
   z.object({ mode: z.literal('level'), level: z.string().min(1).max(20) }),
-  z.object({ mode: z.literal('budget'), tokens: z.number().int().min(-1).max(200_000) }),
+  z.object({ mode: z.literal('budget'), tokens: z.number().int().min(-1) }),
 ]);
 export const reasoningRequestSchema = reasoningSettingSchema.and(z.object({ format: z.enum(['parsed', 'raw', 'hidden']).optional() }));
 export type ReasoningRequest = ReasoningSetting & { format?: 'parsed' | 'raw' | 'hidden' };

@@ -253,8 +253,10 @@ test('comment threads are stored beside the design, validated, and anchored to l
   const pinned = await ok({ action: 'put-comments', id: created.id, threads: [{ ...reread.threads[0], x: 12.5, y: -4 }] });
   assert.deepEqual([pinned.threads[0].x, pinned.threads[0].y], [12.5, -4]);
   assert.match((await call({ action: 'put-comments', id: created.id, threads: [{ ...reread.threads[0], x: 'left', y: 0 }] })).error, /position on the canvas/);
-  assert.match((await call({ action: 'put-comments', id: created.id, threads: [{ id: 't2', messages: [] }] })).error, /1 to 200 messages/);
-  assert.match((await call({ action: 'put-comments', id: created.id, threads: [{ id: 't2', messages: [{ id: 'm', text: ' ' }] }] })).error, /1 to 4000/);
+  assert.match((await call({ action: 'put-comments', id: created.id, threads: [{ id: 't2', messages: [] }] })).error, /at least one message/);
+  assert.match((await call({ action: 'put-comments', id: created.id, threads: [{ id: 't2', messages: [{ id: 'm', text: ' ' }] }] })).error, /must contain text/);
+  const longMessages = Array.from({ length: 201 }, (_, index) => ({ id: `long-${index}`, text: 'x'.repeat(4_001) }));
+  assert.equal((await call({ action: 'put-comments', id: created.id, threads: [{ id: 'long', messages: longMessages }] })).data.threads[0].messages.length, 201);
   const document = await fs.readFile(path.join(projectPath, '.vibeforge', 'design', created.id), 'utf8');
   assert.doesNotMatch(document, /Tighten/, 'comments are not part of the document');
 });

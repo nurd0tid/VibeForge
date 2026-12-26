@@ -12,9 +12,6 @@ import { checkApi, type ApiCall, type ApiDefinitions, type ApiGroup } from './ap
 import { stateManagements, type StateManagement } from './state-management.ts';
 
 export const BUILDER_VERSION = 1;
-export const MAX_WIDGETS = 5000;
-export const MAX_PAGES = 200;
-export const MAX_COMPONENTS = 200;
 
 export type PropType = 'string' | 'text' | 'number' | 'color' | 'enum' | 'boolean' | 'route' | 'component' | 'slot' | 'customWidget';
 export type PropValue = string | number | boolean | null;
@@ -1426,9 +1423,8 @@ export function validate(document: BuilderDocument): BuilderDocument {
   if (!Number.isSafeInteger(document.revision) || document.revision < 0) fail('Invalid document revision.');
   if (typeof document.appName !== 'string' || !document.appName.trim() || document.appName.length > 128) fail('The app needs a name of 1–128 characters.');
   if (document.stateManagement !== undefined && !(stateManagements as readonly string[]).includes(document.stateManagement)) fail('The state-management strategy is invalid.');
-  if (!Array.isArray(document.pages) || !document.pages.length || document.pages.length > MAX_PAGES) fail(`An app needs 1–${MAX_PAGES} pages.`);
+  if (!Array.isArray(document.pages) || !document.pages.length) fail('An app needs at least one page.');
   const ids = Object.keys(document.widgets);
-  if (ids.length > MAX_WIDGETS) fail(`An app can hold at most ${MAX_WIDGETS} widgets.`);
   const routes = new Set<string>();
   const pageIds = new Set<string>();
   const seen = new Set<string>();
@@ -1490,7 +1486,7 @@ export function validate(document: BuilderDocument): BuilderDocument {
     if (root?.type !== 'Scaffold') fail('Every page root must be a Page widget.');
   }
   const components = document.components ?? [];
-  if (!Array.isArray(components) || components.length > MAX_COMPONENTS) fail(`An app can hold at most ${MAX_COMPONENTS} components.`);
+  if (!Array.isArray(components)) fail('The component list is invalid.');
   if (document.components && !components.length) fail('An empty component list must be left out.');
   const componentNames = new Set<string>();
   for (const component of components) {
@@ -2384,7 +2380,7 @@ export function applyOperations(document: BuilderDocument, operations: BuilderOp
       }
       case 'insertTree': {
         const entries = Object.entries(operation.widgets);
-        if (!operation.widgets[operation.rootId] || entries.length > MAX_WIDGETS) fail('The copied widgets are incomplete.');
+        if (!operation.widgets[operation.rootId]) fail('The copied widgets are incomplete.');
         for (const [id, widget] of entries) {
           fresh(id);
           if (!widget || typeof widget.type !== 'string' || !Array.isArray(widget.children) || typeof widget.props !== 'object' || widget.props === null) fail('The copied widgets are incomplete.');

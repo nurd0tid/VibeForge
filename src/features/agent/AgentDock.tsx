@@ -10,9 +10,10 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '@/components/common/markdown';
 import { getField, getFieldBool } from '@/lib/nocodb-fields';
+import { fetchAllApiPages } from '@/lib/api-pagination';
 import { useWorkspaceStore } from '@/stores/workspace.store';
 import type { AgentChatMode } from '@/lib/agent-tools';
-import type { NocoDBListResponse, Provider } from '@/types';
+import type { Provider } from '@/types';
 import { useAgentRegistry } from './registry';
 import { decideApproval, runAgent, stopAgent, undoAction } from './runner';
 import { removeLegacyCanvasCaptures, undoHandlers, useAgentDock, type ActionEntry, type DockMessage } from './store';
@@ -21,7 +22,7 @@ import { workbenchFor, workbenchRoutes, type WorkbenchRoute } from './workbenche
 import { useAttachmentDraft, useAttachmentHandoff } from './attachments-client';
 import { AttachmentButtons, AttachmentList, AttachmentPreview, attachmentInputHandlers } from './AttachmentTray';
 import { CapabilityBadges, ReasoningPicker } from './ModelCapabilities';
-import { acceptedKinds, attachmentGate, reasoningFor, useModelCapabilities, useModelSettings } from './model-settings';
+import { attachmentGate, reasoningFor, useModelCapabilities, useModelSettings } from './model-settings';
 import { hasKind } from '@/lib/ai/attachments';
 import { proseOf } from '@/lib/agent-tools';
 import { sessionTitleForPrompt } from '@/lib/agent-session-title';
@@ -120,7 +121,7 @@ function ActionCard({ action, workbench }: { action: ActionEntry; workbench: str
               <summary className="cursor-pointer text-[var(--ws-8a8a8a)]">{action.status === 'done' || action.status === 'undone' ? 'Result' : 'Details'}</summary>
             <div className="mt-1 overflow-hidden rounded-lg bg-[var(--ws-0e0e0e)]">
               <div className="flex justify-end border-b border-ws-ink/10 px-1 py-0.5"><CopyButton value={output} /></div>
-              <pre data-agent-output className="max-h-48 overflow-auto whitespace-pre-wrap break-all p-2 font-mono text-[11px] text-[var(--ws-bdbdbd)]">{output.slice(0, 4000)}</pre>
+              <pre data-agent-output className="max-h-48 overflow-auto whitespace-pre-wrap break-all p-2 font-mono text-[11px] text-[var(--ws-bdbdbd)]">{output}</pre>
             </div>
             </details>
           )}
@@ -213,7 +214,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const toolCount = toolOwner?.tools().length ?? 0;
   const [input, setInput] = useState('');
   const [stopReadySession, setStopReadySession] = useState('');
-  const [handoffPrompt, setHandoffPrompt] = useState<{ id: string; prompt: string; from: string } | null>(null);
+  const [handoffPrompt, setHandoffPrompt] = useState<{ id: string; prompt: string; from: string; sessionId: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const handoffConsumed = useRef('');
@@ -236,15 +237,11 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   useEffect(() => {
     if (handedOver) for (const attachment of useAttachmentHandoff.getState().take(workbench.id)) addAttachment(attachment);
   }, [handedOver, workbench.id, addAttachment]);
-  const providers = useQuery<NocoDBListResponse<Provider>>({
+  const providers = useQuery<Provider[]>({
     queryKey: ['providers'],
-    queryFn: async () => {
-      const response = await fetch('/api/providers?limit=100');
-      if (!response.ok) throw new Error('Providers could not be loaded.');
-      return response.json();
-    },
+    queryFn: ({ signal }) => fetchAllApiPages<Provider>('/api/providers', signal),
   });
-  const all = useMemo(() => providers.data?.list ?? [], [providers.data]);
+  const all = useMemo(() => providers.data ?? [], [providers.data]);
   const active = all.filter((provider) => getFieldBool(provider as unknown as Record<string, unknown>, 'is_active', 'Is Active'));
   const chosen = all.find((provider) => String(provider.Id) === providerId) ?? active[0] ?? all[0];
   const chosenId = chosen ? String(chosen.Id) : '';
@@ -310,7 +307,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     draft.clear();
     void runAgent({
       workbenchId: workbench.id, label: workbench.label, prompt, providerId: chosenId, model: effectiveModel, chatMode, approvalMode,
-      attachments, reasoning: reasoningFor(chosenId, effectiveModel), accepts: acceptedKinds(settledView),
+      attachments, reasoning: reasoningFor(chosenId, effectiveModel),
     });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -325,10 +322,14 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     if (!prompt) return;
     const id = params.get('agentHandoffId') || crypto.randomUUID();
     const fromId = params.get('agentHandoffFrom') || '';
+    const sessionId = params.get('agentSessionId') || useAgentDock.getState().activeSessionId;
     const from = workbenchRoutes.find((entry) => entry.id === fromId)?.label ?? 'another workbench';
-    const timer = window.setTimeout(() => setHandoffPrompt({ id, prompt, from }), 0);
+    // Keep the one shared conversation selected after navigation. The session id
+    // is also passed directly to runAgent so route hydration cannot switch it.
+    if (useAgentDock.getState().sessions[sessionId]) selectSession(sessionId);
+    const timer = window.setTimeout(() => setHandoffPrompt({ id, prompt, from, sessionId }), 0);
     return () => window.clearTimeout(timer);
-  }, [workbenchRoute]);
+  }, [workbenchRoute, selectSession]);
   useEffect(() => {
     if (!handoffPrompt || !chosenId || running || draft.busy || handoffConsumed.current === handoffPrompt.id) return;
     if (toolCount === 0 && workbenchId !== 'dashboard') return;
@@ -339,8 +340,8 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     window.history.replaceState(null, '', workbenchRoute);
     const timer = window.setTimeout(() => {
       void runAgent({
-        workbenchId, label: workbenchLabel, prompt: '', handoff: { from: handoffPrompt.from, to: workbenchLabel, instruction: handoffPrompt.prompt }, providerId: chosenId, model: effectiveModel,
-        chatMode, approvalMode, reasoning: reasoningFor(chosenId, effectiveModel), accepts: acceptedKinds(settledViewRef.current),
+        workbenchId, label: workbenchLabel, prompt: '', handoff: { from: handoffPrompt.from, to: workbenchLabel, instruction: handoffPrompt.prompt, sessionId: handoffPrompt.sessionId }, providerId: chosenId, model: effectiveModel,
+        chatMode, approvalMode, reasoning: reasoningFor(chosenId, effectiveModel),
       });
     }, 250);
     return () => window.clearTimeout(timer);
@@ -471,7 +472,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
             <form onSubmit={submit} className="border-t border-ws-ink/[0.06] bg-[var(--ws-181818)] p-3" {...attachmentInputHandlers(draft)}>
               <AttachmentList draft={draft} gate={{ ...gate, onConsent: () => setMediaConsent(chosenId, true) }} />
               <label htmlFor="agent-input" className="sr-only">Message the agent</label>
-              <textarea id="agent-input" rows={3} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={onKeyDown} maxLength={8000}
+              <textarea id="agent-input" rows={3} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={onKeyDown}
                 placeholder={`Ask the ${workbench.label} agent…`} className="w-full resize-none rounded-xl border border-ws-ink/10 bg-[var(--ws-1e1e1e)] px-3 py-2 text-[13px] leading-5 text-[var(--ws-f2f2f2)] outline-none placeholder:text-[var(--ws-6e6e6e)] focus:border-[var(--ws-4c8dff)]" />
               <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
                 <AttachmentButtons draft={draft} label={workbench.label} disabled={running} className="text-[var(--ws-bdbdbd)]" />

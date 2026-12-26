@@ -6,9 +6,7 @@ import { getProviderLocalConfig, resolveApiKey } from '@/lib/local-config';
 import { getProvider } from '@/lib/providers';
 import { getField } from '@/lib/nocodb-fields';
 import { parseToolCalls, readStreamWithEmit, type StreamResult } from '@/lib/agent-stream';
-import { hasKind } from './attachments';
-import { parseAnthropicModel, parseGeminiModel, parseOpenAiStyleModel, resolveCapabilities, visionBlockReason, type ModelCapabilityReport, type ModelMetadata } from './capabilities';
-import { findCuratedModel } from './model-catalog';
+import { parseAnthropicModel, parseGeminiModel, parseOpenAiStyleModel, resolveCapabilities, type ModelCapabilityReport, type ModelMetadata } from './capabilities';
 import { DEFAULT_BASE_URL, providerFamily, wireProtocol, type ProviderFamily, type WireProtocol } from './protocol';
 import { describeSetting, openAiCompatibleReasoningOverride, reasoningControlFor, type ReasoningRequest } from './reasoning';
 import { buildTurnRequest, providerErrorMessage, type TurnMessage } from './wire';
@@ -69,22 +67,13 @@ export function staticCapabilities(target: ProviderTarget): ModelCapabilityRepor
 
 export type TurnInput = { system: string; messages: TurnMessage[]; reasoning?: ReasoningRequest; signal: AbortSignal; stream?: boolean; tools?: ToolCatalogEntry[] };
 
-/** Check attachments against the evidence before anything leaves the app. */
-export function assertAttachmentsAllowed(target: ProviderTarget, messages: TurnMessage[]) {
-  const attachments = messages.flatMap((message) => message.attachments ?? []);
-  if (!attachments.length) return;
-  const reason = visionBlockReason(staticCapabilities(target), { image: hasKind(attachments, 'image'), document: hasKind(attachments, 'document') });
-  if (reason) throw new ProviderCallError(reason, 400);
-}
-
 /** Send one model turn and return the streaming response. Errors become readable ProviderCallErrors. */
 export async function openTurn(target: ProviderTarget, input: TurnInput): Promise<{ response: Response; protocol: WireProtocol }> {
-  assertAttachmentsAllowed(target, input.messages);
   let built;
   try {
     built = buildTurnRequest({
       family: target.family, baseUrl: target.baseUrl, apiKey: target.apiKey, model: target.model, system: input.system,
-      messages: input.messages, maxTokens: target.maxTokens, defaultMaxTokens: Math.min(findCuratedModel(target.model)?.maxOutputTokens ?? 8192, 16_000),
+      messages: input.messages, maxTokens: target.maxTokens,
       reasoning: input.reasoning,
       reasoningControl: reasoningControlFor(target.family, target.model) ?? (target.family === 'custom' && input.reasoning?.mode === 'level'
         ? openAiCompatibleReasoningOverride()

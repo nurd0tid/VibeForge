@@ -1,12 +1,11 @@
-// What the Design Studio agent tools accept, and how it becomes design operations. The limits match the document
-// engine's, so a mistake is reported with the field that is wrong before anything is sent.
+// What the Design Studio agent tools accept, and how it becomes design operations.
 import { z } from 'zod';
 import type { AutoLayout, DesignNode, DesignPatch, RulerGuide, SharedStyle } from '@/features/design/client';
 
 export const color = z.string().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, 'Use a hex color such as #1f6feb.');
-export const size = z.number().min(1).max(20000);
-export const coordinate = z.number().min(-100000).max(100000);
-const spacing = z.number().min(0).max(2000);
+export const size = z.number().min(1);
+export const coordinate = z.number();
+const spacing = z.number().min(0);
 const padding = z.union([spacing, z.tuple([spacing, spacing, spacing, spacing])]);
 
 export const autoLayout = z.object({
@@ -16,7 +15,7 @@ export const autoLayout = z.object({
   primaryAlign: z.enum(['start', 'center', 'end', 'spaceBetween']).default('start'),
   counterAlign: z.enum(['start', 'center', 'end', 'baseline']).default('start').describe('baseline lines up text in a horizontal layout.'),
   wrap: z.boolean().optional().describe('Horizontal only: continue on more rows.'),
-  columns: z.number().int().min(1).max(100).optional().describe('Horizontal only: a grid of this many equal columns, filled row by row.'),
+  columns: z.number().int().min(1).optional().describe('Horizontal only: a grid of this many equal columns, filled row by row.'),
   counterGap: spacing.optional().describe('Space between the rows of a wrapping or grid layout.'),
 }).superRefine((value, context) => {
   const issue = (path: string, message: string) => context.addIssue({ code: 'custom', path: [path], message });
@@ -43,10 +42,10 @@ export function listDesignLayerPage(
   nodes: readonly DesignNode[],
   options: { parentId?: string; offset?: number; limit?: number; imagesOnly?: boolean } = {},
 ) {
-  const { parentId, offset = 0, limit = 20, imagesOnly = false } = options;
+  const { parentId, offset = 0, limit, imagesOnly = false } = options;
   const targetParentId = parentId?.trim() || undefined;
   const scoped = nodes.filter((node) => (targetParentId === undefined || node.parentId === targetParentId) && (!imagesOnly || Boolean(node.assetId)));
-  const layers = scoped.slice(offset, offset + limit);
+  const layers = scoped.slice(offset, limit === undefined ? undefined : offset + limit);
   return { count: scoped.length, offset, layers, nextOffset: offset + layers.length < scoped.length ? offset + layers.length : null };
 }
 
@@ -56,7 +55,7 @@ export function listDesignFramePage(
   frameId: string,
   options: { offset?: number; limit?: number } = {},
 ) {
-  const { offset = 0, limit = 500 } = options;
+  const { offset = 0, limit } = options;
   const frame = nodes.find((node) => node.id === frameId);
   if (!frame) return { count: 0, offset, layers: [] as DesignNode[], nextOffset: null as number | null };
   const descendants = new Set<string>([frameId]);
@@ -73,11 +72,11 @@ export function listDesignFramePage(
     }
   }
   const scoped = nodes.filter((node) => descendants.has(node.id));
-  const layers = scoped.slice(offset, offset + limit);
+  const layers = scoped.slice(offset, limit === undefined ? undefined : offset + limit);
   return { count: scoped.length, offset, layers, nextOffset: offset + layers.length < scoped.length ? offset + layers.length : null };
 }
 
-/** Compact direct-child map for frame-to-code prompts, which must survive tool-output clipping. */
+/** Complete direct-child map for frame-to-code prompts. */
 export function designFrameOutline(nodes: readonly DesignNode[], frameId: string) {
   const children = new Map<string, DesignNode[]>();
   for (const node of nodes) {
@@ -107,37 +106,37 @@ export function designFrameOutline(nodes: readonly DesignNode[], frameId: string
       id: section.id, name: section.name, kind: section.kind,
       x: Math.round(section.x), y: Math.round(section.y), width: Math.round(section.width), height: Math.round(section.height),
       ...(section.fill ? { fill: section.fill } : {}),
-      textCount: textNodes.length, text: textNodes.slice(0, 4).map((node) => node.text!.slice(0, 120)),
-      imageCount: images.length, images: images.slice(0, 3).map((node) => ({ id: node.id, name: node.name, width: Math.round(node.width), height: Math.round(node.height) })),
+      textCount: textNodes.length, text: textNodes.map((node) => node.text!),
+      imageCount: images.length, images: images.map((node) => ({ id: node.id, name: node.name, width: Math.round(node.width), height: Math.round(node.height) })),
     };
   });
 }
 
 const gradient = z.object({
   kind: z.enum(['linear', 'radial', 'angular', 'diamond']).default('linear'),
-  angle: z.number().min(-360).max(360).default(90).describe('Degrees; 0 runs left to right, 90 top to bottom.'),
-  stops: z.array(z.object({ color, position: z.number().min(0).max(1) })).min(2).max(16),
+  angle: z.number().default(90).describe('Degrees; 0 runs left to right, 90 top to bottom.'),
+  stops: z.array(z.object({ color, position: z.number().min(0).max(1) })).min(2),
 });
 const paint = z.object({ fill: color.optional(), gradient: gradient.optional(), hidden: z.boolean().optional() })
   .refine((value) => Boolean(value.fill) !== Boolean(value.gradient), 'Give one fill color or one gradient.');
 
 /** The properties a layer update may set; null clears where it is allowed. */
 export const layerPatch = {
-  name: z.string().min(1).max(80).optional(), x: coordinate.optional(), y: coordinate.optional(), width: size.optional(), height: size.optional(),
+  name: z.string().min(1).optional(), x: coordinate.optional(), y: coordinate.optional(), width: size.optional(), height: size.optional(),
   fill: color.nullable().optional(), gradient: gradient.nullable().optional(),
-  extraFills: z.array(paint).max(16).optional().describe('Fills painted above the base fill, bottom to top; replaces the list.'),
-  imageCrop: z.object({ zoom: z.number().min(1).max(100), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).nullable().optional()
+  extraFills: z.array(paint).optional().describe('Fills painted above the base fill, bottom to top; replaces the list.'),
+  imageCrop: z.object({ zoom: z.number().min(1), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).nullable().optional()
     .describe('For a layer with an image: zoom over covering the box, and which part shows (0 to 1 per axis).'),
-  text: z.string().max(2000).optional(), fontSize: z.number().min(1).max(400).optional(),
-  fontFamily: z.string().min(1).max(64).nullable().optional(), fontWeight: z.number().int().min(100).max(900).multipleOf(100).optional(),
+  text: z.string().optional(), fontSize: z.number().min(1).optional(),
+  fontFamily: z.string().min(1).nullable().optional(), fontWeight: z.number().int().min(1).optional(),
   textAlign: z.enum(['left', 'center', 'right']).optional(),
   textResize: z.enum(['fixed', 'autoWidth', 'autoHeight']).optional().describe('autoWidth grows sideways on one line; autoHeight wraps to the width and grows down; fixed wraps in a fixed box.'),
   horizontalSizing: z.enum(['fixed', 'hug', 'fill']).optional(), verticalSizing: z.enum(['fixed', 'hug', 'fill']).optional(),
-  cornerRadius: z.number().min(0).max(1000).optional(), opacity: z.number().min(0).max(1).optional(), visible: z.boolean().optional(),
+  cornerRadius: z.number().min(0).optional(), opacity: z.number().min(0).max(1).optional(), visible: z.boolean().optional(),
   devStatus: z.enum(['ready', 'completed']).nullable().optional().describe('Dev Mode handoff status of a frame, section or component; null clears it.'),
-  annotations: z.array(z.string().trim().min(1).max(1000)).max(20).optional().describe('Handoff notes for developers; replaces the list.'),
-  fillStyle: z.string().max(80).nullable().optional().describe('ID of a shared paint style to link, from design_list_styles; null detaches.'),
-  textStyle: z.string().max(80).nullable().optional().describe('ID of a shared text style to link; null detaches.'),
+  annotations: z.array(z.string().trim().min(1)).optional().describe('Handoff notes for developers; replaces the list.'),
+  fillStyle: z.string().nullable().optional().describe('ID of a shared paint style to link, from design_list_styles; null detaches.'),
+  textStyle: z.string().nullable().optional().describe('ID of a shared text style to link; null detaches.'),
 };
 export type LayerPatchInput = z.infer<z.ZodObject<typeof layerPatch>>;
 
@@ -207,13 +206,13 @@ export function toPatch(node: DesignNode, input: LayerPatchInput, styles: Styles
 }
 
 export const sharedStyle = z.object({
-  id: z.string().max(80).optional().describe('An existing style to change; leave out to create one.'),
-  name: z.string().trim().min(1).max(80).optional(),
+  id: z.string().optional().describe('An existing style to change; leave out to create one.'),
+  name: z.string().trim().min(1).optional(),
   paint: z.object({ fill: color.optional(), gradient: gradient.optional() }).optional(),
   text: z.object({
-    fontFamily: z.string().min(1).max(64).optional(), fontWeight: z.number().int().min(100).max(900).multipleOf(100).optional(),
-    fontSize: z.number().min(1).max(400).optional(), lineHeight: z.number().min(1).max(1000).optional(),
-    letterSpacing: z.number().min(-100).max(100).optional(), paragraphSpacing: z.number().min(0).max(1000).optional(),
+    fontFamily: z.string().min(1).optional(), fontWeight: z.number().int().min(1).optional(),
+    fontSize: z.number().min(1).optional(), lineHeight: z.number().min(1).optional(),
+    letterSpacing: z.number().optional(), paragraphSpacing: z.number().min(0).optional(),
   }).optional(),
 });
 export type SharedStyleInput = z.infer<typeof sharedStyle>;
@@ -238,5 +237,5 @@ export function toStyle(input: SharedStyleInput, styles: Styles): SharedStyle {
   return { name, value: known.value };
 }
 
-export const rulerGuides = z.array(z.object({ axis: z.enum(['x', 'y']), position: coordinate })).max(200);
+export const rulerGuides = z.array(z.object({ axis: z.enum(['x', 'y']), position: coordinate }));
 export type GuidesInput = RulerGuide[];

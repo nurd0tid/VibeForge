@@ -76,29 +76,17 @@ export function useModelCapabilities(providerId: string | undefined, typedModel:
   return { ...query, view };
 }
 
-/** Attachment kinds this model reads, for trimming history after a model switch. Unknown counts as readable. */
-export function acceptedKinds(view: CapabilitiesView | undefined) {
-  return { image: view?.byKey.vision.status !== 'unsupported', document: view?.byKey.files.status !== 'unsupported' };
-}
-
 /**
- * Whether a message with these attachments may be sent: blocked with a reason when the evidence says the model or API
- * cannot read them, or when the user has not yet allowed media for this provider.
+ * The selected provider decides whether it can parse the attachment format. VibeForge only asks for the user's
+ * explicit consent before sending media to a remote provider; catalog guesses never block a request.
  */
 export function attachmentGate(view: CapabilitiesView | undefined, kinds: { image: boolean; document: boolean }): { ok: true; warning?: string } | { ok: false; reason: string; needsConsent?: boolean } {
   if (!kinds.image && !kinds.document) return { ok: true };
-  if (!view) return { ok: false, reason: 'Checking what this model accepts…' };
-  const checks: [boolean, CapabilityKey, string][] = [[kinds.image, 'vision', 'images'], [kinds.document, 'files', 'PDF files']];
-  let warning: string | undefined;
-  for (const [needed, key, what] of checks) {
+  if (!view) return { ok: true };
+  for (const [needed, key, what] of [[kinds.image, 'vision', 'images'], [kinds.document, 'files', 'files']] as const) {
     if (!needed) continue;
     const capability = view.byKey[key];
-    if (capability.status === 'unsupported') {
-      const source = capability.verified.value === 'failed' ? capability.verified.detail : capability.model.value === 'no' ? capability.model.source : capability.api.source;
-      return { ok: false, reason: `${view.model} does not accept ${what} (${source}). Remove the attachment or choose a model with ${key === 'vision' ? 'image input' : 'PDF input'}.` };
-    }
-    if (capability.status === 'permission-required') return { ok: false, needsConsent: true, reason: `Allow sending ${what} to ${view.providerName}? They leave this computer.` };
-    if (capability.status === 'unknown') warning = `Not verified that ${view.model} accepts ${what}; the provider decides.`;
+    if (capability.permission.value === 'required') return { ok: false, needsConsent: true, reason: `Allow sending ${what} to ${view.providerName}? They leave this computer.` };
   }
-  return { ok: true, warning };
+  return { ok: true };
 }

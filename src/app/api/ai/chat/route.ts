@@ -10,7 +10,7 @@ import { runOwnedCommand } from '@/lib/owned-command';
 import { insideProject } from '@/lib/workspace-file-access';
 import { attachmentListSchema, type ChatAttachment } from '@/lib/ai/attachments';
 import { reasoningRequestSchema } from '@/lib/ai/reasoning';
-import { assertAttachmentsAllowed, openTurn, ProviderCallError, resolveProviderTarget, type ProviderTarget } from '@/lib/ai/provider-call';
+import { openTurn, ProviderCallError, resolveProviderTarget, type ProviderTarget } from '@/lib/ai/provider-call';
 import { normalizeWorkbenchId, workbenchRoutes } from '@/features/agent/workbenches';
 import fs from 'fs/promises';
 import path from 'path';
@@ -45,7 +45,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
       try {
         const filePath = await resolve(args.path);
         const content = await fs.readFile(filePath, { encoding: 'utf-8', signal });
-        return content.length > 6000 ? content.slice(0, 6000) + '\n...(truncated)' : content;
+        return content;
       } catch (e: unknown) { return `Error: ${e instanceof Error ? e.message : String(e)}`; }
     }
     case 'run_command': {
@@ -67,7 +67,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
           return 'Error: Invalid memory bank file path';
         }
         const content = await fs.readFile(filePath, { encoding: 'utf-8', signal });
-        return content.length > 8000 ? content.slice(0, 8000) + '\n...(truncated)' : content;
+        return content;
       } catch (e: unknown) { return `Error reading memory file: ${e instanceof Error ? e.message : String(e)}`; }
     }
     case 'memory_write': {
@@ -154,7 +154,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
     case 'open_workbench': {
       const entry = workbenchRoutes.find((candidate) => candidate.id === normalizeWorkbenchId(args.workbench));
       if (!entry) return `Error: unknown workbench "${args.workbench || ''}".`;
-      const instruction = String(args.instruction || '').trim().slice(0, 4000);
+      const instruction = String(args.instruction || '').trim();
       return `VIBEFORGE_WORKBENCH_HANDOFF ${JSON.stringify({ id: entry.id, label: entry.label, route: entry.route, instruction })}`;
     }
     default: return `Unknown tool: ${name}`;
@@ -163,7 +163,7 @@ async function executeTool(name: string, args: Record<string, string>, projectRo
 
 export async function POST(req: Request) {
   try {
-    const { messages, providerId, model, skill, projectPath, projectId, mode: requestedMode, approval, reasoning: rawReasoning, allowedTools, maxIterations } = await req.json();
+    const { messages, providerId, model, skill, projectPath, projectId, mode: requestedMode, approval, reasoning: rawReasoning, allowedTools } = await req.json();
     // An unattended task run narrows the tools to what the user chose for it, and bounds the steps of one reply.
     const toolScope = Array.isArray(allowedTools) ? new Set(allowedTools.filter((name): name is string => typeof name === 'string')) : null;
     const reasoningParse = reasoningRequestSchema.optional().safeParse(rawReasoning ?? undefined);
@@ -199,7 +199,7 @@ export async function POST(req: Request) {
     const SYSTEM_PROMPT = `You are VibeForge AI Agent — a powerful coding assistant with filesystem access tools.
 
 PROJECT ROOT: ${workspaceRoot}
-${memoryBank ? `\nPROJECT MEMORY:\n${memoryBank.slice(0, 2000)}\n` : ''}
+${memoryBank ? `\nPROJECT MEMORY:\n${memoryBank}\n` : ''}
 ${skill ? `CURRENT SKILL: ${skill}\n` : ''}
 
 TOOLS AVAILABLE (use these to interact with the project):
@@ -401,9 +401,6 @@ When you need to use a tool, output the <tool_use> block. The system will execut
               };
             }).filter((m) => m.content.trim() || m.attachments?.length),
           ];
-          assertAttachmentsAllowed(target, chatMessages);
-
-          const MAX_ITERATIONS = Number.isInteger(maxIterations) && maxIterations > 0 ? Math.min(maxIterations, 50) : 8;
           const MAX_RETRIES = 2;
           let iteration = 0;
           let fullOutputText = '';
@@ -414,7 +411,7 @@ When you need to use a tool, output the <tool_use> block. The system will execut
           let handoffRequested = false;
 
 
-          while (iteration < MAX_ITERATIONS) {
+          while (true) {
             signal.throwIfAborted();
             iteration++;
             emit('iteration', {});
@@ -450,17 +447,8 @@ When you need to use a tool, output the <tool_use> block. The system will execut
             const responseText = streamRes.fullText;
             
             if (!responseText.trim()) {
-              // Empty response from LLM — could be context too long, provider throttling, or bad format
-              // Add a status update and try one more time with shorter context
-              if (chatMessages.length > 10) {
-                // Trim old tool results to reduce context size, keep the first 3 and last 3 messages
-                const trimmed = [...chatMessages.slice(0, 3), ...chatMessages.slice(-3)];
-                chatMessages.length = 0;
-                chatMessages.push(...trimmed);
-                emit('thought', { text: 'Context too long, trimming and retrying...' });
-                continue; // retry the loop with smaller context
-              }
-              emit('content', { delta: `\n\n_The AI returned no response. The context may be too long for this model. Try using /compact to reduce context._` });
+              emit('content', { delta: '\n\nThe provider returned an empty response. No conversation context was removed. Please retry or check the provider response.' });
+              fullOutputText = 'The provider returned an empty response.';
               break;
             }
             
@@ -526,7 +514,7 @@ When you need to use a tool, output the <tool_use> block. The system will execut
                 isError = true;
               }
               // A write that already completed is included in the result for review.
-              emit('tool_result', { id, name, output: output.slice(0, 2000), isError, skipped, fileChange });
+              emit('tool_result', { id, name, output, isError, skipped, fileChange });
               signal.throwIfAborted();
               toolResultParts.push(workspaceToolResult(name, output));
               if (name === 'open_workbench' && !isError && !skipped) handoffRequested = true;

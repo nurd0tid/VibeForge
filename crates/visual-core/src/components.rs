@@ -279,11 +279,6 @@ pub fn sync(document: &mut Document) -> Result<()> {
             }
         }
     }
-    if document.nodes.len() > crate::scene::MAX_NODES {
-        return Err(CoreError::invalid(
-            "The document has reached its visual layer limit.",
-        ));
-    }
     Ok(())
 }
 
@@ -724,8 +719,8 @@ pub fn combine_as_variants(
             "A visual layer with that ID already exists.",
         ));
     }
-    if ids.is_empty() || ids.len() > 256 {
-        return Err(CoreError::invalid("Select 1–256 main components."));
+    if ids.is_empty() {
+        return Err(CoreError::invalid("Select at least one main component."));
     }
     let parent_of = |document: &Document, child: &str| -> Option<String> {
         document

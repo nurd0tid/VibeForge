@@ -32,8 +32,8 @@ function kill(child: ChildProcess) {
   }
 }
 
-/** Runs a shell command in `cwd` and returns its (shortened) output; rejects on failure, timeout or abort. */
-export function runOwnedCommand(command: string, cwd: string, signal: AbortSignal, onOutput: (text: string) => void = () => {}, timeoutMs = 120000): Promise<string> {
+/** Runs a shell command in `cwd` until it exits or the user cancels it, and returns its complete output. */
+export function runOwnedCommand(command: string, cwd: string, signal: AbortSignal, onOutput: (text: string) => void = () => {}): Promise<string> {
   signal.throwIfAborted();
   const env = childEnvironment();
   const child: ChildProcess = process.platform === 'win32'
@@ -45,23 +45,17 @@ export function runOwnedCommand(command: string, cwd: string, signal: AbortSigna
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';
-    let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, timeoutMs);
     const cleanup = () => {
       live.delete(child);
-      clearTimeout(timeout);
       signal.removeEventListener('abort', stop);
     };
     signal.addEventListener('abort', stop, { once: true });
     child.stdout!.setEncoding('utf8').on('data', (chunk: string) => {
-      stdout = (stdout + chunk).slice(0, 4000);
+      stdout += chunk;
       onOutput(chunk);
     });
     child.stderr!.setEncoding('utf8').on('data', (chunk: string) => {
-      stderr = (stderr + chunk).slice(0, 4000);
+      stderr += chunk;
       onOutput(chunk);
     });
     child.once('error', (error) => {
@@ -71,9 +65,8 @@ export function runOwnedCommand(command: string, cwd: string, signal: AbortSigna
     child.once('close', (code) => {
       cleanup();
       if (signal.aborted) reject(signal.reason);
-      else if (timedOut) reject(new Error(`Command timed out after ${Math.round(timeoutMs / 1000)} seconds.`));
       else if (code !== 0) reject(new Error(`Command failed (exit code ${code})${stderr ? `\n${stderr}` : ''}`));
-      else resolve((stdout + (stderr ? `\nSTDERR: ${stderr}` : '')).slice(0, 4000) || '(no output)');
+      else resolve((stdout + (stderr ? `\nSTDERR: ${stderr}` : '')) || '(no output)');
     });
   });
 }

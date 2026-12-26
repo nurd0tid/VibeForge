@@ -39,14 +39,14 @@ test('a version is saved, restored as an edit that can be undone, and the app be
   // The undo history of a closed app is gone; the automatic version still has the app from before the restore.
   const { versions } = await list();
   assert.deepEqual(versions.map((version) => [version.name, version.auto, version.widgets]), [['Before restoring First screen', true, 1], ['First screen', false, 0]]);
-  await assert.rejects(act('saveVersion', { name: ' ' }), /1 to 80/);
+  await assert.rejects(act('saveVersion', { name: ' ' }), /Give the version a name/);
   await assert.rejects(act('restoreVersion', { id: '../../app.vfapp' }), /Choose a saved version/);
   await act('deleteVersion', { id: first.id });
   assert.equal((await list()).versions.length, 1);
   await assert.rejects(act('restoreVersion', { id: first.id }), /no longer exists/);
 });
 
-test('only automatic versions make room when the list is full', async (t) => {
+test('saved versions are retained without an application-level count cap', async (t) => {
   const { act, list, folder } = await setup(t);
   await fs.mkdir(path.join(folder, 'versions'), { recursive: true });
   for (let index = 0; index < 200; index++) {
@@ -54,8 +54,9 @@ test('only automatic versions make room when the list is full', async (t) => {
   }
   await act('saveVersion', { name: 'New' });
   const { versions } = await list();
-  assert.deepEqual([versions.length, versions[0].name, versions.some((version) => version.name === 'V5')], [200, 'New', false]);
-  await assert.rejects(act('saveVersion', { name: 'Another' }), /at most 200/);
+  assert.deepEqual([versions.length, versions[0].name, versions.some((version) => version.name === 'V5')], [201, 'New', true]);
+  await act('saveVersion', { name: 'Another' });
+  assert.equal((await list()).versions.length, 202);
 });
 
 test('branches keep their own app, and an interrupted switch is settled either way', async (t) => {

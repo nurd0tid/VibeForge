@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTurnRequest, customProviderToolDescription, providerErrorMessage, type TurnRequest } from './ai/wire.ts';
+import { buildTurnRequest, providerErrorMessage, type TurnRequest } from './ai/wire.ts';
 import { openAiCompatibleReasoningOverride, reasoningControlFor, reasoningFields, reasoningOptions, ReasoningSettingError } from './ai/reasoning.ts';
 import { providerFamily } from './ai/protocol.ts';
 import type { ChatAttachment } from './ai/attachments.ts';
@@ -44,7 +44,16 @@ test('OpenAI chat completions: image_url and file parts, text attachments inline
   assert.equal(built.body.stream, true);
 });
 
-test('tool descriptions stay complete for official providers; only custom wire payloads compact oversized text', () => {
+test('custom providers receive image attachments without model capability prechecks', () => {
+  const built = buildTurnRequest(turn({
+    family: 'custom', model: 'new-model-not-in-catalog',
+    messages: [{ role: 'user', content: 'Please inspect this image.', attachments: [image] }],
+  }));
+  const messages = built.body.messages as { role: string; content: { type: string }[] }[];
+  assert.equal(messages[1].content[1].type, 'image_url');
+});
+
+test('tool descriptions are passed to every provider without app-side compaction', () => {
   const description = 'Do the useful thing. Preserve this additional workflow detail.';
   const tools = [{ name: 'example_tool', description, risk: 'read' as const, schema: { type: 'object' } }];
   const official = buildTurnRequest(turn({ family: 'openai', model: 'gpt-4o', tools }));
@@ -52,19 +61,17 @@ test('tool descriptions stay complete for official providers; only custom wire p
   const officialTools = official.body.tools as { function: { description: string } }[];
   const customTools = custom.body.tools as { function: { description: string } }[];
   assert.equal(officialTools[0].function.description, description);
-  assert.ok(customTools[0].function.description.length <= 600);
-  assert.equal(customTools[0].function.description, 'Do the useful thing.');
-  assert.equal(customProviderToolDescription('Short text.'), 'Short text.');
+  assert.equal(customTools[0].function.description, `${description} ${'More detail. '.repeat(80)}`);
 });
 
-test('Anthropic Messages API: base64 image and document blocks before the text, x-api-key, required max_tokens', () => {
+test('Anthropic Messages API: base64 image and document blocks before the text, x-api-key, and no app-imposed output cap', () => {
   const built = buildTurnRequest(turn({ family: 'anthropic', model: 'claude-sonnet-4-5', messages: [{ role: 'user', content: 'Describe', attachments: [image, pdf] }] }));
   assert.equal(built.url, 'https://api.anthropic.com/v1/messages');
   assert.equal(built.headers['x-api-key'], 'test-key');
   assert.equal(built.headers['anthropic-version'], '2023-06-01');
   assert.equal(built.headers.Authorization, undefined);
   assert.deepEqual(built.body, {
-    model: 'claude-sonnet-4-5', max_tokens: 8192, system: 'SYS', stream: true,
+    model: 'claude-sonnet-4-5', system: 'SYS', stream: true,
     messages: [{ role: 'user', content: [
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0K' } },
       { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0x' }, title: 'spec.pdf' },

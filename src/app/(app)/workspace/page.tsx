@@ -10,6 +10,7 @@ import { resolveEditorSettings, useWorkspaceStore, type AgentStep, type ChatSess
 import { useProject } from '@/features/projects/hooks';
 import { describeStorage, useNocoDBStatus } from '@/hooks/useNocoDBStatus';
 import { getField, getFieldBool } from '@/lib/nocodb-fields';
+import { fetchAllApiPages } from '@/lib/api-pagination';
 import {
   ResizableHandle,
   ResizablePanel,
@@ -37,8 +38,8 @@ import { builderWidgetAt, isBuilderFile } from '@/lib/workspace-link';
 import { collectAgentChanges } from '@/lib/agent-changes';
 import type { AgentFileChange } from '@/lib/agent-changes';
 import { attachmentsOf, rememberAttachments, useWorkspaceAttachmentDraft } from '@/features/agent/attachments-client';
-import { acceptedKinds, attachmentGate, reasoningFor, useModelCapabilities } from '@/features/agent/model-settings';
-import { hasKind, withoutUnreadableHistory } from '@/lib/ai/attachments';
+import { attachmentGate, reasoningFor, useModelCapabilities } from '@/features/agent/model-settings';
+import { hasKind } from '@/lib/ai/attachments';
 import { WorkspaceEditorEmpty } from './components/WorkspaceEditorEmpty';
 import { EditorTabs } from './components/EditorTabs';
 import { attachmentMeta } from './components/attachment-meta';
@@ -50,7 +51,7 @@ import { browserAddress } from '@/lib/browser-address';
 import { workbenchRoutes } from '@/features/agent/workbenches';
 import { askText, checkEntryName } from '@/lib/ask-text';
 import { confirmDelete } from '@/lib/confirm-delete';
-import type { Provider, NocoDBListResponse } from '@/types';
+import type { Provider } from '@/types';
 import { loadSessionsFromIDB } from '@/lib/session-storage';
 import Link from 'next/link';
 import {
@@ -339,10 +340,7 @@ export default function WorkspacePage() {
   const isAgentRunning = useWorkspaceStore(s => s.isAgentRunning);
   const agentStatusText = useWorkspaceStore(s => s.agentStatusText);
   const approvalMode = useWorkspaceStore(s => s.approvalMode);
-  const planDraft = useWorkspaceStore(s => s.planDraft);
-  const contextUsedTokens = useWorkspaceStore(s => s.contextUsedTokens);
   const contextLimit = useWorkspaceStore(s => s.contextLimit);
-  const isAutoCompactEnabled = useWorkspaceStore(s => s.isAutoCompactEnabled);
 
   // Workspace historically owned a second transcript store. Keep its rich editor chat UI, but synchronize its
   // sessions with AgentDock so moving to another workbench keeps the same tabs, active conversation and history.
@@ -377,8 +375,11 @@ export default function WorkspacePage() {
       // merely because this route mounted or restored IndexedDB state.
       const id = dockState.activeSessionId || workspaceState.activeChatSessionId;
       if (!id) return;
-      const active = workspaceState.chatSessions.find((session) => session.id === id)
-        ?? { id, title: '', messages: workspaceState.aiMessages, createdAt: new Date().toISOString(), planDraft: workspaceState.planDraft };
+      // The legacy Workspace transcript may still point at a previous route's
+      // active chat. Only mirror a session it explicitly owns; never replace a
+      // populated shared AgentDock session with a stale fallback transcript.
+      const active = workspaceState.chatSessions.find((session) => session.id === id);
+      if (!active) return;
       const activeDock = workspaceSessionToDock(active);
       const sessions = { ...dockState.sessions };
       for (const session of workspaceState.chatSessions) {
@@ -396,7 +397,7 @@ export default function WorkspacePage() {
     const merged = { ...dock.sessions };
     for (const session of workspace.chatSessions) {
       const existing = merged[session.id];
-      if (!existing || session.id === workspace.activeChatSessionId || !hasContent(existing)) merged[session.id] = workspaceSessionToDock(session);
+      if (!existing || !hasContent(existing)) merged[session.id] = workspaceSessionToDock(session);
     }
     const dockActive = dock.activeSessionId && merged[dock.activeSessionId] ? dock.activeSessionId : '';
     const workspaceActive = workspace.activeChatSessionId && merged[workspace.activeChatSessionId] ? workspace.activeChatSessionId : '';
@@ -427,19 +428,15 @@ export default function WorkspacePage() {
     updateFileContent, markFileSaved, markFileDeleted, markFileTag, setActivePanel, setBottomTab,
     addAiMessage, updateAiMessage, clearAiMessages,
     triggerCollapseAll, saveChatSession,
-    setAgentRunning, setAgentStatusText, setApprovalMode, setContextUsage,
+    setAgentRunning, setAgentStatusText, setContextUsage,
     setPlanDraft
   } = useWorkspaceStore.getState();
 
   const [aiInput, setAiInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
-  const [agentMode, setAgentMode] = useState<'agent' | 'plan' | 'ask' | 'debug'>('agent');
-  const [activityFilesOpen, setActivityFilesOpen] = useState(false);
-  const [activityTermOpen, setActivityTermOpen] = useState(false);
+  const [agentMode] = useState<'agent' | 'plan' | 'ask' | 'debug'>('agent');
   const followUpRef = useRef('');
   const sendFollowUpRef = useRef<(text: string) => void>(() => {});
-  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const chatOpen = useAgentDock(s => s.open);
   const setChatOpen = useAgentDock(s => s.setOpen);
@@ -461,22 +458,17 @@ export default function WorkspacePage() {
   const [reviewPath, setReviewPath] = useState<string>();
   const gitRequest = useRef<AbortController | null>(null);
   const [docView, setDocView] = useState<'preview' | 'markdown'>('preview');
-  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
-  const [skillQuery, setSkillQuery] = useState('');
-  const [commandMenuOpen, setCommandMenuOpen] = useState(false);
-  const [sessionsMenuOpen, setSessionsMenuOpen] = useState(false);
-  const [fileSearchOpen, setFileSearchOpen] = useState(false);
+  const [, setFileSearchOpen] = useState(false);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [tabContextGroup, setTabContextGroup] = useState<'primary' | 'secondary'>('primary');
   const [syncing, setSyncing] = useState(false);
   const [cursorPos, setCursorPos] = useState({ line: 1, column: 1 });
   const queryClient = useQueryClient();
-  const [fileSearchQuery, setFileSearchQuery] = useState('');
   const [, setShowInterruptedBanner] = useState(false);
   const aiScrollContainerRef = useRef<HTMLDivElement>(null);
   const aiTextareaRef = useRef<HTMLTextAreaElement>(null);
   const activeRunRef = useRef<AbortController | null>(null);
-  const workspaceHandoffRef = useRef<{ id: string; instruction: string } | null>(null);
+  const workspaceHandoffRef = useRef<{ id: string; instruction: string; sessionId: string } | null>(null);
   // The check of a played task, which starts when its agent run has already ended. Stop cancels it too.
   const playReviewRef = useRef<AbortController | null>(null);
   const [, setCheckingTask] = useState('');
@@ -632,19 +624,15 @@ export default function WorkspacePage() {
   }, []);
 
   // --- AI Config State ---
-  const [selectedProviderId, setSelectedProviderId] = useState<string>('');
-  const [selectedModelId, setSelectedModelId] = useState<string>('');
+  const [selectedProviderId] = useState<string>('');
+  const [selectedModelId] = useState<string>('');
 
-  const { data: providersData } = useQuery<NocoDBListResponse<Provider>>({
+  const { data: providersData } = useQuery<Provider[]>({
     queryKey: ['providers'],
     enabled: !!projectPath,
-    queryFn: async () => {
-      const res = await fetch('/api/providers?limit=100');
-      if (!res.ok) throw new Error('Failed to fetch providers');
-      return res.json();
-    },
+    queryFn: ({ signal }) => fetchAllApiPages<Provider>('/api/providers', signal),
   });
-  const providers = providersData?.list || [];
+  const providers = providersData || [];
   const activeProviders = providers.filter(p => getFieldBool(p as unknown as Record<string, unknown>, 'is_active', 'Is Active'));
   const defaultProvider = activeProviders[0] || providers[0];
   const effectiveProviderId = selectedProviderId || defaultProvider?.Id?.toString() || '';
@@ -863,28 +851,6 @@ export default function WorkspacePage() {
       console.error('Failed to create decorations', e);
     }
   }, [aiMessages, activeFilePath]);
-
-  useEffect(() => {
-    if (isAutoCompactEnabled && contextLimit > 0) {
-      const pct = (contextUsedTokens / contextLimit) * 100;
-      if (pct >= 90 && !isAgentRunning) {
-        // Auto compact if usage is over 90%
-        addAiMessage({ role: 'assistant', content: '', steps: [{ type: 'thought', text: 'Auto-compacting context because usage exceeded 90% threshold...' }] });
-        setTimeout(() => {
-          const currentMsgs = useWorkspaceStore.getState().aiMessages;
-          const preserved = currentMsgs.slice(-2);
-          useWorkspaceStore.setState({
-            aiMessages: [
-              ...preserved,
-              { role: 'assistant', content: `────────────────────────────────────────\n**Context auto-compressed** · Usage exceeded 90%\n*Key context preserved: active task, provider settings, changed files, decisions, known issues*\n────────────────────────────────────────` }
-            ]
-          });
-          setContextUsage(Math.max(0, contextUsedTokens - 4000), contextLimit);
-          toast.success('Context auto-compacted');
-        }, 1500);
-      }
-    }
-  }, [contextUsedTokens, contextLimit, isAutoCompactEnabled, isAgentRunning, addAiMessage, setContextUsage]);
 
   const handleFileClick = useCallback(
     async (filePath: string, fileName: string, signal?: AbortSignal) => {
@@ -1193,10 +1159,10 @@ export default function WorkspacePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           // Attachments live in memory by message id; history storage keeps only the text.
-          messages: withoutUnreadableHistory(messagesToRun.map((message) => {
+          messages: messagesToRun.map((message) => {
             const attachments = message.role === 'user' ? attachmentsOf((message as { id?: string }).id) : undefined;
             return attachments ? { ...message, attachments } : message;
-          }), acceptedKinds((!effectiveModelId || modelCapabilities.view?.model === effectiveModelId) ? modelCapabilities.view : undefined)),
+          }),
           reasoning: reasoningFor(effectiveProviderId, effectiveModelId),
           providerId: effectiveProviderId,
           model: effectiveModelId,
@@ -1253,7 +1219,7 @@ export default function WorkspacePage() {
                 setAgentStatusText('Thinking...');
               } else if (eventType === 'reasoning') {
                 // Provider reasoning streams into one thought step per iteration, apart from the answer.
-                if (reasoningStep && currentSteps[currentSteps.length - 1] === reasoningStep) reasoningStep.text = `${reasoningStep.text}${data.delta || ''}`.slice(-20_000);
+                if (reasoningStep && currentSteps[currentSteps.length - 1] === reasoningStep) reasoningStep.text += data.delta || '';
                 else currentSteps.push(reasoningStep = { type: 'thought', text: data.delta || '' });
                 setAgentStatusText('Reasoning...');
               } else if (eventType === 'thought') {
@@ -1271,7 +1237,7 @@ export default function WorkspacePage() {
                   const targetId = String(data.args?.workbench || '');
                   const target = workbenchRoutes.find((entry) => entry.id === targetId);
                   if (target && target.id !== 'workspace') {
-                    workspaceHandoffRef.current = { id: target.id, instruction: String(data.args?.instruction || '').trim() };
+                    workspaceHandoffRef.current = { id: target.id, instruction: String(data.args?.instruction || '').trim(), sessionId: useAgentDock.getState().activeSessionId };
                     setAgentStatusText(`Continuing in ${target.label}`);
                   }
                 }
@@ -1362,7 +1328,14 @@ export default function WorkspacePage() {
                     const target = workbenchRoutes.find((entry) => entry.id === handoff.id);
                     workspaceHandoffRef.current = null;
                     if (target) {
-                      const query = handoff.instruction ? `?agentPrompt=${encodeURIComponent(handoff.instruction)}` : '';
+                      const params = new URLSearchParams();
+                      if (handoff.instruction) {
+                        params.set('agentPrompt', handoff.instruction);
+                        params.set('agentHandoffId', crypto.randomUUID());
+                        params.set('agentHandoffFrom', 'workspace');
+                        params.set('agentSessionId', handoff.sessionId);
+                      }
+                      const query = params.size ? `?${params.toString()}` : '';
                       window.location.assign(`${target.route}${query}`);
                     }
                   }
@@ -1476,9 +1449,9 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
       if (await runAiStream(newMsgs, 'task-play-workflow')) {
         const messages = useWorkspaceStore.getState().aiMessages;
         const last = [...messages].reverse().find((message) => message.role === 'assistant' && message.content?.trim());
-        const actions = (last?.steps ?? []).filter((step) => step.type === 'tool_call').slice(-60).map((step) => {
+        const actions = (last?.steps ?? []).filter((step) => step.type === 'tool_call').map((step) => {
           const file = step.toolName === 'edit_file' || step.toolName === 'write_file' ? step.toolArgs?.path : undefined;
-          return { tool: step.toolName ?? '', ok: step.toolOutput !== undefined && !step.isError && !step.skipped, summary: (step.toolOutput ?? '').slice(0, 600), path: typeof file === 'string' ? file.replace(/^\/+/, '') : undefined };
+          return { tool: step.toolName ?? '', ok: step.toolOutput !== undefined && !step.isError && !step.skipped, summary: step.toolOutput ?? '', path: typeof file === 'string' ? file.replace(/^\/+/, '') : undefined };
         });
         // The reply ending proves nothing: the server reviews the acceptance criteria, or leaves the task in Review.
         useWorkspaceStore.getState().setAgentStatusText('Checking the result');
@@ -1595,7 +1568,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
     const userMsg = source.trim();
     const outboundMode = modeOverride || agentMode;
     setAiInput('');
-    setSkillMenuOpen(false);
     setFileSearchOpen(false);
 
     // Handle slash commands locally
@@ -1675,7 +1647,7 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
           if (treeRes.ok) {
             const tree = await treeRes.json();
             if (Array.isArray(tree)) {
-              detectedFolders = tree.map((n: { name: string; isDirectory?: boolean }) => `- ${n.name}${n.isDirectory ? '/' : ''}`).slice(0, 15).join('\n');
+              detectedFolders = tree.map((n: { name: string; isDirectory?: boolean }) => `- ${n.name}${n.isDirectory ? '/' : ''}`).join('\n');
             }
           }
         } catch {}
@@ -1714,26 +1686,6 @@ Follow the @task-play-workflow skill rules. Read the files this task names, then
       } catch {
         addAiMessage({ role: 'assistant', content: 'Failed to initialize memory bank. Check the project path and try again.' });
       }
-      return;
-    }
-
-    if (userMsg === '/compact') {
-      addAiMessage({ role: 'user', content: '/compact' });
-      const currentMsgs = useWorkspaceStore.getState().aiMessages;
-      const preserved = currentMsgs.slice(-2); // Keep last 2 messages for immediate context
-      
-      addAiMessage({ role: 'assistant', content: '', steps: [{ type: 'thought', text: 'Compacting context... 14 previous messages summarized.' }] });
-      
-      // We simulate compaction for now, in a real scenario we would call the LLM to summarize
-      setTimeout(() => {
-        useWorkspaceStore.setState({
-          aiMessages: [
-            ...preserved,
-            { role: 'assistant', content: `────────────────────────────────────────\n**Context compressed** · Summarized past messages\n*Key context preserved: active task, provider settings, changed files, decisions, known issues*\n────────────────────────────────────────` }
-          ]
-        });
-        setContextUsage(Math.max(0, contextUsedTokens - 4000), contextLimit);
-      }, 1000);
       return;
     }
 

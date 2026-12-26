@@ -12,9 +12,9 @@ function base64Of(buffer: ArrayBuffer) {
 }
 
 /** Read a picked, dropped or pasted file into an attachment. Throws a readable error for an unsupported file. */
-export async function readAttachment(file: File, source: AttachmentSource, existing: ChatAttachment[]): Promise<ChatAttachment> {
+export async function readAttachment(file: File, source: AttachmentSource): Promise<ChatAttachment> {
   const name = file.name || (file.type.startsWith('image/') ? `pasted-image.${file.type.split('/')[1] ?? 'png'}` : 'attachment');
-  const problem = attachmentProblem(name, file.type, file.size, existing);
+  const problem = attachmentProblem(name, file.type, file.size);
   if (problem) throw new Error(problem);
   const kind = attachmentKindOf(name, file.type)!;
   const base = { id: crypto.randomUUID(), kind, name, mimeType: file.type || 'text/plain', size: file.size, source };
@@ -58,7 +58,7 @@ export async function captureWorkbench(existing: ChatAttachment[], label: string
   const data = dataUrl.slice(dataUrl.indexOf(',') + 1);
   const size = Math.floor(data.length * 3 / 4);
   const name = `${label.replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'workbench'}-screenshot.png`;
-  const problem = attachmentProblem(name, 'image/png', size, existing);
+  const problem = attachmentProblem(name, 'image/png', size);
   if (problem) throw new Error(problem);
   return { id: crypto.randomUUID(), kind: 'image', name, mimeType: 'image/png', size, data, source: 'screenshot' };
 }
@@ -87,7 +87,7 @@ export function createAttachmentDraftStore() {
       let error = '';
       for (const file of files) {
         try {
-          added.push(await readAttachment(file, source, [...get().attachments, ...added]));
+          added.push(await readAttachment(file, source));
         } catch (problem) {
           error = problem instanceof Error ? problem.message : String(problem);
         }
@@ -105,7 +105,7 @@ export function createAttachmentDraftStore() {
       }
     },
     addAttachment: (attachment) => {
-      const problem = attachmentProblem(attachment.name, attachment.mimeType, attachment.size, get().attachments);
+      const problem = attachmentProblem(attachment.name, attachment.mimeType, attachment.size);
       if (problem) set({ error: problem });
       else set((state) => ({ attachments: [...state.attachments, attachment], error: '' }));
     },

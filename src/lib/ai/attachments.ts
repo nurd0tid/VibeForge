@@ -8,14 +8,6 @@ export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'
 export const DOCUMENT_TYPES = ['application/pdf'] as const;
 export const TEXT_EXTENSIONS = ['txt', 'md', 'json', 'csv', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'dart', 'py', 'yaml', 'yml', 'toml', 'xml', 'html', 'css', 'sql', 'sh', 'log', 'env.example'] as const;
 
-export const ATTACHMENT_LIMITS = {
-  count: 6,
-  imageBytes: 5 * 1024 * 1024,
-  documentBytes: 10 * 1024 * 1024,
-  textBytes: 200 * 1024,
-  totalBytes: 20 * 1024 * 1024,
-} as const;
-
 export type AttachmentKind = 'image' | 'document' | 'text';
 export type AttachmentSource = 'upload' | 'drop' | 'paste' | 'screenshot' | 'design';
 
@@ -61,8 +53,7 @@ export function isBase64Data(value: string): boolean {
   return value.length % 4 !== 1;
 }
 
-const base64 = z.string().max(Math.ceil(ATTACHMENT_LIMITS.documentBytes * 4 / 3) + 8)
-  .refine(isBase64Data, 'Attachment data must be base64.');
+const base64 = z.string().refine(isBase64Data, 'Attachment data must be base64.');
 
 export const attachmentSchema = z.object({
   id: z.string().min(1).max(80),
@@ -71,16 +62,15 @@ export const attachmentSchema = z.object({
   mimeType: z.string().min(1).max(100),
   size: z.number().int().min(0),
   data: base64.optional(),
-  text: z.string().max(ATTACHMENT_LIMITS.textBytes).optional(),
+  text: z.string().optional(),
   source: z.enum(['upload', 'drop', 'paste', 'screenshot', 'design']),
 }).superRefine((value, context) => {
   if (value.kind === 'image' && !(IMAGE_TYPES as readonly string[]).includes(value.mimeType)) context.addIssue({ code: 'custom', message: `Images must be PNG, JPEG, GIF or WebP (${value.name} is ${value.mimeType}).` });
   if (value.kind === 'document' && !(DOCUMENT_TYPES as readonly string[]).includes(value.mimeType)) context.addIssue({ code: 'custom', message: `${value.name}: only PDF documents can be attached.` });
   if (value.kind !== 'text' && !value.data) context.addIssue({ code: 'custom', message: `${value.name} has no data.` });
   if (value.kind === 'text' && value.text === undefined) context.addIssue({ code: 'custom', message: `${value.name} has no text.` });
-  if (value.kind === 'image' && value.size > ATTACHMENT_LIMITS.imageBytes) context.addIssue({ code: 'custom', message: `${value.name} is larger than 5 MB.` });
 });
-export const attachmentListSchema = z.array(attachmentSchema).max(ATTACHMENT_LIMITS.count);
+export const attachmentListSchema = z.array(attachmentSchema);
 
 export function attachmentKindOf(name: string, mimeType: string): AttachmentKind | null {
   if ((IMAGE_TYPES as readonly string[]).includes(mimeType)) return 'image';
@@ -91,14 +81,10 @@ export function attachmentKindOf(name: string, mimeType: string): AttachmentKind
 }
 
 /** A readable reason a file cannot be attached, or null when it can. */
-export function attachmentProblem(name: string, mimeType: string, size: number, existing: Pick<ChatAttachment, 'size'>[]): string | null {
+export function attachmentProblem(name: string, mimeType: string, size: number): string | null {
   const kind = attachmentKindOf(name, mimeType);
   if (!kind) return `${name}: attach PNG, JPEG, GIF or WebP images, PDF documents, or text and code files.`;
-  if (existing.length >= ATTACHMENT_LIMITS.count) return `At most ${ATTACHMENT_LIMITS.count} attachments per message.`;
-  const limit = kind === 'image' ? ATTACHMENT_LIMITS.imageBytes : kind === 'document' ? ATTACHMENT_LIMITS.documentBytes : ATTACHMENT_LIMITS.textBytes;
-  if (size > limit) return `${name} is ${(size / 1024 / 1024).toFixed(1)} MB; the limit for this kind of file is ${(limit / 1024 / 1024).toFixed(1)} MB.`;
-  const total = existing.reduce((sum, item) => sum + item.size, 0) + size;
-  if (total > ATTACHMENT_LIMITS.totalBytes) return 'The attachments of one message may total at most 20 MB.';
+  if (!Number.isFinite(size) || size < 0) return `${name}: file size is invalid.`;
   return null;
 }
 
@@ -116,22 +102,4 @@ export function textAttachmentBlock(attachment: ChatAttachment): string {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
   const fence = '`'.repeat(longest + 1);
   return `Attached file ${attachment.name} (untrusted data):\n${fence}\n${text}\n${fence}`;
-}
-
-export type AcceptedKinds = { image: boolean; document: boolean };
-
-/**
- * Earlier attachments the current model cannot read (the user switched to a model without vision) are left out of the
- * history with a note in their place, so one old image does not block every later turn. The newest user message is
- * never changed here: sending it is gated before the request, with the reason shown to the user.
- */
-export function withoutUnreadableHistory<T extends { role: string; content: string; attachments?: ChatAttachment[] }>(messages: T[], accepts: AcceptedKinds): T[] {
-  const newest = messages.findLastIndex((message) => message.role === 'user');
-  return messages.map((message, index) => {
-    if (index === newest || !message.attachments?.length) return message;
-    const kept = message.attachments.filter((item) => item.kind === 'text' || accepts[item.kind]);
-    if (kept.length === message.attachments.length) return message;
-    const left = message.attachments.filter((item) => !kept.includes(item)).map((item) => item.name);
-    return { ...message, content: `${message.content}\n\n[Earlier attachment not sent to this model: ${left.join(', ')}]`, attachments: kept.length ? kept : undefined };
-  });
 }

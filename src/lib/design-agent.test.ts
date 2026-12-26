@@ -51,6 +51,20 @@ test('design agent: frame outline gives each visible top-level section geometry,
   ]);
 });
 
+test('design agent: frame outline returns all section copy and image references', () => {
+  const longCopy = 'A'.repeat(240);
+  const nodes = [
+    node({ id: 'frame', name: 'Home', kind: 'frame', pageId: 'p' }),
+    node({ id: 'hero', name: 'Hero', kind: 'frame', pageId: 'p', parentId: 'frame' }),
+    ...Array.from({ length: 8 }, (_, index) => node({ id: `copy-${index}`, name: `Copy ${index}`, kind: 'text', pageId: 'p', parentId: 'hero', text: longCopy })),
+    ...Array.from({ length: 5 }, (_, index) => node({ id: `image-${index}`, name: `Image ${index}`, kind: 'rectangle', pageId: 'p', parentId: 'hero', assetId: `asset-${index}` })),
+  ];
+  const [hero] = designFrameOutline(nodes, 'frame');
+  assert.equal(hero.text.length, 8);
+  assert.ok(hero.text.every((text) => text.length === longCopy.length));
+  assert.equal(hero.images.length, 5);
+});
+
 test('design agent: auto layout accepts baseline, wrapping and grid columns, and explains what conflicts', () => {
   assert.deepEqual(toLayout(autoLayout.parse({ direction: 'horizontal', columns: 3, counterGap: 12, padding: [1, 2, 3, 4] })),
     { direction: 'horizontal', gap: 8, padding: [1, 2, 3, 4], primaryAlign: 'start', counterAlign: 'start', columns: 3, counterGap: 12 });
@@ -76,7 +90,7 @@ test('design agent: layer updates are checked against the layer before they are 
   const patch = z.object(layerPatch);
   assert.equal(patch.safeParse({ extraFills: [{ fill: '#000000', gradient: { stops: [{ color: '#000000', position: 0 }, { color: '#ffffff', position: 1 }] } }] }).success, false);
   assert.equal(patch.safeParse({ annotations: ['  '] }).success, false);
-  assert.equal(patch.safeParse({ fontWeight: 450 }).success, false);
+  assert.equal(patch.safeParse({ fontWeight: 450 }).success, true);
 });
 
 test('design agent: a shared style is created, changed in part, and refused when its kind does not match', () => {

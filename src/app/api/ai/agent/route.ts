@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   try { body = await req.json(); } catch { return Response.json({ error: 'The request body is not JSON.' }, { status: 400 }); }
   const parsed = agentTurnSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: `Invalid agent request: ${parsed.error.issues.slice(0, 3).map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ')}` }, { status: 400 });
+    return Response.json({ error: `Invalid agent request: ${parsed.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ')}` }, { status: 400 });
   }
   const turn = parsed.data;
 

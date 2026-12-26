@@ -51,7 +51,7 @@ test('a deleted widget or page fails its test, not the app', () => {
 
 test('names, steps and answers are checked', () => {
   const refused = (patch: object, message: RegExp) => assert.throws(() => applyOperations(start(), [one(patch)]), message);
-  refused({ name: ' ' }, /name of 1 to 80/);
+  refused({ name: ' ' }, /Tests need a name/);
   refused({ steps: [{ type: 'seeText', text: '', shown: true }] }, /needs the text/);
   refused({ steps: [{ type: 'tap', widget: 'x', more: 1 }] }, /invalid/);
   refused({ steps: [{ type: 'run' }] }, /invalid/);

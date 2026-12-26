@@ -6,12 +6,7 @@ use crate::model::{
 use crate::{CoreError, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const MAX_PAGES: usize = 256;
-pub const MAX_NODES: usize = 10_000;
-pub const MAX_ASSETS: usize = 10_000;
-pub const MAX_DEPTH: usize = 128;
-pub const MAX_COORD: f64 = 10_000_000.0;
-const MAX_TEXT_BYTES: usize = 65_536;
+pub const MAX_COORD: f64 = f64::MAX;
 
 /// One layer waiting to be visited, with what it inherits from its ancestors.
 struct Visit<'a> {
@@ -19,7 +14,6 @@ struct Visit<'a> {
     parent_id: Option<&'a str>,
     origin_x: f64,
     origin_y: f64,
-    depth: usize,
     matrix: Matrix,
     alpha: f64,
     interactive: bool,
@@ -35,7 +29,6 @@ impl Visit<'_> {
             parent_id: None,
             origin_x: 0.0,
             origin_y: 0.0,
-            depth: 0,
             matrix: IDENTITY,
             alpha: 1.0,
             interactive: true,
@@ -65,7 +58,6 @@ fn push_children<'a>(
             parent_id: parent.parent_id,
             origin_x: parent.origin_x,
             origin_y: parent.origin_y,
-            depth: parent.depth + 1,
             matrix: parent.matrix,
             alpha: parent.alpha,
             interactive: parent.interactive,
@@ -98,14 +90,8 @@ pub fn scene(document: &Document) -> Result<Scene<'_>> {
         ));
     }
     validate_name(&document.name)?;
-    if document.pages.is_empty()
-        || document.pages.len() > MAX_PAGES
-        || document.nodes.len() > MAX_NODES
-        || document.assets.len() > MAX_ASSETS
-    {
-        return Err(CoreError::invalid(
-            "The document exceeds its supported page, node, or asset limits.",
-        ));
+    if document.pages.is_empty() {
+        return Err(CoreError::invalid("A design document needs at least one page."));
     }
 
     for (id, asset) in &document.assets {
@@ -160,7 +146,6 @@ pub fn scene(document: &Document) -> Result<Scene<'_>> {
                 parent_id,
                 origin_x,
                 origin_y,
-                depth,
                 matrix: parent_matrix,
                 alpha: parent_alpha,
                 interactive: parent_interactive,
@@ -168,11 +153,6 @@ pub fn scene(document: &Document) -> Result<Scene<'_>> {
                 ref masks,
                 operand,
             } = visit;
-            if depth > MAX_DEPTH {
-                return Err(CoreError::invalid(
-                    "Visual layers exceed the supported nesting depth.",
-                ));
-            }
             if !seen.insert(id) {
                 return Err(CoreError::invalid(
                     "A visual layer has multiple parents or forms a cycle.",
@@ -232,7 +212,6 @@ pub fn scene(document: &Document) -> Result<Scene<'_>> {
                 parent_id: Some(id),
                 origin_x: x,
                 origin_y: y,
-                depth: depth + 1,
                 matrix,
                 alpha,
                 interactive,
@@ -338,14 +317,9 @@ pub fn scene(document: &Document) -> Result<Scene<'_>> {
             });
         }
         validate_flows(document, page)?;
-        if page.guides.len() > 200
-            || page
-                .guides
-                .iter()
-                .any(|guide| !valid_coordinate(guide.position))
-        {
+        if page.guides.iter().any(|guide| !valid_coordinate(guide.position)) {
             return Err(CoreError::invalid(
-                "A page has up to 200 ruler guides at finite positions.",
+                "Ruler guides must have finite positions.",
             ));
         }
     }
@@ -369,7 +343,7 @@ pub fn hex_color(color: &str) -> bool {
 pub fn valid_gradient(gradient: &crate::model::Gradient) -> bool {
     gradient.angle.is_finite()
         && gradient.angle.abs() <= 360.0
-        && (2..=16).contains(&gradient.stops.len())
+        && gradient.stops.len() >= 2
         && gradient
             .stops
             .windows(2)
@@ -382,8 +356,7 @@ pub fn valid_gradient(gradient: &crate::model::Gradient) -> bool {
 }
 
 pub fn validate_id(value: &str) -> Result<()> {
-    if value.len() > 128
-        || !value
+    if !value
             .bytes()
             .next()
             .is_some_and(|initial| initial.is_ascii_alphanumeric())
@@ -397,9 +370,9 @@ pub fn validate_id(value: &str) -> Result<()> {
 }
 
 pub fn validate_name(value: &str) -> Result<()> {
-    if value.trim().is_empty() || value.len() > 512 || value.chars().any(char::is_control) {
+    if value.trim().is_empty() || value.chars().any(char::is_control) {
         return Err(CoreError::invalid(
-            "Names must contain 1–512 bytes and no control characters.",
+            "Names must not be empty or contain control characters.",
         ));
     }
     Ok(())
@@ -483,11 +456,9 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
             "Corner radius must be non-negative and applies to frames and rectangles.",
         ));
     }
-    if (node.kind == Kind::Vector || node.text_path.is_some()) == node.path.is_empty()
-        || node.path.len() > 4096
-    {
+    if (node.kind == Kind::Vector || node.text_path.is_some()) == node.path.is_empty() {
         return Err(CoreError::invalid(
-            "A vector or text on a path needs 2 to 4096 path points, and no other layer has a path.",
+            "A vector or text-on-path layer needs a path, and other layers cannot have one.",
         ));
     }
     if !node.path.is_empty() {
@@ -520,38 +491,35 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
             ));
         }
     }
-    if node.shadows.len() > 8
-        || (!node.shadows.is_empty() && node.kind == Kind::Group)
+    if (!node.shadows.is_empty() && node.kind == Kind::Group)
         || node.shadows.iter().any(|shadow| {
             !valid_coordinate(shadow.x)
                 || !valid_coordinate(shadow.y)
                 || !shadow.blur.is_finite()
-                || !(0.0..=1000.0).contains(&shadow.blur)
+                || shadow.blur < 0.0
                 || !hex_color(&shadow.color)
         })
     {
         return Err(CoreError::invalid(
-            "A layer has up to 8 drop shadows with a blur from 0 to 1000 and #RRGGBB or #RRGGBBAA colors; groups have none.",
+            "Drop shadows need finite geometry and a valid color; groups cannot have shadows.",
         ));
     }
-    if node.dash.len() > 8
-        || node
+    if node
             .dash
             .iter()
-            .any(|length| !length.is_finite() || *length <= 0.0 || *length > 1000.0)
+            .any(|length| !length.is_finite() || *length <= 0.0)
         || (!node.dash.is_empty() && node.kind == Kind::Group)
     {
         return Err(CoreError::invalid(
-            "A dash pattern has up to 8 lengths from above 0 to 1000.",
+            "Dash pattern lengths must be finite and positive.",
         ));
     }
     if node.shadows.iter().any(|shadow| {
         !shadow.spread.is_finite()
-            || shadow.spread.abs() > 1000.0
             || (shadow.inner && matches!(node.kind, Kind::Line | Kind::Text))
     }) {
         return Err(CoreError::invalid(
-            "A shadow's spread is within ±1000, and lines and text have no inner shadow.",
+            "Lines and text have no inner shadow.",
         ));
     }
     if let Some(gradient) = &node.gradient {
@@ -584,23 +552,22 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
     if node.stroke_align != StrokeAlign::Center && node.kind == Kind::Line {
         return Err(CoreError::invalid("A line's stroke is always centered."));
     }
-    if !node.blur.is_finite() || !(0.0..=1000.0).contains(&node.blur) {
-        return Err(CoreError::invalid("Layer blur is from 0 to 1000."));
+    if !node.blur.is_finite() || node.blur < 0.0 {
+        return Err(CoreError::invalid("Layer blur must be non-negative."));
     }
     if (node.kind != Kind::Text
         && (node.letter_spacing != 0.0
             || node.paragraph_spacing != 0.0
             || node.max_lines.is_some()))
         || !node.letter_spacing.is_finite()
-        || node.letter_spacing.abs() > 1000.0
         || !node.paragraph_spacing.is_finite()
-        || !(0.0..=1000.0).contains(&node.paragraph_spacing)
+        || node.paragraph_spacing < 0.0
         || node
             .max_lines
-            .is_some_and(|lines| lines == 0 || lines > 1000)
+            .is_some_and(|lines| lines == 0)
     {
         return Err(CoreError::invalid(
-            "Letter spacing (±1000 px), paragraph spacing (0 to 1000 px) and a line limit (1 to 1000) apply to text.",
+            "Letter spacing, paragraph spacing and line limits apply to text and must be valid.",
         ));
     }
     let bound_valid = |value: Option<f64>| {
@@ -628,13 +595,12 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
     if let Some(family) = &node.font_family {
         if node.kind != Kind::Text
             || family.trim().is_empty()
-            || family.chars().count() > 64
             || family
                 .chars()
                 .any(|c| c.is_control() || matches!(c, ';' | '{' | '}' | '"' | '\\'))
         {
             return Err(CoreError::invalid(
-                "A font family is a text layer's name of 1–64 characters.",
+                "A font family is a non-empty text-layer name without control or CSS-breaking characters.",
             ));
         }
     }
@@ -642,10 +608,9 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
         if node.kind != Kind::Text
             || !line_height.is_finite()
             || line_height <= 0.0
-            || line_height > 1000.0
         {
             return Err(CoreError::invalid(
-                "Line height applies to text and is above 0 and up to 1000 px.",
+                "Line height applies to text and is above 0.",
             ));
         }
     }
@@ -698,8 +663,7 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
             ));
         }
     }
-    if node.overrides.len() > 64
-        || node
+    if node
             .overrides
             .iter()
             .any(|name| !crate::components::PROPERTIES.contains(&name.as_str()))
@@ -748,9 +712,9 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
     if node.clips_content && !node.is_frame_like() {
         return Err(CoreError::invalid("Only a frame can clip its content."));
     }
-    if !node.stroke_width.is_finite() || node.stroke_width < 0.0 || node.stroke_width > 1000.0 {
+    if !node.stroke_width.is_finite() || node.stroke_width < 0.0 {
         return Err(CoreError::invalid(
-            "Stroke width must be between 0 and 1000.",
+            "Stroke width must be non-negative.",
         ));
     }
     if !node.corner_smoothing.is_finite() || !(0.0..=1.0).contains(&node.corner_smoothing) {
@@ -761,10 +725,10 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
     if node.stroke_weights.is_some_and(|weights| {
         weights
             .iter()
-            .any(|weight| !weight.is_finite() || !(0.0..=1000.0).contains(weight))
+            .any(|weight| !weight.is_finite() || *weight < 0.0)
     }) {
         return Err(CoreError::invalid(
-            "Independent stroke weights must each be between 0 and 1000.",
+            "Independent stroke weights must be non-negative.",
         ));
     }
     let text_style =
@@ -774,9 +738,9 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
     }
     if node
         .font_size
-        .is_some_and(|size| !size.is_finite() || !(1.0..=1000.0).contains(&size))
+        .is_some_and(|size| !size.is_finite() || size <= 0.0)
     {
-        return Err(CoreError::invalid("Font size must be between 1 and 1000."));
+        return Err(CoreError::invalid("Font size must be positive."));
     }
     if node
         .font_weight
@@ -786,8 +750,8 @@ fn validate_node(document: &Document, node: &Node) -> Result<()> {
             "Font weight must be a multiple of 100 from 100 to 900.",
         ));
     }
-    if let Some(text) = &node.text {
-        if node.kind != Kind::Text || text.len() > MAX_TEXT_BYTES {
+    if node.text.is_some() {
+        if node.kind != Kind::Text {
             return Err(CoreError::invalid(
                 "Text belongs on a text layer and must fit the supported size.",
             ));
@@ -833,7 +797,6 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
             "Only vectors and boolean layers have a fill rule.",
         ));
     }
-    let points: usize = node.contours.iter().map(Vec::len).sum();
     let slack = 0.5;
     let finite = |[x, y]: [f64; 2]| valid_coordinate(x) && valid_coordinate(y);
     let bad_point = |point: &crate::model::PathPoint| {
@@ -844,15 +807,13 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
             || !point.handle_in.is_none_or(finite)
             || !point.handle_out.is_none_or(finite)
     };
-    if node.contours.len() > 4096
-        || points > 65_536
-        || node
+    if node
             .contours
             .iter()
             .any(|contour| contour.len() < 2 || contour.iter().any(bad_point))
     {
         return Err(CoreError::invalid(
-            "A compound path has up to 4096 subpaths of at least 2 anchors inside the layer's box.",
+            "A compound path needs subpaths with at least two anchors inside the layer's box.",
         ));
     }
     let anchors = node.path.len()
@@ -863,8 +824,6 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
             .sum::<usize>();
     if !node.branches.is_empty()
         && (node.kind != Kind::Vector
-            || node.branches.len() > 1024
-            || anchors > 65_536
             || node.branches.iter().any(|branch| {
                 branch.from >= anchors
                     || branch.to.is_some_and(|to| to >= anchors)
@@ -876,7 +835,7 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
             }))
     {
         return Err(CoreError::invalid(
-            "A vector network has up to 1024 branches, each starting at one of its anchors and leading somewhere.",
+            "Vector branches must start at valid anchors and lead somewhere.",
         ));
     }
     if node.is_mask
@@ -917,14 +876,13 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
             }
         }
     }
-    if node.variant.len() > 32
-        || node
+    if node
             .variant
             .iter()
             .any(|(name, value)| !label(name) || !label(value))
     {
         return Err(CoreError::invalid(
-            "Variant property names and values have 1–64 characters, without commas or equals signs.",
+            "Variant property names and values cannot contain commas, equals signs or control characters.",
         ));
     }
     if !node.component_properties.is_empty() && node.kind != Kind::Component {
@@ -935,16 +893,14 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
     for (name, property) in &node.component_properties {
         let fits = match (property.kind, &property.default_value) {
             (ComponentPropertyKind::Boolean, PropertyValue::Boolean(_)) => true,
-            (ComponentPropertyKind::Text, PropertyValue::Text(text)) => {
-                text.len() <= MAX_TEXT_BYTES
-            }
+            (ComponentPropertyKind::Text, PropertyValue::Text(_)) => true,
             (ComponentPropertyKind::InstanceSwap, PropertyValue::Text(id)) => document
                 .nodes
                 .get(id)
                 .is_some_and(|main| main.kind == Kind::Component),
             _ => false,
         };
-        if !label(name) || !fits || node.component_properties.len() > 64 {
+        if !label(name) || !fits {
             return Err(CoreError::invalid(
                 "A component property has a name and a default of its kind; an instance swap names a main component.",
             ));
@@ -971,7 +927,7 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
     for (name, value) in &node.property_values {
         let valid = match value {
             PropertyValue::Boolean(_) => true,
-            PropertyValue::Text(text) => text.len() <= MAX_TEXT_BYTES,
+            PropertyValue::Text(_) => true,
         };
         if !label(name) || !valid {
             return Err(CoreError::invalid("A component property value is invalid."));
@@ -980,10 +936,9 @@ fn validate_structure(document: &Document, node: &Node) -> Result<()> {
     Ok(())
 }
 
-/// A property, variant or mode label: 1–64 characters without control characters, commas or equals signs.
+/// A property, variant or mode label without control characters, commas or equals signs.
 pub fn label(value: &str) -> bool {
     !value.trim().is_empty()
-        && value.chars().count() <= 64
         && !value
             .chars()
             .any(|c| c.is_control() || matches!(c, ',' | '='))
@@ -991,7 +946,6 @@ pub fn label(value: &str) -> bool {
 
 fn valid_family(family: &str) -> bool {
     !family.trim().is_empty()
-        && family.chars().count() <= 64
         && !family
             .chars()
             .any(|c| c.is_control() || matches!(c, ';' | '{' | '}' | '"' | '\\'))
@@ -1020,29 +974,23 @@ fn validate_extras(node: &Node) -> Result<()> {
             "Frames, sections and components can be marked ready for development.",
         ));
     }
-    if node.annotations.len() > 20
-        || node
-            .annotations
-            .iter()
-            .any(|note| note.trim().is_empty() || note.len() > 2000)
-    {
+    if node.annotations.iter().any(|note| note.trim().is_empty()) {
         return Err(CoreError::invalid(
-            "A layer has up to 20 annotations of 1–2000 characters.",
+            "Layer annotations must not be empty.",
         ));
     }
     if node.mask_type.is_some() && !node.is_mask {
         return Err(CoreError::invalid("Only a mask has a mask type."));
     }
     if !node.background_blur.is_finite()
-        || !(0.0..=1000.0).contains(&node.background_blur)
+        || node.background_blur < 0.0
         || (node.background_blur > 0.0 && matches!(node.kind, Kind::Group | Kind::Line))
     {
         return Err(CoreError::invalid(
-            "Background blur is from 0 to 1000, on shapes, frames and text.",
+            "Background blur is non-negative and applies to shapes, frames and text.",
         ));
     }
-    if node.extra_fills.len() > 16
-        || (!node.extra_fills.is_empty()
+    if (!node.extra_fills.is_empty()
             && matches!(node.kind, Kind::Group | Kind::Line | Kind::Text))
         || node.extra_fills.iter().any(|paint| {
             paint.fill.is_some() == paint.gradient.is_some()
@@ -1051,7 +999,7 @@ fn validate_extras(node: &Node) -> Result<()> {
         })
     {
         return Err(CoreError::invalid(
-            "A shape or frame has up to 16 more fills, each one color or one gradient.",
+            "Each additional paint must contain one color or one gradient.",
         ));
     }
     if node.image_crop.is_some_and(|crop| {
@@ -1067,19 +1015,18 @@ fn validate_extras(node: &Node) -> Result<()> {
     if !node.layout_grids.is_empty() && !node.is_frame_like() {
         return Err(CoreError::invalid("Only frames have layout grids."));
     }
-    let length = |value: f64| value.is_finite() && (0.0..=10_000.0).contains(&value);
-    if node.layout_grids.len() > 32
-        || node.layout_grids.iter().any(|grid| {
+    let length = |value: f64| value.is_finite() && value >= 0.0;
+    if node.layout_grids.iter().any(|grid| {
             !length(grid.size)
                 || !length(grid.gutter)
                 || !length(grid.offset)
                 || !hex_color(&grid.color)
-                || grid.count.is_some_and(|count| count == 0 || count > 1000)
+                || grid.count.is_some_and(|count| count == 0)
                 || (grid.pattern == crate::model::GridPattern::Grid && grid.size < 1.0)
         })
     {
         return Err(CoreError::invalid(
-            "A frame has up to 32 layout grids with sizes, gutters and offsets from 0 to 10000, 1 to 1000 columns or rows, and a color.",
+            "A frame has layout grids with non-negative sizes, gutters and offsets, and a color.",
         ));
     }
     Ok(())
@@ -1094,15 +1041,14 @@ fn validate_text_ranges(node: &Node) -> Result<()> {
     for range in &node.text_ranges {
         let sized = range
             .font_size
-            .is_none_or(|size| size.is_finite() && (1.0..=1000.0).contains(&size));
+            .is_none_or(|size| size.is_finite() && size > 0.0);
         let weighted = range
             .font_weight
             .is_none_or(|weight| (100..=900).contains(&weight) && weight % 100 == 0);
         let spaced = range
             .letter_spacing
-            .is_none_or(|spacing| spacing.is_finite() && spacing.abs() <= 1000.0);
+            .is_none_or(|spacing| spacing.is_finite());
         if node.kind != Kind::Text
-            || node.text_ranges.len() > 1024
             || range.start >= range.end
             || range.start < previous_end
             || range.end > length
@@ -1143,14 +1089,11 @@ fn validate_modes(document: &Document, modes: &BTreeMap<String, String>) -> Resu
 }
 
 fn validate_reactions(document: &Document, reactions: &[Reaction]) -> Result<()> {
-    if reactions.len() > 32 {
-        return Err(CoreError::invalid("A layer has up to 32 interactions."));
-    }
     for reaction in reactions {
         let trigger_valid = match &reaction.trigger {
             Trigger::AfterDelay { delay } => delay.is_finite() && (0.0..=600_000.0).contains(delay),
             Trigger::Key { key } => {
-                !key.is_empty() && key.chars().count() <= 32 && !key.chars().any(char::is_control)
+                !key.is_empty() && !key.chars().any(char::is_control)
             }
             _ => true,
         };
@@ -1165,11 +1108,6 @@ fn validate_reactions(document: &Document, reactions: &[Reaction]) -> Result<()>
 }
 
 fn validate_actions(document: &Document, actions: &[Action], depth: usize) -> Result<()> {
-    if depth > 4 || actions.len() > 16 {
-        return Err(CoreError::invalid(
-            "An interaction has up to 16 actions, nested up to 4 conditions deep.",
-        ));
-    }
     let frame = |id: &String| {
         document
             .nodes
@@ -1184,7 +1122,7 @@ fn validate_actions(document: &Document, actions: &[Action], depth: usize) -> Re
             _ => None,
         };
         if transition.is_some_and(|transition| {
-            !transition.duration.is_finite() || !(0.0..=10_000.0).contains(&transition.duration)
+            !transition.duration.is_finite() || transition.duration < 0.0
         }) {
             return Err(CoreError::invalid(
                 "A transition lasts from 0 to 10 seconds.",
@@ -1219,8 +1157,7 @@ fn validate_actions(document: &Document, actions: &[Action], depth: usize) -> Re
             }
             Action::OpenUrl { url } => {
                 let lower = url.to_ascii_lowercase();
-                if url.len() > 2048
-                    || url.chars().any(|c| c.is_control() || c.is_whitespace())
+                if url.chars().any(|c| c.is_control() || c.is_whitespace())
                     || !["https://", "http://", "mailto:"]
                         .iter()
                         .any(|scheme| lower.starts_with(scheme))
@@ -1251,9 +1188,6 @@ fn validate_actions(document: &Document, actions: &[Action], depth: usize) -> Re
 
 fn validate_flows(document: &Document, page: &Page) -> Result<()> {
     let mut ids = BTreeSet::new();
-    if page.flows.len() > 64 {
-        return Err(CoreError::invalid("A page has up to 64 prototype flows."));
-    }
     for flow in &page.flows {
         validate_id(&flow.id)?;
         validate_name(&flow.name)?;
@@ -1279,7 +1213,7 @@ fn media_token(value: &str) -> bool {
 }
 
 fn validate_application(application: &Application, page_ids: &BTreeSet<&str>) -> Result<()> {
-    if application.routes.is_empty() || application.routes.len() > MAX_PAGES {
+    if application.routes.is_empty() {
         return Err(CoreError::invalid(
             "An application needs at least one route within the supported route count.",
         ));
@@ -1315,7 +1249,7 @@ fn route_shape(path: &str) -> Result<Vec<&str>> {
     if path == "/" {
         return Ok(Vec::new());
     }
-    let Some(rest) = path.strip_prefix('/').filter(|_| path.len() <= 512) else {
+    let Some(rest) = path.strip_prefix('/') else {
         return Err(CoreError::invalid(
             "Application routes must be absolute paths.",
         ));

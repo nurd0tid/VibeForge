@@ -750,8 +750,8 @@ function makeDockerWorkbench({
     switch (request.kind) {
       case 'logs': {
         requireMatch(request.id, containerRef, 'Select a valid container.');
-        const tail = Math.min(Math.max(Number(request.tail) || 500, 1), 5000);
-        return { args: ['--host', await endpoint(context), 'container', 'logs', '--timestamps', '--tail', String(tail), ...(request.follow === false ? [] : ['--follow']), request.id] };
+        const tail = request.tail === 'all' ? 'all' : String(Math.max(Number(request.tail) || 500, 1));
+        return { args: ['--host', await endpoint(context), 'container', 'logs', '--timestamps', '--tail', tail, ...(request.follow === false ? [] : ['--follow']), request.id] };
       }
       case 'stats':
         requireMatch(request.id, containerRef, 'Select a valid container.');

@@ -11,8 +11,6 @@ use crate::scene::{hex_color, label, validate_id, validate_name};
 use crate::{CoreError, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
-const MAX_VARIABLES: usize = 5000;
-const MAX_ALIAS_DEPTH: usize = 32;
 
 /// Layer properties that can be bound, with the variable kind each takes.
 pub const BINDABLE: &[(&str, VariableKind)] = &[
@@ -72,32 +70,27 @@ fn fits(kind: VariableKind, value: &VariableValue) -> bool {
         (VariableKind::Number, VariableValue::Number(number)) => {
             number.is_finite() && number.abs() <= 1e7
         }
-        (VariableKind::String, VariableValue::Text(text)) => text.len() <= 65_536,
+        (VariableKind::String, VariableValue::Text(_)) => true,
         (VariableKind::Boolean, VariableValue::Boolean(_)) => true,
         _ => false,
     }
 }
 
 pub fn validate(variables: &Variables) -> Result<()> {
-    if variables.collections.len() > 256 || variables.variables.len() > MAX_VARIABLES {
-        return Err(CoreError::invalid(
-            "A design has up to 256 variable collections and 5000 variables.",
-        ));
-    }
     for (id, collection) in &variables.collections {
         validate_id(id)?;
         validate_name(&collection.name)?;
         let mut ids = BTreeSet::new();
-        if collection.modes.is_empty() || collection.modes.len() > 40 {
+        if collection.modes.is_empty() {
             return Err(CoreError::invalid(
-                "A variable collection has from 1 to 40 modes.",
+                "A variable collection has at least one mode.",
             ));
         }
         for mode in &collection.modes {
             validate_id(&mode.id)?;
             if !label(&mode.name) || !ids.insert(mode.id.as_str()) {
                 return Err(CoreError::invalid(
-                    "Modes have unique IDs and names of 1–64 characters.",
+                    "Modes have unique IDs and non-empty names without control characters, commas or equals signs.",
                 ));
             }
         }
@@ -143,11 +136,7 @@ pub fn validate(variables: &Variables) -> Result<()> {
                 _ => {}
             }
         }
-        if variable.scopes.len() > 32
-            || variable
-                .scopes
-                .iter()
-                .any(|scope| bindable_kind(scope) != Some(variable.kind))
+        if variable.scopes.iter().any(|scope| bindable_kind(scope) != Some(variable.kind))
         {
             return Err(CoreError::invalid(
                 "A variable's scopes name properties of its type.",
@@ -156,21 +145,18 @@ pub fn validate(variables: &Variables) -> Result<()> {
     }
     // Aliases must not form a cycle.
     for start in variables.variables.keys() {
-        let mut pending = vec![(start.as_str(), 0usize)];
-        while let Some((current, depth)) = pending.pop() {
-            if depth > MAX_ALIAS_DEPTH {
-                return Err(CoreError::invalid(
-                    "Variable aliases form a cycle or exceed 32 levels.",
-                ));
-            }
+        let mut pending = vec![start.as_str()];
+        let mut visited = BTreeSet::new();
+        while let Some(current) = pending.pop() {
+            if !visited.insert(current) { continue; }
             for value in variables.variables[current].values.values() {
                 if let VariableValue::Alias { alias } = value {
                     if alias == start {
                         return Err(CoreError::invalid(
-                            "Variable aliases form a cycle or exceed 32 levels.",
+                            "Variable aliases must not form a cycle.",
                         ));
                     }
-                    pending.push((alias.as_str(), depth + 1));
+                    pending.push(alias.as_str());
                 }
             }
         }
@@ -179,11 +165,6 @@ pub fn validate(variables: &Variables) -> Result<()> {
 }
 
 pub fn validate_bindings(variables: &Variables, node: &Node) -> Result<()> {
-    if node.bindings.len() > 32 {
-        return Err(CoreError::invalid(
-            "A layer has up to 32 variable bindings.",
-        ));
-    }
     for (property, id) in &node.bindings {
         let Some(kind) = bindable_kind(property) else {
             return Err(CoreError::invalid(
@@ -233,19 +214,26 @@ pub fn resolve_value<'a>(
     id: &str,
     modes: &BTreeMap<String, String>,
 ) -> Option<&'a VariableValue> {
-    let mut current = variables.variables.get(id)?;
-    for _ in 0..=MAX_ALIAS_DEPTH {
+    let mut current_id = id;
+    let mut current = variables.variables.get(current_id)?;
+    let mut visited = BTreeSet::new();
+    loop {
+        if !visited.insert(current_id) {
+            return None;
+        }
         let collection = variables.collections.get(&current.collection_id)?;
         let mode = modes
             .get(&current.collection_id)
             .filter(|mode| current.values.contains_key(*mode))
             .or_else(|| collection.modes.first().map(|mode| &mode.id))?;
         match current.values.get(mode)? {
-            VariableValue::Alias { alias } => current = variables.variables.get(alias)?,
+            VariableValue::Alias { alias } => {
+                current_id = alias;
+                current = variables.variables.get(current_id)?;
+            }
             literal => return Some(literal),
         }
     }
-    None
 }
 
 /// Drop bindings and modes that refer to removed variables, collections or modes. Values stay as resolved.
@@ -327,7 +315,6 @@ fn set(node: &mut Node, property: &str, value: &VariableValue) {
             "text" => node.text = Some(text.clone()),
             "fontFamily"
                 if !text.trim().is_empty()
-                    && text.chars().count() <= 64
                     && !text
                         .chars()
                         .any(|c| c.is_control() || matches!(c, ';' | '{' | '}' | '"' | '\\')) =>
@@ -343,24 +330,24 @@ fn set(node: &mut Node, property: &str, value: &VariableValue) {
         }
         VariableValue::Number(number) => {
             let number = *number;
-            let size = number.clamp(0.01, 1e7);
+            let size = number;
             match property {
                 "width" => node.width = size,
                 "height" => node.height = size,
                 // Opacity variables hold a percentage, as in the reference editor.
                 "opacity" => node.opacity = (number / 100.0).clamp(0.0, 1.0),
                 "cornerRadius" => {
-                    node.corner_radius = number.clamp(0.0, 1e7);
+                    node.corner_radius = number.max(0.0);
                     node.corner_radii = None;
                 }
-                "strokeWidth" => node.stroke_width = number.clamp(0.0, 1000.0),
-                "fontSize" => node.font_size = Some(number.clamp(1.0, 1000.0)),
-                "lineHeight" => node.line_height = Some(number.clamp(0.01, 1000.0)),
-                "letterSpacing" => node.letter_spacing = number.clamp(-1000.0, 1000.0),
-                "paragraphSpacing" => node.paragraph_spacing = number.clamp(0.0, 1000.0),
+                "strokeWidth" => node.stroke_width = number.max(0.0),
+                "fontSize" => node.font_size = Some(number.max(0.01)),
+                "lineHeight" => node.line_height = Some(number.max(0.01)),
+                "letterSpacing" => node.letter_spacing = number,
+                "paragraphSpacing" => node.paragraph_spacing = number.max(0.0),
                 "gap" => {
                     if let Some(layout) = &mut node.layout {
-                        layout.gap = number.clamp(-1e7, 1e7);
+                        layout.gap = number;
                     }
                 }
                 "paddingTop" | "paddingRight" | "paddingBottom" | "paddingLeft" => {

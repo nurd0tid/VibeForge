@@ -42,7 +42,7 @@ export function workspaceSessionToDock(session: ChatSession): AgentSession {
         risk: step.needsApproval ? 'write' : 'read',
         input: step.toolArgs ?? {},
         status: result?.isError ? 'error' : actionStatus(step),
-        output: result?.toolOutput?.slice(0, 4000),
+        output: result?.toolOutput,
         startedAt: message.startedAt ?? new Date(0).toISOString(),
       });
     }

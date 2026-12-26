@@ -25,10 +25,6 @@ const decompress = {
   deflate: createInflate,
   br: createBrotliDecompress,
 };
-const maxConcurrent = 8;
-const maxStateBytes = 4 * 1024 * 1024;
-const maxBodyBytes = 10 * 1024 * 1024;
-const maxSecretBytes = 16 * 1024;
 const mask = '••••••';
 
 function effectivePort(url) {
@@ -37,7 +33,7 @@ function effectivePort(url) {
 
 function fields(value, kind) {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 64) throw new Error(`Use at most 64 ${kind} fields.`);
+  if (!Array.isArray(value)) throw new Error(`Use a list of ${kind} fields.`);
   if (value.some((field) => !field || typeof field.enabled !== 'boolean'
     || typeof field.name !== 'string' || typeof field.value !== 'string')) {
     throw new Error(`Some ${kind} fields are invalid.`);
@@ -55,7 +51,7 @@ function normalizeAuth(auth, resolve) {
   if (auth === undefined || auth === null || auth.type === 'none') return null;
   if (typeof auth !== 'object') throw new Error('Select a supported authorization type.');
   const text = (value, label) => {
-    if (typeof value !== 'string' || value.length > 8192) throw new Error(`The ${label} is invalid.`);
+  if (typeof value !== 'string') throw new Error(`The ${label} is invalid.`);
     const resolved = resolve(value);
     if (controls.test(resolved)) throw new Error(`The ${label} contains control characters.`);
     return resolved;
@@ -83,7 +79,7 @@ function normalizeAuth(auth, resolve) {
 }
 
 function multipartBody(parts, resolve) {
-  if (!Array.isArray(parts) || parts.length > 64) throw new Error('Use at most 64 multipart fields.');
+  if (!Array.isArray(parts)) throw new Error('Use a list of multipart fields.');
   const boundary = `----VibeForgeBoundary${randomUUID().replace(/-/g, '')}`;
   const chunks = [];
   const quote = (value) => value.replace(/["\\\r\n]/g, '_');
@@ -112,7 +108,7 @@ function prepareRequest(input, workspaceOrigin, secrets = new Map()) {
   if (typeof input.id !== 'string' || !requestId.test(input.id)) throw new Error('Invalid request ID.');
   if (!methods.has(input.method)) throw new Error('Select a supported HTTP method.');
   const resolve = (value) => resolveSecrets(value, secrets);
-  if (typeof input.url !== 'string' || input.url.length > 8192) throw new Error('Enter an HTTP or HTTPS URL.');
+  if (typeof input.url !== 'string') throw new Error('Enter an HTTP or HTTPS URL.');
   const rawUrl = resolve(input.url.trim());
   if (controls.test(rawUrl)) throw new Error('Enter an HTTP or HTTPS URL.');
   let url;
@@ -132,20 +128,19 @@ function prepareRequest(input, workspaceOrigin, secrets = new Map()) {
   for (const { name, value } of fields(input.query, 'query')) {
     const key = resolve(name);
     const resolved = resolve(value);
-    if (!key.trim() || controls.test(key) || controls.test(resolved) || key.length > 256 || resolved.length > 8192) {
+    if (!key.trim() || controls.test(key) || controls.test(resolved)) {
       throw new Error('Some enabled query fields are invalid.');
     }
     url.searchParams.append(key, resolved);
   }
   const auth = normalizeAuth(input.auth, resolve);
   if (auth?.query) url.searchParams.append(auth.query[0], auth.query[1]);
-  if (url.href.length > 8192) throw new Error('The full URL exceeds 8 KiB.');
 
   const headers = ['Host', url.host, 'Connection', 'close'];
   const pushHeader = (name, value) => {
     const normalized = name.toLowerCase();
     if (!headerName.test(name) || reservedHeaders.has(normalized) || normalized.startsWith('proxy-')
-      || normalized.startsWith('x-vibeforge-') || value.length > 8192 || controls.test(value)) {
+      || normalized.startsWith('x-vibeforge-') || controls.test(value)) {
       throw new Error(`The header “${name.slice(0, 64)}” is invalid or reserved by the HTTP transport.`);
     }
     try {
@@ -186,7 +181,6 @@ function prepareRequest(input, workspaceOrigin, secrets = new Map()) {
       ({ body, contentType } = multipartBody(input.body.parts, resolve));
     }
     const length = Buffer.byteLength(body);
-    if (length > maxBodyBytes) throw new Error('The request body exceeds 10 MiB.');
     // Multipart needs its own boundary, so a typed multipart Content-Type is replaced.
     if (mode === 'multipart') {
       for (let index = headers.length - 2; index >= 4; index -= 2) {
@@ -198,8 +192,8 @@ function prepareRequest(input, workspaceOrigin, secrets = new Map()) {
   }
   let timeoutMs;
   if (input.timeoutMs !== undefined) {
-    if (!Number.isInteger(input.timeoutMs) || input.timeoutMs < 100 || input.timeoutMs > 300000) {
-      throw new Error('Set a timeout between 100 ms and 300 000 ms.');
+    if (!Number.isSafeInteger(input.timeoutMs) || input.timeoutMs < 1) {
+      throw new Error('A timeout must be a positive number of milliseconds.');
     }
     timeoutMs = input.timeoutMs;
   }
@@ -210,17 +204,15 @@ function prepareRequest(input, workspaceOrigin, secrets = new Map()) {
 
 const socketReservedHeaders = new Set([...reservedHeaders, 'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions', 'sec-websocket-protocol', 'sec-websocket-accept']);
 const subprotocol = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/;
-const maxSockets = 8;
-const maxSocketEvents = 500;
-const maxSocketPreview = 16 * 1024;
-const maxSocketSend = 1024 * 1024;
+const maxSocketEvents = Number.POSITIVE_INFINITY;
+const maxSocketPreview = Number.POSITIVE_INFINITY;
 const socketIdleMs = 60000;
 
 /** Validate a WebSocket connection draft: ws/wss URL, headers, authorization, subprotocols and timeout. */
 function prepareSocket(input, workspaceOrigin, secrets = new Map()) {
   if (typeof input.id !== 'string' || !requestId.test(input.id)) throw new Error('Invalid connection ID.');
   const resolve = (value) => resolveSecrets(value, secrets);
-  if (typeof input.url !== 'string' || input.url.length > 8192) throw new Error('Enter a ws:// or wss:// URL.');
+  if (typeof input.url !== 'string') throw new Error('Enter a ws:// or wss:// URL.');
   const rawUrl = resolve(input.url.trim());
   if (controls.test(rawUrl)) throw new Error('Enter a ws:// or wss:// URL.');
   let url;
@@ -239,12 +231,11 @@ function prepareSocket(input, workspaceOrigin, secrets = new Map()) {
   url.hash = '';
   const auth = normalizeAuth(input.auth, resolve);
   if (auth?.query) url.searchParams.append(auth.query[0], auth.query[1]);
-  if (url.href.length > 8192) throw new Error('The full URL exceeds 8 KiB.');
   const headers = {};
   const push = (name, value) => {
     const normalized = name.toLowerCase();
     if (!headerName.test(name) || socketReservedHeaders.has(normalized) || normalized.startsWith('proxy-')
-      || normalized.startsWith('x-vibeforge-') || value.length > 8192 || controls.test(value)) {
+      || normalized.startsWith('x-vibeforge-') || controls.test(value)) {
       throw new Error(`The header “${name.slice(0, 64)}” is invalid or reserved by the WebSocket handshake.`);
     }
     try {
@@ -258,14 +249,14 @@ function prepareSocket(input, workspaceOrigin, secrets = new Map()) {
   if (auth?.header && !Object.keys(headers).some((name) => name.toLowerCase() === auth.header[0].toLowerCase())) push(auth.header[0], auth.header[1]);
   if (Buffer.byteLength(JSON.stringify(headers)) > 16 * 1024) throw new Error('Request headers exceed 16 KiB.');
   const protocols = input.protocols === undefined ? [] : input.protocols;
-  if (!Array.isArray(protocols) || protocols.length > 16 || protocols.some((item) => typeof item !== 'string' || !subprotocol.test(item))) {
-    throw new Error('Subprotocols are tokens such as graphql-ws, separated by commas (at most 16).');
+  if (!Array.isArray(protocols) || protocols.some((item) => typeof item !== 'string' || !subprotocol.test(item))) {
+    throw new Error('Subprotocols must be valid WebSocket protocol tokens.');
   }
   if (new Set(protocols).size !== protocols.length) throw new Error('Each subprotocol can be listed once.');
   let timeoutMs;
   if (input.timeoutMs !== undefined) {
-    if (!Number.isInteger(input.timeoutMs) || input.timeoutMs < 100 || input.timeoutMs > 300000) {
-      throw new Error('Set a timeout between 100 ms and 300 000 ms.');
+    if (!Number.isSafeInteger(input.timeoutMs) || input.timeoutMs < 1) {
+      throw new Error('A timeout must be a positive number of milliseconds.');
     }
     timeoutMs = input.timeoutMs;
   }
@@ -343,8 +334,7 @@ function redact(result, secrets) {
 
 function readJson(file) {
   try {
-    const text = fs.readFileSync(file, 'utf8');
-    return text.length <= maxStateBytes ? text : null;
+    return fs.readFileSync(file, 'utf8');
   } catch {
     return null;
   }
@@ -415,7 +405,7 @@ function makeSecretStore({ getUserData, safeStorage }) {
 }
 
 function makeApiWorkbench({
-  getWorkspaceOrigin = () => null, timeoutMs = 30000, maxResponseBytes = 1024 * 1024,
+  getWorkspaceOrigin = () => null, timeoutMs = 0, maxResponseBytes = Number.POSITIVE_INFINITY,
   getUserData, safeStorage, chooseSaveFile,
 } = {}) {
   const active = new Map();
@@ -515,9 +505,6 @@ function makeApiWorkbench({
   async function connect(input, owner) {
     if (typeof WebSocket !== 'function') return { error: 'WebSocket connections need a newer VibeForge Desktop.' };
     if (typeof input.id === 'string' && sockets.has(input.id)) return { error: 'This connection is already open.' };
-    if ([...sockets.values()].filter(({ state }) => state !== 'closed').length >= maxSockets) {
-      return { error: `At most ${maxSockets} WebSocket connections can be open at once. Disconnect one first.` };
-    }
     let draft;
     let values;
     try {
@@ -547,7 +534,7 @@ function makeApiWorkbench({
       let settled = false;
       const settle = (result) => { if (!settled) { settled = true; resolve(result); } };
       conn.settle = () => settle({ error: conn.error || `The connection closed with code ${conn.closeCode}${conn.closeReason ? `: ${conn.closeReason}` : ''}.` });
-      conn.connectTimer = setTimeout(() => {
+      if (limit > 0) conn.connectTimer = setTimeout(() => {
         if (conn.state !== 'connecting') return;
         conn.error = 'The WebSocket handshake failed: the server is unreachable or did not accept the upgrade.';
         socketEvent(conn, 'system', 'error', conn.error);
@@ -601,7 +588,6 @@ function makeApiWorkbench({
     }
     const values = new Map([...conn.values, ...extra]);
     const text = resolveSecrets(input.data, values);
-    if (Buffer.byteLength(text) > maxSocketSend) return { error: 'Messages are limited to 1 MiB.' };
     try {
       conn.ws.send(text);
     } catch {
@@ -647,7 +633,7 @@ function makeApiWorkbench({
   function secretRefs(input) {
     if (input.environmentId === undefined || input.environmentId === null) return new Map();
     if (typeof input.environmentId !== 'string' || !requestId.test(input.environmentId) || !Array.isArray(input.secretRefs)
-      || input.secretRefs.length > 200) throw new Error('The active environment is invalid.');
+      ) throw new Error('The active environment is invalid.');
     const refs = input.secretRefs.filter((ref) => ref && typeof ref.name === 'string' && variableName.test(ref.name)
       && typeof ref.id === 'string' && requestId.test(ref.id));
     return secrets.resolve(input.environmentId, refs);
@@ -655,7 +641,6 @@ function makeApiWorkbench({
 
   async function send(input) {
     if (active.has(input.id)) return { error: 'This request is already in progress.' };
-    if (active.size >= maxConcurrent) return { error: `At most ${maxConcurrent} requests can run at once. Cancel one before sending another.` };
     let draft;
     let values;
     try {
@@ -669,7 +654,7 @@ function makeApiWorkbench({
     let timedOut = false;
     const limit = draft.timeoutMs ?? timeoutMs;
     const start = performance.now();
-    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, limit);
+    const timeout = limit > 0 ? setTimeout(() => { timedOut = true; controller.abort(); }, limit) : null;
     try {
       const response = await openResponse(draft, controller.signal);
       const result = await captureResponse(response, maxResponseBytes, draft.method !== 'HEAD' && ![204, 304].includes(response.statusCode));
@@ -683,7 +668,7 @@ function makeApiWorkbench({
       if (/CERT|SSL|TLS/i.test(error.code ?? '')) return { error: 'The server TLS certificate could not be verified.' };
       return { error: 'The server connection or response could not be read.' };
     } finally {
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
       active.delete(input.id);
     }
   }
@@ -714,7 +699,7 @@ function makeApiWorkbench({
       }
       case 'save-state': {
         if (!getUserData) return { error: 'API Workbench storage needs VibeForge Desktop.' };
-        if (typeof input.state !== 'string' || Buffer.byteLength(input.state) > maxStateBytes) return { error: 'The API Workbench data exceeds 4 MiB.' };
+        if (typeof input.state !== 'string') return { error: 'The API Workbench data is invalid.' };
         try {
           JSON.parse(input.state);
           writeAtomic(stateFile(), input.state);
@@ -726,8 +711,8 @@ function makeApiWorkbench({
       case 'set-secret': {
         if (typeof input.environmentId !== 'string' || !requestId.test(input.environmentId)
           || typeof input.variableId !== 'string' || !requestId.test(input.variableId)) return { error: 'The secret variable is invalid.' };
-        if (input.value !== null && (typeof input.value !== 'string' || Buffer.byteLength(input.value) > maxSecretBytes)) {
-          return { error: 'Secret values are limited to 16 KiB.' };
+        if (input.value !== null && typeof input.value !== 'string') {
+          return { error: 'The secret value is invalid.' };
         }
         try {
           secrets.set(input.environmentId, input.variableId, input.value);
@@ -747,7 +732,7 @@ function makeApiWorkbench({
       }
       case 'export-file': {
         if (!chooseSaveFile) return { error: 'Saving files needs VibeForge Desktop.' };
-        if (typeof input.content !== 'string' || Buffer.byteLength(input.content) > maxStateBytes) return { error: 'The export exceeds 4 MiB.' };
+        if (typeof input.content !== 'string') return { error: 'The export content is invalid.' };
         const name = typeof input.defaultName === 'string' ? input.defaultName.replace(/[^\w. -]/g, '_').slice(0, 120) : 'export.json';
         try {
           const chosen = await chooseSaveFile(name || 'export.json');

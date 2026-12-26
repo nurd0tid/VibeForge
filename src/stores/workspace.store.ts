@@ -107,7 +107,6 @@ interface WorkspaceState {
   approvalMode: 'manual' | 'auto';
   contextUsedTokens: number;
   contextLimit: number;
-  isAutoCompactEnabled: boolean;
   isAiPanelOpen: boolean;
   expandedFolders: Record<string, boolean>;
 
@@ -161,7 +160,6 @@ interface WorkspaceState {
   dismissTodoList: () => void;
   setApprovalMode: (mode: 'manual' | 'auto') => void;
   setContextUsage: (used: number, limit: number) => void;
-  setAutoCompactEnabled: (enabled: boolean) => void;
   toggleFolder: (path: string, expanded: boolean) => void;
   collapseAllFolders: () => void;
   setTaskQueue: (tasks: Task[]) => void;
@@ -208,7 +206,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       approvalMode: 'auto',
       contextUsedTokens: 0,
       contextLimit: 128000,
-      isAutoCompactEnabled: false,
       isAiPanelOpen: true,
       expandedFolders: {},
       taskQueue: [],
@@ -594,7 +591,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setContextUsage: (used, limit) => set({ contextUsedTokens: used, contextLimit: limit }),
 
-      setAutoCompactEnabled: (enabled) => set({ isAutoCompactEnabled: enabled }),
 
 
       toggleFolder: (path, expanded) => {
@@ -632,7 +628,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         approvalMode: state.approvalMode,
         contextLimit: state.contextLimit,
         contextUsedTokens: state.contextUsedTokens,
-        isAutoCompactEnabled: state.isAutoCompactEnabled,
         isAiPanelOpen: state.isAiPanelOpen,
         expandedFolders: state.expandedFolders,
         editorSettings: state.editorSettings,

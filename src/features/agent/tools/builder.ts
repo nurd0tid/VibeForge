@@ -25,25 +25,25 @@ type BuilderAgentState = {
   runPreview?: () => void;
 };
 
-const propValue = z.union([z.string().max(4000), z.number(), z.boolean(), z.null()]);
-const literal = z.union([z.string().max(500), z.number(), z.boolean()]);
+const propValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const literal = z.union([z.string(), z.number(), z.boolean()]);
 /** The actions an agent may set; each is one of the Builder's own action types. */
 const agentAction = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('navigate'), page: z.string().max(80).describe('Target page id or page name') }),
+  z.object({ type: z.literal('navigate'), page: z.string().describe('Target page id or page name') }),
   z.object({ type: z.literal('back') }),
   z.object({ type: z.literal('snackBar'), message: literal }),
-  z.object({ type: z.literal('alertDialog'), title: literal, message: literal, dismiss: z.string().min(1).max(40).default('OK') }),
+  z.object({ type: z.literal('alertDialog'), title: literal, message: literal, dismiss: z.string().min(1).default('OK') }),
 ]);
 
-function treeOf(document: BuilderDocument, rootId: string, depth = 0, budget = { left: 200 }): unknown {
+function treeOf(document: BuilderDocument, rootId: string): unknown {
   const widget = document.widgets[rootId];
-  if (!widget || budget.left-- <= 0) return { id: rootId, truncated: true };
+  if (!widget) return { id: rootId, missing: true };
   const def = widgetDef(widget.type);
-  const props = Object.fromEntries(Object.entries(widget.props).filter(([name, value]) => value !== null && def?.props.find((prop) => prop.name === name)?.default !== value).slice(0, 12));
+  const props = Object.fromEntries(Object.entries(widget.props).filter(([name, value]) => value !== null && def?.props.find((prop) => prop.name === name)?.default !== value));
   return {
     id: rootId, type: widget.type, ...(widget.name ? { name: widget.name } : {}), ...(Object.keys(props).length ? { props } : {}),
     ...(widget.actions ? { actions: Object.keys(widget.actions) } : {}),
-    ...(widget.children.length ? { children: depth > 12 ? `${widget.children.length} more levels hidden` : widget.children.map((child) => treeOf(document, child, depth + 1, budget)) } : {}),
+    ...(widget.children.length ? { children: widget.children.map((child) => treeOf(document, child)) } : {}),
   };
 }
 
@@ -87,7 +87,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const readPage: AgentTool<{ pageId?: string }> = {
     name: 'builder_read_page', risk: 'read',
     description: 'Read the widget tree of the page being edited (or pageId): ids, types, names, non-default properties and action triggers.',
-    input: z.object({ pageId: z.string().max(80).optional() }),
+    input: z.object({ pageId: z.string().optional() }),
     run: async ({ pageId }) => {
       const document = documentOrFail();
       const page = pageId ? document.pages.find((candidate) => candidate.id === pageId || candidate.name === pageId) : currentPage(document);
@@ -99,7 +99,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const listTypes: AgentTool<{ category?: string; type?: string }> = {
     name: 'builder_list_widget_types', risk: 'read',
     description: 'List widget types the Builder supports (optionally one category), or the properties of one type with defaults and allowed values.',
-    input: z.object({ category: z.enum(['Layout', 'Base', 'Form', 'Navigation', 'Page', 'Component']).optional(), type: z.string().max(60).optional() }),
+    input: z.object({ category: z.enum(['Layout', 'Base', 'Form', 'Navigation', 'Page', 'Component']).optional(), type: z.string().optional() }),
     run: async ({ category, type }) => {
       if (type) {
         const def = widgetDef(type);
@@ -113,7 +113,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const addWidget: AgentTool<{ widgetType: string; parentId?: string; index?: number; props?: Record<string, PropValue> }> = {
     name: 'builder_add_widget', risk: 'write',
     description: 'Add a widget. Without parentId it goes into the selected widget, or beside it when the selection has no room, as the palette does.',
-    input: z.object({ widgetType: z.string().max(60), parentId: z.string().max(80).optional(), index: z.number().int().min(0).max(5000).optional(), props: z.record(z.string(), propValue).optional() }),
+    input: z.object({ widgetType: z.string(), parentId: z.string().optional(), index: z.number().int().min(0).optional(), props: z.record(z.string(), propValue).optional() }),
     preview: (input) => `Add ${input.widgetType}${input.props ? ` with ${Object.keys(input.props).join(', ')}` : ''}`,
     run: async ({ widgetType, parentId, index, props }) => {
       const document = documentOrFail();
@@ -138,7 +138,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const setProperty: AgentTool<{ id: string; props: Record<string, PropValue> }> = {
     name: 'builder_set_property', risk: 'write',
     description: 'Set one or more properties of a widget (names and values as listed by builder_list_widget_types).',
-    input: z.object({ id: z.string().max(80), props: z.record(z.string(), propValue).refine((value) => Object.keys(value).length > 0, 'Name at least one property.') }),
+    input: z.object({ id: z.string(), props: z.record(z.string(), propValue).refine((value) => Object.keys(value).length > 0, 'Name at least one property.') }),
     preview: (input) => `Set ${Object.entries(input.props).map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(', ')}`,
     run: async ({ id, props }) => {
       const document = documentOrFail();
@@ -154,7 +154,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const setAction: AgentTool<{ id: string; trigger: string; actions: z.infer<typeof agentAction>[] }> = {
     name: 'builder_set_action', risk: 'write',
     description: 'Replace the actions a widget runs on a trigger (for example onTap): navigate to a page, back, snackBar, alertDialog. An empty list removes them.',
-    input: z.object({ id: z.string().max(80), trigger: z.string().max(40), actions: z.array(agentAction).max(20) }),
+    input: z.object({ id: z.string(), trigger: z.string(), actions: z.array(agentAction) }),
     preview: (input) => `${input.trigger}: ${input.actions.map((action) => action.type).join(' → ') || 'no actions'}`,
     run: async ({ id, trigger, actions }) => {
       const document = documentOrFail();
@@ -179,7 +179,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const removeWidget: AgentTool<{ id: string }> = {
     name: 'builder_remove_widget', risk: 'destructive',
     description: 'Remove a widget and its children. Always asks the user first; can be undone.',
-    input: z.object({ id: z.string().max(80) }),
+    input: z.object({ id: z.string() }),
     preview: (input) => { const widget = view()?.document?.widgets[input.id]; return `Remove ${widget?.type ?? 'widget'} ${widget?.name ?? input.id} and its children`; },
     run: async ({ id }) => {
       const document = documentOrFail();
@@ -197,7 +197,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
     input: z.object({}),
     run: async () => {
       const issues = diagnose(documentOrFail());
-      return { output: { issues: issues.slice(0, 50), count: issues.length } };
+      return { output: { issues, count: issues.length } };
     },
   };
 
@@ -222,7 +222,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const importDesign: AgentTool<{ design_id?: string; frame_ids?: string[] }> = {
     name: 'builder_import_design', risk: 'write',
     description: 'Import selected frames from a Design Studio document in this project as editable Builder pages using the same conversion engine as Add pages from Design Studio. Without ids, the first project/recent design that contains importable frames is used; empty documents are skipped.',
-    input: z.object({ design_id: z.string().max(120).optional(), frame_ids: z.array(z.string().max(120)).max(20).optional() }),
+    input: z.object({ design_id: z.string().optional(), frame_ids: z.array(z.string()).optional() }),
     preview: (input) => `Import ${input.frame_ids?.length ? `${input.frame_ids.length} Design Studio frame(s)` : 'Design Studio frames'} into Flutter Builder`,
     run: async ({ design_id, frame_ids }) => {
       const document = documentOrFail();
@@ -284,7 +284,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
   const createFlutterProject: AgentTool<{ name: string; org?: string; platforms?: FlutterPlatform[] }> = {
     name: 'builder_create_flutter_project', risk: 'write',
     description: 'Create a Flutter project with the local Flutter SDK when this Builder has no project yet. The project is opened and attached to the shared Workspace so the next Builder/design/code step can continue without a manual folder dialog.',
-    input: z.object({ name: z.string().trim().min(1).max(80), org: z.string().trim().min(1).max(120).optional(), platforms: z.array(z.enum(['android', 'ios', 'web', 'macos', 'windows', 'linux'])).min(1).max(6).optional() }),
+    input: z.object({ name: z.string().trim().min(1), org: z.string().trim().min(1).optional(), platforms: z.array(z.enum(['android', 'ios', 'web', 'macos', 'windows', 'linux'])).min(1).optional() }),
     preview: ({ name }) => `Create Flutter project ${name}`,
     run: async ({ name, org, platforms }, { signal }) => {
       const created = await flutterRequest<{ path: string | null }>({ action: 'create-project', projectRoot: null, name, org: org ?? 'com.example', platforms: platforms ?? ['android', 'ios', 'web'] }, signal);

@@ -20,10 +20,10 @@ async function ownFolder(root) {
   }
   return at;
 }
-async function readJson(file, limit) {
+async function readJson(file) {
   const info = await fs.lstat(file).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!info) return undefined;
-  if (!info.isFile() || info.size > limit) throw new Error(`${path.basename(file)} cannot be read.`);
+  if (!info.isFile()) throw new Error(`${path.basename(file)} cannot be read.`);
   try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { throw new Error(`${path.basename(file)} is damaged. It was left as it is.`); }
 }
 async function writePrivately(file, value) {

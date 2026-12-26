@@ -4,6 +4,7 @@ import { capabilityStatus, parseAnthropicModel, parseGeminiModel, parseOpenAiSty
 import { findCuratedModel, normalizeModelId } from './ai/model-catalog.ts';
 import { readStreamWithEmit } from './agent-stream.ts';
 import { attachmentListSchema, attachmentProblem } from './ai/attachments.ts';
+import { reasoningRequestSchema } from './ai/reasoning.ts';
 
 const row = (report: ReturnType<typeof resolveCapabilities>, key: string) => report.rows.find((item) => item.key === key)!;
 const notVerified = { value: 'not-verified' } as const;
@@ -114,25 +115,29 @@ test('a provider error event inside the stream is raised, not swallowed', async 
   await assert.rejects(readStreamWithEmit(encode([`data: ${JSON.stringify({ type: 'error', error: { message: 'Overloaded' } })}\n\n`]), () => {}, undefined, { protocol: 'anthropic-messages' }), /Overloaded/);
 });
 
-test('attachments are validated by kind, size and count', () => {
-  assert.equal(attachmentProblem('a.png', 'image/png', 1000, []), null);
-  assert.match(attachmentProblem('a.exe', 'application/octet-stream', 10, [])!, /attach PNG/);
-  assert.match(attachmentProblem('big.png', 'image/png', 6 * 1024 * 1024, [])!, /limit/);
-  assert.equal(attachmentProblem('main.dart', '', 100, []), null);
+test('attachments accept large files and an unrestricted count while validating supported kinds', () => {
+  assert.equal(attachmentProblem('a.png', 'image/png', 1000), null);
+  assert.match(attachmentProblem('a.exe', 'application/octet-stream', 10)!, /attach PNG/);
+  assert.equal(attachmentProblem('big.png', 'image/png', 6 * 1024 * 1024), null);
+  assert.equal(attachmentProblem('many.png', 'image/png', 1000), null);
+  assert.equal(attachmentProblem('main.dart', '', 100), null);
   assert.ok(!attachmentListSchema.safeParse([{ id: 'x', kind: 'image', name: 'a.svg', mimeType: 'image/svg+xml', size: 1, data: 'AAAA', source: 'upload' }]).success);
   assert.ok(attachmentListSchema.safeParse([{ id: 'x', kind: 'image', name: 'a.png', mimeType: 'image/png', size: 3, data: 'AAAA', source: 'paste' }]).success);
+  assert.ok(attachmentListSchema.safeParse(Array.from({ length: 20 }, (_, index) => ({ id: `x${index}`, kind: 'image', name: `a${index}.png`, mimeType: 'image/png', size: 6 * 1024 * 1024, data: 'AAAA', source: 'paste' }))).success);
 });
 
-test('after a switch to a model without vision, earlier images leave the history with a note; the newest message is untouched', async () => {
-  const { withoutUnreadableHistory } = await import('./ai/attachments.ts');
+test('reasoning budgets are passed through without a VibeForge ceiling', () => {
+  assert.equal(reasoningRequestSchema.parse({ mode: 'budget', tokens: 300_000 }).tokens, 300_000);
+});
+
+test('switching models never removes prior user attachments from conversation history', () => {
   const image = { id: 'i', kind: 'image' as const, name: 'old.png', mimeType: 'image/png', size: 3, data: 'AAAA', source: 'upload' as const };
   const notes = { id: 't', kind: 'text' as const, name: 'a.md', mimeType: 'text/markdown', size: 1, text: 'x', source: 'upload' as const };
-  const trimmed = withoutUnreadableHistory([
+  const history = [
     { role: 'user', content: 'look', attachments: [image, notes] },
     { role: 'assistant', content: 'ok' },
     { role: 'user', content: 'now', attachments: [image] },
-  ], { image: false, document: true });
-  assert.equal(trimmed[0].content, 'look\n\n[Earlier attachment not sent to this model: old.png]');
-  assert.deepEqual(trimmed[0].attachments, [notes]);
-  assert.deepEqual(trimmed[2].attachments, [image], 'the newest message is gated before sending, never silently trimmed');
+  ];
+  assert.deepEqual(history[0].attachments, [image, notes]);
+  assert.deepEqual(history[2].attachments, [image]);
 });

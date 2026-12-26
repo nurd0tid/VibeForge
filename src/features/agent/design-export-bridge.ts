@@ -4,7 +4,7 @@ import type { ToolOutcome, ToolRunContext } from "./registry";
 export const designExportImagesInput = z.object({
   pageId: z.string().max(80).optional(),
   frameName: z.string().trim().min(1).max(160).optional(),
-  nodeIds: z.array(z.string().max(80)).max(500).optional(),
+  nodeIds: z.array(z.string().max(80)).optional(),
   root: z.string().trim().max(4096).optional(),
   folder: z.string().trim().min(1).max(240).optional(),
 });

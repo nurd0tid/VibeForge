@@ -57,16 +57,16 @@ export function useWorkspaceChecks(project: string) {
       if (active.current !== controller) return;
       const text = pending;
       pending = '';
-      setOutput((previous) => (previous + text).slice(-262144));
+      setOutput((previous) => previous + text);
       setProblems(Array.from(findings.values()));
     };
     function push(text: string) {
-      pending = (pending + text).slice(-262144);
+      pending += text;
       const lines = (partialLine + text).split(/\r?\n/);
-      partialLine = (lines.pop() ?? '').slice(-8192);
+      partialLine = lines.pop() ?? '';
       for (const line of lines) {
         const problem = parseWorkspaceProblem(line, project);
-        if (problem && findings.size < 500) findings.set(`${problem.file}:${problem.line}:${problem.column}:${problem.message}`, problem);
+        if (problem) findings.set(`${problem.file}:${problem.line}:${problem.column}:${problem.message}`, problem);
       }
       if (flushId === undefined) flushId = requestAnimationFrame(flush);
     }
@@ -113,7 +113,7 @@ export function WorkspaceOutput({ project, checks, channel, query, locked, clear
   const [agentOutput, setAgentOutput] = useState('');
   const display = useRef<HTMLPreElement>(null);
   const seenClear = useRef(clearTick);
-  useEffect(() => channel === 'agent' ? subscribeAgentTerminal(project, (text) => setAgentOutput((previous) => (previous + text.replace(ansi, '')).slice(-262144))) : undefined, [project, channel]);
+  useEffect(() => channel === 'agent' ? subscribeAgentTerminal(project, (text) => setAgentOutput((previous) => previous + text.replace(ansi, ''))) : undefined, [project, channel]);
   useEffect(() => {
     if (seenClear.current === clearTick) return;
     seenClear.current = clearTick;

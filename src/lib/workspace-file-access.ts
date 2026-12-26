@@ -42,7 +42,10 @@ export async function projectRoot(root: unknown): Promise<string> {
 /** Resolves `target` (absolute, or relative to the root) strictly inside the root, following symbolic links. */
 export async function insideProject(root: string, target: unknown): Promise<string> {
   if (typeof target !== 'string' || !target.trim()) throw new FileAccessError('A file path is required.', 400);
-  const full = path.resolve(root, target);
+  // Canonicalize the root first as well as the target. Windows may expose temp
+  // and workspace folders through a junction whose real path has another drive.
+  const canonicalRoot = await projectRoot(root);
+  const full = path.resolve(canonicalRoot, target);
   // The path as written may name the root through a different spelling or link; compare real paths.
   let existing = full;
   const rest: string[] = [];
@@ -58,9 +61,9 @@ export async function insideProject(root: string, target: unknown): Promise<stri
     }
   }
   const real = path.join(existing, ...rest);
-  if (same(real, root)) throw new FileAccessError('The project folder itself cannot be changed here.');
-  const relative = path.relative(root, real);
-  const inside = caseInsensitive ? within(root.toLowerCase(), real.toLowerCase()) : within(root, real);
+  if (same(real, canonicalRoot)) throw new FileAccessError('The project folder itself cannot be changed here.');
+  const relative = path.relative(canonicalRoot, real);
+  const inside = caseInsensitive ? within(canonicalRoot.toLowerCase(), real.toLowerCase()) : within(canonicalRoot, real);
   if (!inside || relative.split(path.sep).includes('..')) throw new FileAccessError('Path is outside the project.');
   return real;
 }

@@ -47,6 +47,31 @@ function treeOf(document: BuilderDocument, rootId: string): unknown {
   };
 }
 
+function createFlutterProjectTool(): AgentTool<{ name: string; org?: string; platforms?: FlutterPlatform[] }> {
+  return {
+    name: 'builder_create_flutter_project', risk: 'write',
+    description: 'Create a Flutter project with the local Flutter SDK when Flutter Builder has no project open. The project is opened and attached to the shared Workspace so the next Builder, design, or code step can continue without a manual folder dialog.',
+    input: z.object({ name: z.string().trim().min(1), org: z.string().trim().min(1).optional(), platforms: z.array(z.enum(['android', 'ios', 'web', 'macos', 'windows', 'linux'])).min(1).optional() }),
+    preview: ({ name }) => `Create Flutter project ${name}`,
+    run: async ({ name, org, platforms }, { signal }) => {
+      const created = await flutterRequest<{ path: string | null }>({ action: 'create-project', projectRoot: null, name, org: org ?? 'com.example', platforms: platforms ?? ['android', 'ios', 'web'] }, signal);
+      if (!created.path) throw new Error('Flutter did not return the created project path.');
+      const projectName = created.path.split(/[\\/]/).filter(Boolean).at(-1) || name;
+      useUiStore.getState().openFolder({ path: created.path, name: projectName });
+      return { output: { created: true, path: created.path, project: projectName, next: 'Continue with builder_import_design or builder_add_widget, then builder_generate_code.' } };
+    },
+  };
+}
+
+/** Available on the Flutter landing screen so a design handoff can create its target project without a manual setup step. */
+export function useBuilderLauncherAgent() {
+  useAgentWorkbench('flutter-builder', {
+    label: 'Flutter Builder',
+    context: () => ({ project: null, app: null, note: 'No Flutter project is open. Create one with the local Flutter SDK, then continue the requested design or code task.' }),
+    tools: [createFlutterProjectTool()],
+  });
+}
+
 function builderTools(state: BuilderAgentState, queryClient: QueryClient): AgentTool[] {
   const key = ['flutter-builder', state.projectPath];
   const view = () => queryClient.getQueryData<BuilderView>(key);
@@ -281,21 +306,7 @@ function builderTools(state: BuilderAgentState, queryClient: QueryClient): Agent
     },
   };
 
-  const createFlutterProject: AgentTool<{ name: string; org?: string; platforms?: FlutterPlatform[] }> = {
-    name: 'builder_create_flutter_project', risk: 'write',
-    description: 'Create a Flutter project with the local Flutter SDK when this Builder has no project yet. The project is opened and attached to the shared Workspace so the next Builder/design/code step can continue without a manual folder dialog.',
-    input: z.object({ name: z.string().trim().min(1), org: z.string().trim().min(1).optional(), platforms: z.array(z.enum(['android', 'ios', 'web', 'macos', 'windows', 'linux'])).min(1).optional() }),
-    preview: ({ name }) => `Create Flutter project ${name}`,
-    run: async ({ name, org, platforms }, { signal }) => {
-      const created = await flutterRequest<{ path: string | null }>({ action: 'create-project', projectRoot: null, name, org: org ?? 'com.example', platforms: platforms ?? ['android', 'ios', 'web'] }, signal);
-      if (!created.path) throw new Error('Flutter did not return the created project path.');
-      const projectName = created.path.split(/[\\/]/).filter(Boolean).at(-1) || name;
-      useUiStore.getState().openFolder({ path: created.path, name: projectName });
-      return { output: { created: true, path: created.path, project: projectName, next: 'Continue with builder_import_design or builder_add_widget, then builder_generate_code.' } };
-    },
-  };
-
-  return [readPage, listTypes, analyze, addWidget, setProperty, setAction, generateCode, importDesign, runPreview, createFlutterProject, removeWidget];
+  return [readPage, listTypes, analyze, addWidget, setProperty, setAction, generateCode, importDesign, runPreview, createFlutterProjectTool(), removeWidget];
 }
 
 export function useBuilderAgent(state: BuilderAgentState) {

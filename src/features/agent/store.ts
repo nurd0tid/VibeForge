@@ -152,7 +152,7 @@ export const useAgentDock = create<DockState>()(persist((set, get) => ({
   version: 1,
   storage: createJSONStorage(() => localStorage),
   // Running flags and pending approvals belong to this window only; a reload ends any turn.
-  // Attachment bytes are not written to storage: after a reload the transcript keeps their names only.
+  // Attachment bytes are stored in the separate IndexedDB payload store, not in localStorage.
   partialize: (state) => ({
     open: state.open, maximized: state.maximized, chatMode: state.chatMode, providerId: state.providerId, model: state.model, activeSessionId: state.activeSessionId, openSessionIds: state.openSessionIds,
     sessions: Object.fromEntries(Object.entries(state.sessions).map(([key, session]) => [key, {

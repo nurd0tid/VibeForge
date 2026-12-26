@@ -141,7 +141,7 @@ function ActionGroup({ actions, workbench, messageRunning }: { actions: ActionEn
   const summary = actions.length === 1
     ? readableToolName(actions[0].tool)
     : `${actions.length} tool actions · ${completed} completed${failed ? ` · ${failed} failed` : ''}`;
-  return <li data-agent-action-group className="min-w-0"><details className="group rounded-xl border border-ws-ink/10 bg-[var(--ws-161616)]">
+  return <li data-agent-action-group className="min-w-0"><details open={actions.some((action) => action.status === 'awaiting')} className="group rounded-xl border border-ws-ink/10 bg-[var(--ws-161616)]">
     <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12px] text-[var(--ws-bdbdbd)] [&::-webkit-details-marker]:hidden">
       {pending ? <LoaderCircle className="size-3 animate-spin" /> : <ChevronRight className="size-3 transition-transform group-open:rotate-90" />}
       <span className="min-w-0 flex-1 truncate">{summary}</span>
@@ -164,7 +164,7 @@ const Message = memo(function Message({ message, actions, sessionKey }: { messag
             {message.attachments.map((item) => <AttachmentPreview key={item.id} attachment={{ ...item, data: item.preview?.split(',')[1] }} />)}
           </ul>
         ) : null}
-        {!message.handoff && <p className="whitespace-pre-wrap break-words">{message.text}</p>}
+        {message.text && <p className="whitespace-pre-wrap break-words">{message.text}</p>}
       </li>
     );
   }
@@ -210,11 +210,16 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
   const setApprovalMode = useWorkspaceStore((state) => state.setApprovalMode);
   const registered = useAgentRegistry((state) => state.workbenches[workbench.id]);
   const globalRegistered = useAgentRegistry((state) => state.workbenches.global);
-  const toolOwner = registered ?? globalRegistered;
+  // Cross-workbench continuations must wait for the destination's own tool
+  // registration. The global tools are a fallback for the Workspace host only;
+  // treating them as ready on every route starts a handoff before Flutter or
+  // Design has mounted and makes the model repeatedly call app_open_workbench.
+  const toolOwner = registered ?? (workbench.id === 'workspace' ? globalRegistered : undefined);
   const toolCount = toolOwner?.tools().length ?? 0;
   const [input, setInput] = useState('');
   const [stopReadySession, setStopReadySession] = useState('');
   const [handoffPrompt, setHandoffPrompt] = useState<{ id: string; prompt: string; from: string; sessionId: string } | null>(null);
+  const [handoffWaitIssue, setHandoffWaitIssue] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const handoffConsumed = useRef('');
@@ -324,7 +329,16 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     if (!prompt) return;
     const id = params.get('agentHandoffId') || crypto.randomUUID();
     const fromId = params.get('agentHandoffFrom') || '';
-    const sessionId = params.get('agentSessionId') || useAgentDock.getState().activeSessionId;
+    const state = useAgentDock.getState();
+    const requestedSessionId = params.get('agentSessionId') || state.activeSessionId;
+    const requestedSession = state.sessions[requestedSessionId];
+    const activeSession = state.sessions[state.activeSessionId];
+    const requestedHasHistory = Boolean(requestedSession?.wire.length || requestedSession?.messages.some((message) => message.role === 'user' && message.text.trim()));
+    const activeHasHistory = Boolean(activeSession?.wire.length || activeSession?.messages.some((message) => message.role === 'user' && message.text.trim()));
+    // The tab selection can change during route navigation. Prefer the explicit
+    // source id when it has history; if it is stale/empty, continue the visible
+    // active conversation instead of handing the model an empty session.
+    const sessionId = requestedHasHistory || !activeHasHistory ? requestedSessionId : state.activeSessionId;
     const from = workbenchRoutes.find((entry) => entry.id === fromId)?.label ?? 'another workbench';
     // Keep the one shared conversation selected after navigation. The session id
     // is also passed directly to runAgent so route hydration cannot switch it.
@@ -339,6 +353,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     // document. Wait for document-scoped design tools before consuming a handoff.
     if (workbenchId === 'design' && toolCount <= 1) return;
     handoffConsumed.current = handoffPrompt.id;
+    setHandoffWaitIssue('');
     window.history.replaceState(null, '', workbenchRoute);
     const timer = window.setTimeout(() => {
       void runAgent({
@@ -348,6 +363,21 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [handoffPrompt, chosenId, running, draft.busy, toolCount, workbenchId, workbenchLabel, workbenchRoute, effectiveModel, chatMode, approvalMode]);
+  useEffect(() => {
+    if (!handoffPrompt || handoffConsumed.current === handoffPrompt.id) return;
+    const id = handoffPrompt.id;
+    const timer = window.setTimeout(() => {
+      if (handoffConsumed.current === id || useAgentDock.getState().running[handoffPrompt.sessionId]) return;
+      setHandoffWaitIssue(!chosenId
+        ? 'Belum ada provider AI yang siap. Pilih provider; prompt dan sesi tetap tersimpan.'
+        : workbenchId === 'design' && toolCount <= 1
+          ? 'Alat Design Studio belum selesai dimuat. Prompt dan sesi tetap tersimpan; coba lagi setelah dokumen siap.'
+          : toolCount === 0
+            ? `Alat ${workbenchLabel} belum tersedia. Prompt dan sesi tetap tersimpan; coba lagi setelah workbench siap.`
+            : 'Agent belum melanjutkan. Prompt dan sesi tetap tersimpan; kirim pesan lagi untuk mencoba kembali.');
+    }, 30_000);
+    return () => window.clearTimeout(timer);
+  }, [handoffPrompt, chosenId, workbenchId, workbenchLabel, toolCount]);
 
   return (
     <aside aria-label="AI agent secondary side bar" data-vscode-secondary-sidebar data-agent-dock={workbench.id} data-agent-maximized={maximized ? '' : undefined}
@@ -470,6 +500,7 @@ function DockPanel({ workbench }: { workbench: WorkbenchRoute }) {
                 </li>
               )}
               {messages.map((message) => <Message key={message.id} message={message} sessionKey={activeSessionId} actions={actionsByMessage.get(message.id) ?? EMPTY_ACTIONS} />)}
+              {handoffWaitIssue && <li role="alert" data-agent-handoff-issue className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-[13px] leading-5 text-amber-100">{handoffWaitIssue}</li>}
             </ol>
             <form onSubmit={submit} className="border-t border-ws-ink/[0.06] bg-[var(--ws-181818)] p-3" {...attachmentInputHandlers(draft)}>
               <AttachmentList draft={draft} gate={{ ...gate, onConsent: () => setMediaConsent(chosenId, true) }} />

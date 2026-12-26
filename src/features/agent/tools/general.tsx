@@ -59,7 +59,7 @@ export function GlobalAgent() {
     name: 'app_open_workbench', risk: 'read',
     description: workbenchOpenToolDescription,
     input: z.object({ workbench: z.preprocess((value) => typeof value === 'string' ? normalizeWorkbenchId(value) : value, z.enum(workbenchRoutes.map((entry) => entry.id) as [string, ...string[]])), instruction: z.string().trim().optional() }),
-    run: async ({ workbench, instruction }) => {
+    run: async ({ workbench, instruction }, { sessionId }) => {
       const entry = workbenchRoutes.find((candidate) => candidate.id === workbench)!;
       const handoff = nextWorkbenchHandoff(window.location.pathname, workbench);
       if (!handoff.ok) {
@@ -74,7 +74,7 @@ export function GlobalAgent() {
         params.set('agentPrompt', instruction);
         params.set('agentHandoffId', crypto.randomUUID());
         params.set('agentHandoffFrom', workbenchFor(window.location.pathname)?.id ?? '');
-        params.set('agentSessionId', useAgentDock.getState().activeSessionId);
+        params.set('agentSessionId', sessionId || useAgentDock.getState().activeSessionId);
       }
       const query = params.size ? `?${params.toString()}` : '';
       // Keep the shared AgentDock mounted while changing workbenches. Its session

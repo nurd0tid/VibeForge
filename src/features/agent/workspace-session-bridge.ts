@@ -21,6 +21,15 @@ function actionStatus(step: AgentStep): ActionEntry['status'] {
 export function workspaceSessionToDock(session: ChatSession): AgentSession {
   const firstUser = session.messages.find((message) => message.role === 'user');
   const title = firstUser && isPlaceholderSessionTitle(session.title) ? sessionTitleForPrompt(session.title, firstUser.content) : session.title;
+  const attachmentsForDock = (message: AiMessage) => message.attachments?.map((attachment) => ({
+    id: attachment.id,
+    kind: attachment.kind,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    size: attachment.size,
+    source: attachment.source ?? 'upload' as const,
+    ...(attachment.thumbnail ? { preview: attachment.thumbnail } : {}),
+  }));
   const messages: DockMessage[] = session.messages.map((message, index) => ({
     id: message.id ?? stableId(session.id, index),
     role: message.role === 'user' ? 'user' : 'assistant',
@@ -28,6 +37,7 @@ export function workspaceSessionToDock(session: ChatSession): AgentSession {
     status: message.status === 'running' ? 'running' : message.status === 'stopped' ? 'stopped' : message.status === 'failed' ? 'error' : 'done',
     model: message.model,
     handoff: message.handoff,
+    ...(message.attachments?.length ? { attachments: attachmentsForDock(message) } : {}),
   }));
   const actions: ActionEntry[] = [];
   for (const [messageIndex, message] of session.messages.entries()) {
@@ -49,8 +59,23 @@ export function workspaceSessionToDock(session: ChatSession): AgentSession {
   }
   const wire: KeptMessage[] = session.messages
     .filter((message): message is AiMessage & { role: 'user' | 'assistant' } => message.role === 'user' || message.role === 'assistant')
-    .map((message) => ({ role: message.role, content: message.content ?? '' }));
+    .map((message) => ({
+      role: message.role,
+      content: message.content ?? '',
+      ...(message.attachments?.length ? { attachments: attachmentsForDock(message)?.map(({ preview: _preview, ...attachment }) => attachment) } : {}),
+    }));
   return { messages, actions, wire, title, ...(firstUser && isPlaceholderSessionTitle(session.title) ? { titleSource: 'auto' as const } : {}) };
+}
+
+/**
+ * Workspace keeps a legacy transcript mirror that can hydrate after AgentDock.
+ * AgentDock is the canonical store; the legacy transcript cannot represent the
+ * full provider wire history, so any populated shared session must win over it.
+ */
+export function mergeWorkspaceSessionIntoDock(existing: AgentSession | undefined, incoming: AgentSession): AgentSession {
+  if (!existing) return incoming;
+  const hasSharedHistory = existing.messages.some((message) => message.text.trim()) || existing.wire.length > 0 || existing.actions.length > 0;
+  return hasSharedHistory ? existing : incoming;
 }
 
 /** Convert a shared AgentDock session back into the rich Workspace transcript. */

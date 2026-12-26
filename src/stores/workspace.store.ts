@@ -46,7 +46,7 @@ export function resolveEditorSettings(settings: { user: Partial<EditorSettings>;
 }
 
 /** What the transcript keeps of an attached file: its name, type and (for images) a small thumbnail, never its bytes. */
-export type AiAttachmentMeta = { id: string; name: string; mimeType: string; kind: 'image' | 'document' | 'text'; size: number; thumbnail?: string };
+export type AiAttachmentMeta = { id: string; name: string; mimeType: string; kind: 'image' | 'document' | 'text'; size: number; thumbnail?: string; source?: 'upload' | 'drop' | 'paste' | 'screenshot' | 'design' };
 
 export interface AgentStep {
   type: 'thought' | 'tool_call' | 'tool_result' | 'content';

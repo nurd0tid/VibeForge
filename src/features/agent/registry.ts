@@ -15,7 +15,7 @@ export type ToolOutcome = {
 };
 
 /** `providerId` is the model provider that receives what the tool returns. */
-export type ToolRunContext = { signal: AbortSignal; providerId?: string };
+export type ToolRunContext = { signal: AbortSignal; providerId?: string; sessionId?: string };
 
 /** A workbench tool: a typed, validated command with a risk level. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

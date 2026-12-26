@@ -82,7 +82,7 @@ import { useTheme } from 'next-themes';
 import { onAppCommand, takeQueuedCommand, WORKSPACE_COMMANDS } from '@/lib/app-commands';
 import { MarkdownOpenContext } from '@/components/common/markdown';
 import { useAgentDock } from '@/features/agent/store';
-import { dockSessionToWorkspace, workspaceSessionToDock, workspaceTranscriptToDock } from '@/features/agent/workspace-session-bridge';
+import { dockSessionToWorkspace, mergeWorkspaceSessionIntoDock, workspaceSessionToDock, workspaceTranscriptToDock } from '@/features/agent/workspace-session-bridge';
 import { visibleAgentSessionIds } from '@/features/agent/session-visibility';
 
 const MonacoEditor = dynamic(
@@ -380,12 +380,13 @@ export default function WorkspacePage() {
       // populated shared AgentDock session with a stale fallback transcript.
       const active = workspaceState.chatSessions.find((session) => session.id === id);
       if (!active) return;
-      const activeDock = workspaceSessionToDock(active);
       const sessions = { ...dockState.sessions };
       for (const session of workspaceState.chatSessions) {
-        if (!sessions[session.id] || session.id === id) sessions[session.id] = workspaceSessionToDock(session);
+        const incoming = workspaceSessionToDock(session);
+        if (!sessions[session.id] || session.id === id) {
+          sessions[session.id] = mergeWorkspaceSessionIntoDock(sessions[session.id], incoming);
+        }
       }
-      sessions[id] = activeDock;
       synchronizing = true;
       const openSessionIds = [...new Set([...dockState.openSessionIds.filter((sessionId) => sessions[sessionId]), id])];
       useAgentDock.setState({ sessions, openSessionIds, activeSessionId: id });

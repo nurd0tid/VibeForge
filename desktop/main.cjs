@@ -16,7 +16,8 @@ const { makeServerSecretKey } = require('./server-secret-key.cjs');
 const { makeFlutterWebPreview, partition: flutterPreviewPartition } = require('./flutter-web-preview.cjs');
 const { workspaceGuestUrl } = require('./workspace-browser-url.cjs');
 
-let port = 3456;
+let port = Number(process.env.VIBEFORGE_E2E_PORT || 3456);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) port = 3456;
 
 function pageUrl(pathname) {
   return `http://127.0.0.1:${port}${pathname}`;

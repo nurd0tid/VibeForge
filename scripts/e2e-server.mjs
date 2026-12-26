@@ -1,6 +1,6 @@
 // Starts the development server for end-to-end tests with every external store pointed away from the owner's data:
 // no NocoDB connection, and provider, connection, MCP, settings and local data files in a throwaway folder.
-// Usage: node scripts/e2e-server.mjs [data-dir]   (port 3456, the port scripts/electron-cdp.mjs drives)
+// Usage: VIBEFORGE_E2E_PORT=3457 node scripts/e2e-server.mjs [data-dir]
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -9,6 +9,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const root = path.resolve(import.meta.dirname, '..');
+const port = Number(process.env.VIBEFORGE_E2E_PORT || 3456);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('VIBEFORGE_E2E_PORT must be an integer between 1024 and 65535.');
 const dataDir = path.resolve(process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'vibeforge-e2e-data-')));
 fs.mkdirSync(dataDir, { recursive: true });
 const envFile = path.join(dataDir, '.env.local');
@@ -40,7 +42,7 @@ const windows = process.platform === 'win32';
 // Windows exposes pnpm through a command shim. Run the installed Next CLI with Node to avoid a shell.
 const command = windows ? process.execPath : 'pnpm';
 const args = windows ? [createRequire(import.meta.url).resolve('next/dist/bin/next')] : ['exec', 'next'];
-const server = spawn(command, [...args, 'dev', '-H', '127.0.0.1', '-p', '3456'], { cwd: root, env, stdio: 'inherit' });
+const server = spawn(command, [...args, 'dev', '-H', '127.0.0.1', '-p', String(port)], { cwd: root, env, stdio: 'inherit' });
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
   if (windows && server.pid && server.exitCode === null) {
     // Next forks a worker that owns the listening socket.

@@ -53,7 +53,7 @@ import { CodeProblems, OpenSource } from '@/features/flutter-builder/CodeLinks';
 import { GitExportDialog } from '@/features/flutter-builder/GitExportDialog';
 import { TestsPanel, type Recording } from '@/features/flutter-builder/TestsPanel';
 import { pageAfter, recordStep } from '@/lib/flutter-builder/app-tests';
-import { useBuilderAgent } from '@/features/agent/tools/builder';
+import { useBuilderAgent, useBuilderLauncherAgent } from '@/features/agent/tools/builder';
 import { stateManagementLabels } from '@/lib/flutter-builder/state-management';
 
 const subscribe = () => () => {};
@@ -957,6 +957,11 @@ function FlutterLauncher({ onSetup }: { onSetup: () => void }) {
 }
 const platformLabels: Record<FlutterPlatform, string> = { android: 'Android', ios: 'iOS', web: 'Web', macos: 'macOS', windows: 'Windows', linux: 'Linux' };
 
+function FlutterBuilderLauncherAgent() {
+  useBuilderLauncherAgent();
+  return null;
+}
+
 /** One Flutter destination: visual building, the real Flutter Web runtime, and SDK/device management. */
 function FlutterStudio() {
   const bridge = useSyncExternalStore(subscribe, available, serverSnapshot);
@@ -995,15 +1000,19 @@ function FlutterStudio() {
   }
   if (!bridge) {
     return (
-      <section className="grid min-h-0 flex-1 place-content-center gap-3 p-6 text-center">
-        <h1 className="text-lg font-semibold">Flutter Builder</h1>
-        <p className="text-sm text-muted-foreground">Open the Flutter Builder in VibeForge Desktop.</p>
-      </section>
+      <>
+        <FlutterBuilderLauncherAgent />
+        <section className="grid min-h-0 flex-1 place-content-center gap-3 p-6 text-center">
+          <h1 className="text-lg font-semibold">Flutter Builder</h1>
+          <p className="text-sm text-muted-foreground">Open the Flutter Builder in VibeForge Desktop.</p>
+        </section>
+      </>
     );
   }
   const surfaceIcons: Record<Surface, typeof Blocks> = { build: Blocks, web: Eye, devices: Smartphone };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {!folder && <FlutterBuilderLauncherAgent />}
       <header className="@container/header flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card px-2">
         {folder && <Button variant="ghost" size="icon-sm" type="button" aria-label="Show app navigation" title="Show app navigation" onClick={() => setAppNavigationOpen(true)}><Menu className="size-4" /></Button>}
         <Blocks className="mx-1 size-4 shrink-0 text-primary" aria-hidden />

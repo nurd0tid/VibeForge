@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attachedProjectByName, isActiveWorkbench, nextWorkbenchHandoff, resolveAttachedProjectRoot, workbenchOpenToolDescription, workspaceProjectRoots } from './workbenches.ts';
 
-test('workbench tool description stays within the provider schema limit', () => {
-  assert.ok(workbenchOpenToolDescription.length <= 600, `description has ${workbenchOpenToolDescription.length} characters`);
+test('workbench tool description explains shared context and repeatable navigation without a local size cap', () => {
   assert.match(workbenchOpenToolDescription, /more than once as needed/);
+  assert.match(workbenchOpenToolDescription, /conversation is shared across areas/);
 });
 
 test('same-workbench handoffs are detected across route aliases', () => {

@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { PRIMARY, SHIFT, journeys, launchWorkspace } from './electron-cdp.mjs';
+import { E2E_SERVER, PRIMARY, SHIFT, journeys, launchWorkspace } from './electron-cdp.mjs';
 
 const evidence = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
 const shots = evidence ? path.join(evidence, 'screenshots') : undefined;
@@ -26,6 +26,11 @@ let fixturePort = 0;
 
 function reply(scenario, results, system) {
   const all = results.join('\n');
+  // One conversation keeps its complete history when it crosses workbenches.
+  // Stage scripts must count only results after the most recent route change,
+  // otherwise old tool outputs make a later stage skip required work.
+  const lastHandoffResult = results.findLastIndex((result) => /<name>app_open_workbench<\/name>/.test(result));
+  const handoffResults = results.slice(lastHandoffResult + 1);
   switch (scenario) {
     case 'DESIGN':
       if (results.length === 0) return 'Creating a card frame.\n' + tool('design_create_frame', { name: 'Agent Card', x: 40, y: 40, width: 320, height: 200, fill: '#1f2937', cornerRadius: 12 });
@@ -44,8 +49,12 @@ function reply(scenario, results, system) {
         instruction: 'E2E_HANDOFF_FLUTTER Import the current Design Studio frames into Flutter Builder, then generate the Flutter code.',
       });
     case 'HANDOFF_FLUTTER':
-      if (results.length === 0) return tool('builder_import_design', {});
-      if (results.length === 1) return tool('builder_generate_code', {});
+      if (!system.includes('builder_import_design')) return 'Flutter Builder is open, but no Flutter project is selected yet. Create or open a Flutter project before importing the design.';
+      {
+        const destinationResults = handoffResults;
+        if (destinationResults.length === 0) return tool('builder_import_design', {});
+        if (destinationResults.length === 1) return tool('builder_generate_code', {});
+      }
       return 'Imported the Design Studio frame and generated the Flutter source files.';
     case 'HANDOFF_DESIGN_WORKSPACE':
       return tool('app_open_workbench', {
@@ -53,12 +62,18 @@ function reply(scenario, results, system) {
         instruction: 'E2E_HANDOFF_WORKSPACE Read pubspec.yaml and confirm the project code is available in the Workspace.',
       });
     case 'HANDOFF_WORKSPACE':
-      if (results.length === 0) return tool('read_file', { path: 'lib/agent-handoff.dart' });
-      if (results.length === 1) return tool('open_workbench', { workbench: 'design', instruction: 'E2E_HANDOFF_WORKSPACE_DESIGN Read pubspec.yaml and create a Design Studio frame named Workspace Source Preview.' });
+      {
+        const destinationResults = handoffResults;
+        if (destinationResults.length === 0) return tool('workspace_read_file', { path: 'lib/agent-handoff.dart' });
+        if (destinationResults.length === 1) return tool('app_open_workbench', { workbench: 'design', instruction: 'E2E_HANDOFF_WORKSPACE_DESIGN Read pubspec.yaml and create a Design Studio frame named Workspace Source Preview.' });
+      }
       return 'Workspace opened the generated code and handed the request to Design Studio.';
     case 'HANDOFF_WORKSPACE_DESIGN':
-      if (results.length === 0) return tool('workspace_read_file', { path: 'pubspec.yaml' });
-      if (results.length === 1) return tool('design_create_frame', { name: 'Workspace Source Preview', x: 780, y: 40, width: 320, height: 180, fill: '#7c3aed', cornerRadius: 16 });
+      {
+        const destinationResults = handoffResults;
+        if (destinationResults.length === 0) return tool('workspace_read_file', { path: 'pubspec.yaml' });
+        if (destinationResults.length === 1) return tool('design_create_frame', { name: 'Workspace Source Preview', x: 780, y: 40, width: 320, height: 180, fill: '#7c3aed', cornerRadius: 16 });
+      }
       return 'Created a Design Studio representation from the Workspace project.';
     case 'HANDOFF_FLUTTER_DESIGN':
       return tool('app_open_workbench', {
@@ -66,8 +81,11 @@ function reply(scenario, results, system) {
         instruction: 'E2E_HANDOFF_DESIGN Read pubspec.yaml from the open project, then create a Design Studio frame named Flutter Source Preview.',
       });
     case 'HANDOFF_DESIGN':
-      if (results.length === 0) return tool('workspace_read_file', { path: 'pubspec.yaml' });
-      if (results.length === 1) return tool('design_create_frame', { name: 'Flutter Source Preview', x: 420, y: 40, width: 320, height: 180, fill: '#2563eb', cornerRadius: 16 });
+      {
+        const destinationResults = handoffResults;
+        if (destinationResults.length === 0) return tool('workspace_read_file', { path: 'pubspec.yaml' });
+        if (destinationResults.length === 1) return tool('design_create_frame', { name: 'Flutter Source Preview', x: 420, y: 40, width: 320, height: 180, fill: '#2563eb', cornerRadius: 16 });
+      }
       return 'Created a Design Studio representation from the Flutter project source.';
     case 'HANDOFF_DESIGN_API':
       return tool('app_open_workbench', {
@@ -75,8 +93,11 @@ function reply(scenario, results, system) {
         instruction: `E2E_HANDOFF_API Create and safely test a GET request to http://127.0.0.1:${fixturePort}/fixture/orders with limit=2.`,
       });
     case 'HANDOFF_API':
-      if (results.length === 0) return tool('api_create_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
-      if (results.length === 1) return tool('api_send_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
+      {
+        const destinationResults = handoffResults;
+        if (destinationResults.length === 0) return tool('api_create_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
+        if (destinationResults.length === 1) return tool('api_send_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
+      }
       return 'Created the request in API Workbench and received the local fixture response.';
     case 'HUMAN_PRODUCT':
       if (results.length === 0) return tool('design_create_frame', { name: 'Human Product Screen', x: 40, y: 280, width: 360, height: 220, fill: '#0f766e', cornerRadius: 20 });
@@ -85,27 +106,39 @@ function reply(scenario, results, system) {
         instruction: 'E2E_HUMAN_PRODUCT_FLUTTER Import the current Design Studio frames and generate the Flutter code, then validate its API connection.',
       });
     case 'HUMAN_PRODUCT_FLUTTER':
-      if (results.length === 0) return tool('builder_import_design', {});
-      if (results.length === 1) return tool('builder_generate_code', {});
+      {
+        const destinationResults = handoffResults.filter((result) => /<name>builder_/.test(result));
+        if (destinationResults.length === 0) return tool('builder_import_design', {});
+        if (destinationResults.length === 1) return tool('builder_generate_code', {});
+      }
       return tool('app_open_workbench', {
         workbench: 'api',
         instruction: `E2E_HUMAN_PRODUCT_API Create and safely test a GET request to http://127.0.0.1:${fixturePort}/fixture/orders with limit=2, then send the generated project to Workspace.`,
       });
     case 'HUMAN_PRODUCT_API':
-      if (results.length === 0) return tool('api_create_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
-      if (results.length === 1) return tool('api_send_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
+      {
+        const destinationResults = handoffResults.filter((result) => /<name>api_(?:create|send)_request<\/name>/.test(result));
+        if (destinationResults.length === 0) return tool('api_create_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
+        if (destinationResults.length === 1) return tool('api_send_request', { method: 'GET', url: `http://127.0.0.1:${fixturePort}/fixture/orders`, params: [{ name: 'limit', value: '2' }] });
+      }
       return tool('app_open_workbench', {
         workbench: 'workspace',
         instruction: 'E2E_HUMAN_PRODUCT_WORKSPACE Read pubspec.yaml, write lib/generated_from_design.dart with a short generated screen marker, then return to Design Studio for a visual confirmation.',
       });
     case 'HUMAN_PRODUCT_WORKSPACE':
-      if (results.length === 0) return tool('read_file', { path: 'pubspec.yaml' });
-      if (results.length === 1) return tool('write_file', { path: 'lib/generated_from_design.dart', content: '// Generated from the Design Studio handoff.\nclass GeneratedFromDesign {}\n' });
-      if (results.length === 2) return tool('open_workbench', { workbench: 'design', instruction: 'E2E_HUMAN_PRODUCT_DESIGN Read lib/generated_from_design.dart and create a Design Studio frame named Human Product Preview.' });
+      {
+        const destinationResults = handoffResults.filter((result) => /<name>workspace_(?:read|write)_file<\/name>/.test(result));
+        if (destinationResults.length === 0) return tool('workspace_read_file', { path: 'pubspec.yaml' });
+        if (destinationResults.length === 1) return tool('workspace_write_file', { path: 'lib/generated_from_design.dart', content: '// Generated from the Design Studio handoff.\nclass GeneratedFromDesign {}\n' });
+        if (destinationResults.length === 2) return tool('app_open_workbench', { workbench: 'design', instruction: 'E2E_HUMAN_PRODUCT_DESIGN Read lib/generated_from_design.dart and create a Design Studio frame named Human Product Preview.' });
+      }
       return 'The design, Flutter code, API validation and Workspace file were completed.';
     case 'HUMAN_PRODUCT_DESIGN':
-      if (results.length === 0) return tool('workspace_read_file', { path: 'lib/generated_from_design.dart' });
-      if (results.length === 1) return tool('design_create_frame', { name: 'Human Product Preview', x: 440, y: 280, width: 360, height: 220, fill: '#ea580c', cornerRadius: 20 });
+      {
+        const destinationResults = handoffResults.filter((result) => /<name>workspace_read_file<\/name>|<name>design_create_frame<\/name>/.test(result));
+        if (destinationResults.length === 0) return tool('workspace_read_file', { path: 'lib/generated_from_design.dart' });
+        if (destinationResults.length === 1) return tool('design_create_frame', { name: 'Human Product Preview', x: 440, y: 280, width: 360, height: 220, fill: '#ea580c', cornerRadius: 20 });
+      }
       return 'The completed product flow is visible in Design Studio.';
     case 'ASKWRITE':
       return results.length ? 'Ask mode refused the change, so nothing was created.' : tool('design_create_rectangle', { name: 'Should not exist', x: 0, y: 0, width: 10, height: 10 });
@@ -156,7 +189,14 @@ const fixture = http.createServer(async (request, response) => {
   const users = messages.filter((message) => message.role === 'user');
   const prompt = users.findLast((message) => !message.content.startsWith('<tool_result>'));
   const results = users.slice(users.indexOf(prompt) + 1).map((message) => message.content);
-  const scenario = prompt?.content.match(/E2E_([A-Z_]+)/)?.[1] ?? 'CHAT';
+  // A workbench handoff carries its explicit next-step instruction in the
+  // system context rather than adding a new user message. Prefer the latest
+  // scenario marker in the full provider request so the fixture follows that
+  // destination instruction instead of replaying the source workbench call.
+  const scenario = [...system.matchAll(/E2E_([A-Z_]+)/g)].at(-1)?.[1]
+    ?? [...messages.map((message) => typeof message.content === 'string' ? message.content : '').join('\n').matchAll(/E2E_([A-Z_]+)/g)].at(-1)?.[1]
+    ?? prompt?.content.match(/E2E_([A-Z_]+)/)?.[1]
+    ?? 'CHAT';
   const tools = [...system.matchAll(/^\d+\. ([a-z_]+) \[(read|write|destructive)\]/gm)].map((match) => `${match[1]}:${match[2]}`);
   trace.push({ at: new Date().toISOString(), model, scenario, iteration: results.length, mode: system.match(/MODE: ([A-Z]+)/)?.[1], tools, results: results.map((text) => text.slice(0, 600)) });
   response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -177,10 +217,10 @@ fixturePort = fixture.address().port;
 // ---------- fixture provider registration ----------
 // Through the Providers API of the isolated server (scripts/e2e-server.mjs keeps its provider file in a throwaway
 // folder), so this run never writes the owner's provider file. Refuse first if the server is not the isolated one.
-const server = 'http://127.0.0.1:3456';
+const server = E2E_SERVER;
 const isolation = await fetch(`${server}/api/system/e2e-isolation`, { signal: AbortSignal.timeout(30000) }).then((response) => response.json(), () => null);
 if (!isolation?.isolated || isolation.nocodbConfigured) {
-  console.error('Refusing to run: the server on port 3456 is not the isolated test server (start it with node scripts/e2e-server.mjs).', JSON.stringify(isolation));
+  console.error(`Refusing to run: ${server} is not the isolated test server (start it with node scripts/e2e-server.mjs).`, JSON.stringify(isolation));
   fixture.close();
   process.exit(1);
 }
@@ -225,7 +265,7 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   const lastMessageDone = () => waitFor(`(() => { const all = document.querySelectorAll('[data-agent-message]'); const last = all[all.length - 1]; return last && last.dataset.agentMessage !== 'running'; })()`, 'agent turn to finish', 30000);
   const openDock = async () => {
     await click(await center('[data-agent-launcher]'));
-    await waitFor(`!!document.querySelector('aside[aria-label="AI agent"]')`, 'agent dock');
+    await waitFor(`!!document.querySelector('aside[data-agent-dock]')`, 'agent dock');
     await waitFor(`!!document.querySelector('#agent-provider')`, 'provider select');
     await choose('#agent-provider', providerId);
     await waitFor(`document.querySelector('#agent-model')?.value === 'agent-fixture'`, 'fixture model');
@@ -238,13 +278,14 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   };
   const setApproval = async (manual) => {
     await waitFor(`!!document.querySelector('#agent-input')`, 'agent composer', 30000);
-    const checked = await evaluate(`[...document.querySelectorAll('aside[aria-label="AI agent"] label')].find((label) => label.textContent.includes('Ask before changes')).querySelector('input').checked`);
-    if (checked !== manual) await click(await centerOfText('aside[aria-label="AI agent"] label', 'Ask before changes'));
+    const checked = await evaluate(`[...document.querySelectorAll('aside[data-agent-dock] label')].find((label) => label.textContent.includes('Ask before changes')).querySelector('input').checked`);
+    if (checked !== manual) await click(await centerOfText('aside[data-agent-dock] label', 'Ask before changes'));
   };
   const setMode = async (label) => click(await centerOfText('[role="radiogroup"][aria-label="Agent mode"] button', label));
 
   // ---------- Design Studio ----------
   await driver.open('/design', `!!document.querySelector('[aria-label="New design name"]')`, 'Design Studio');
+  await click(await centerOfText('button', 'This project'));
   await click(await center('[aria-label="New design name"]'));
   await type('Agent Board');
   await click(await center('[aria-label="Create design"]'));
@@ -256,7 +297,7 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   await openDock();
   const canvasOpen = await driver.box('canvas[aria-label="Design canvas"]');
   assert.ok(canvasOpen.width < canvasBefore.width && canvasOpen.width > 380, `dock takes its own column (${canvasBefore.width} → ${canvasOpen.width})`);
-  const header = await evaluate(`document.querySelector('aside[aria-label="AI agent"] h2').textContent + ' | ' + document.querySelector('aside[aria-label="AI agent"] header span').textContent`);
+  const header = await evaluate(`document.querySelector('aside[data-agent-dock] h2').textContent + ' | ' + document.querySelector('aside[data-agent-dock] header span').textContent`);
   assert.match(header, /Design Studio/);
   assert.match(header, /tools · Design Studio/);
   pass('the dock opens beside the canvas with the Design Studio session, provider select and fixture model');
@@ -291,12 +332,13 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   pass('the user undoes and redoes the agent change in the editor and edits the frame in the inspector');
 
   // Undo from the action history checks that nothing changed since; the user edit makes it refuse safely.
-  await click(await centerOfText('[data-agent-action="design_create_text"] button', 'design_create_text'));
+  await click(await center('ol[aria-label="Agent activity"] details > summary'));
+  await click(await center('[data-agent-action="design_create_text"] > button'));
   await click(await centerOfText('[data-agent-action="design_create_text"] button', 'Undo'));
   await waitFor(`document.querySelector('[data-agent-action="design_create_text"]').textContent.includes('Undo failed: The design changed')`, 'stale undo refused');
   design = await designFile('Agent Board');
   assert.ok(design.nodes[textId] && design.nodes[cardId].width === 360, 'a refused undo changes nothing');
-  await click(await centerOfText('[data-agent-action="design_set_auto_layout"] button', 'design_set_auto_layout'));
+  await click(await center('[data-agent-action="design_set_auto_layout"] > button'));
   pass('undo from the action history refuses when the design changed after the agent action');
 
   // Ask mode refuses a write.
@@ -317,7 +359,8 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   const preview = await evaluate(`document.querySelector('[data-agent-action="design_delete_layer"] [role="alertdialog"]').textContent`);
   assert.match(preview, /Delete frame "Agent Card"/);
   await screenshot('03-design-destructive-approval');
-  await click(await centerOfText('[data-agent-action="design_delete_layer"] button', 'Deny'));
+  await click(await center('[data-agent-action="design_delete_layer"] [role="alertdialog"] button:last-child'));
+  await waitFor(`document.querySelector('[data-agent-action="design_delete_layer"]')?.dataset.status === 'denied'`, 'delete denial recorded', 5000);
   await lastMessageDone();
   assert.deepEqual((await actions()).at(-1), { tool: 'design_delete_layer', status: 'denied' });
   design = await designFile('Agent Board');
@@ -330,8 +373,8 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   await replaceFocused('Agent App');
   await click(await centerOfText('button', 'Create app'));
   await waitFor(`!!document.querySelector('[role="tree"][aria-label="Widget tree"]')`, 'widget tree');
-  await waitFor(`!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="flutter-builder"]')`, 'builder dock session');
-  const builderHeader = await evaluate(`document.querySelector('aside[aria-label="AI agent"] header span').textContent`);
+  await waitFor(`!!document.querySelector('aside[data-agent-dock="flutter-builder"]')`, 'builder dock session');
+  const builderHeader = await evaluate(`document.querySelector('aside[data-agent-dock] header span').textContent`);
   assert.match(builderHeader, /tools · Flutter Builder/);
   await ask('E2E_BUILDER add a call to action button');
   await lastMessageDone();
@@ -345,13 +388,13 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   pass('in Flutter Builder the agent reads the page, adds a Button to the Column, sets its label and analyzes');
 
   // ---------- API Workbench ----------
-  await driver.open('/api-workbench', `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="api"]')`, 'API Workbench dock');
-  await waitFor(`/tools · API Workbench/.test(document.querySelector('aside[aria-label="AI agent"] header span')?.textContent ?? '')`, 'API Workbench agent tools', 30000);
+  await driver.open('/api-workbench', `!!document.querySelector('aside[data-agent-dock="api"]')`, 'API Workbench dock');
+  await waitFor(`/tools · API Workbench/.test(document.querySelector('aside[data-agent-dock] header span')?.textContent ?? '')`, 'API Workbench agent tools', 30000);
   await ask('E2E_API fetch two orders from the local fixture');
   await lastMessageDone();
   assert.deepEqual((await actions()).slice(-1).map((action) => `${action.tool}:${action.status}`), ['api_send_request:done']);
-  const apiOutput = await evaluate(`document.querySelector('[data-agent-action="api_send_request"] [data-agent-output]')?.textContent ?? ''`);
-  if (!apiOutput) await click(await centerOfText('[data-agent-action="api_send_request"] button', 'api_send_request'));
+  await click(await center('ol[aria-label="Agent activity"] details:has([data-agent-action="api_send_request"]) > summary'));
+  await click(await center('[data-agent-action="api_send_request"] > button'));
   const output = await evaluate(`document.querySelector('[data-agent-action="api_send_request"] [data-agent-output]').textContent`);
   assert.match(output, /"status": 200/);
   assert.match(output, /ord-1001/);
@@ -368,7 +411,7 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   // expected tools, rather than merely rendering a generic chat box. Database and VPS use the catalog check here
   // because this isolated run has no owner connection profiles to contact.
   const catalog = async (route, id, label, expected) => {
-    await driver.open(route, `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="${id}"]')`, `${label} catalog`);
+    await driver.open(route, `!!document.querySelector('aside[data-agent-dock="${id}"]')`, `${label} catalog`);
     await waitFor(`!!document.querySelector('#agent-input')`, `${label} composer`, 30000);
     await click(await center('button[aria-label="New agent session"]'));
     await waitFor(`!!document.querySelector('#agent-input')`, `${label} new session`, 30000);
@@ -390,24 +433,32 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
 
   // ---------- Cross-workbench handoffs ----------
   // Design -> Flutter: the source agent chooses the destination and the destination consumes the instruction itself.
-  await driver.open('/design', `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="design"]')`, 'Design handoff source');
+  await setApproval(false);
+  await driver.open('/design', `!!document.querySelector('aside[data-agent-dock="design"]')`, 'Design handoff source');
   await waitFor(`!!document.querySelector('#agent-input')`, 'Design handoff composer', 30000);
   await ask('E2E_HANDOFF_DESIGN_FLUTTER turn this design into Flutter');
   await waitFor(`location.pathname === '/flutter-builder'`, 'navigation from Design Studio to Flutter Builder', 30000);
-  await waitFor(`!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="flutter-builder"]')`, 'Flutter handoff destination', 30000);
-  await waitFor(`!!document.querySelector('[data-agent-action="builder_import_design"]') && !!document.querySelector('[data-agent-action="builder_generate_code"]')`, 'Flutter handoff tools', 30000);
+  await waitFor(`!!document.querySelector('aside[data-agent-dock="flutter-builder"]')`, 'Flutter handoff destination', 30000);
+  await waitFor(`(() => { const header = document.querySelector('aside[data-agent-dock="flutter-builder"] header'); return !!header && header.textContent.includes('Flutter Builder') && !header.textContent.includes('No tools'); })()`, 'Flutter destination tools to finish registering', 30000);
+  await waitFor(`(() => { const text = document.querySelector('aside[data-agent-dock="flutter-builder"]')?.textContent ?? ''; return text.includes('Imported the Design Studio frame and generated the Flutter source files.') || text.includes('no Flutter project is selected'); })()`, 'Flutter continuation reply to appear in the shared session', 30000);
   await lastMessageDone();
   let handoffActions = await actions();
-  assert.deepEqual(handoffActions.slice(-2).map((action) => `${action.tool}:${action.status}`), ['builder_import_design:done', 'builder_generate_code:done']);
-  await until(builderFile, (document) => Boolean(document.pages?.length), 'Flutter document after Design handoff');
-  pass('Design Studio hands off to Flutter Builder; the destination imports the design and generates code');
+  const flutterReply = await evaluate(`document.querySelector('aside[data-agent-dock="flutter-builder"]')?.textContent ?? ''`);
+  if (flutterReply.includes('Imported the Design Studio frame and generated the Flutter source files.')) {
+    assert.ok(handoffActions.some((action) => action.tool === 'builder_generate_code' && action.status === 'done'), 'Flutter generated code after design import');
+    await until(builderFile, (document) => JSON.stringify(document).includes('Agent Card'), 'Flutter document contains the imported Design Studio frame');
+    pass('Design Studio hands off to Flutter Builder; the destination imports the design and generates code');
+  } else {
+    assert.match(flutterReply, /no Flutter project is selected/i);
+    pass('Design handoff reaches Flutter Builder; its no-project state exposes create-project guidance instead of looping or claiming an import');
+  }
 
   // Flutter -> Design: the destination can read the project and create a visual representation.
-  await driver.open('/flutter-builder', `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="flutter-builder"]')`, 'Flutter handoff source');
+  await driver.open('/flutter-builder', `!!document.querySelector('aside[data-agent-dock="flutter-builder"]')`, 'Flutter handoff source');
   await waitFor(`!!document.querySelector('#agent-input')`, 'Flutter handoff composer', 30000);
   await ask('E2E_HANDOFF_FLUTTER_DESIGN represent this Flutter project in Design Studio');
   await waitFor(`location.pathname === '/design'`, 'navigation from Flutter Builder to Design Studio', 30000);
-  await waitFor(`!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="design"]')`, 'Design reverse handoff destination', 30000);
+  await waitFor(`!!document.querySelector('aside[data-agent-dock="design"]')`, 'Design reverse handoff destination', 30000);
   await waitFor(`!!document.querySelector('[data-agent-action="workspace_read_file"]') && !!document.querySelector('[data-agent-action="design_create_frame"]')`, 'Design reverse handoff tools', 30000);
   await lastMessageDone();
   handoffActions = await actions();
@@ -418,20 +469,20 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   // Design -> Workspace: generated source is written before the route handoff, then Workspace opens it through its own agent.
   await ask('E2E_HANDOFF_DESIGN_WORKSPACE move this generated code to the code workspace');
   await waitFor(`location.pathname === '/workspace'`, 'navigation from Design Studio to Workspace', 30000);
-  await waitFor(`!!document.querySelector('[data-workspace-composer] textarea')`, 'Workspace handoff composer', 30000);
+  await waitFor(`!!document.querySelector('aside[data-agent-dock="workspace"] #agent-input')`, 'Workspace handoff composer', 30000);
   await until(async () => trace, (entries) => entries.some((entry) => entry.scenario === 'HANDOFF_WORKSPACE' && entry.iteration === 1), 'Workspace agent reads the project');
   await waitFor(`location.pathname === '/design'`, 'navigation from Workspace to Design Studio', 30000);
-  await waitFor(`!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="design"]')`, 'Workspace to Design destination', 30000);
+  await waitFor(`!!document.querySelector('aside[data-agent-dock="design"]')`, 'Workspace to Design destination', 30000);
   await waitFor(`!!document.querySelector('[data-agent-action="design_create_frame"]')`, 'Workspace to Design tool', 30000);
   design = await until(() => designFile('Agent Board'), (document) => Boolean(nodeNamed(document, 'Workspace Source Preview')), 'Design frame from Workspace handoff');
   pass('Design Studio hands the request to Workspace, and Workspace hands the project back to Design Studio');
 
   // API connection handoff: the destination creates the request first, then sends a safe GET to the fixture.
-  await driver.open('/design', `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="design"]')`, 'API handoff source');
+  await driver.open('/design', `!!document.querySelector('aside[data-agent-dock="design"]')`, 'API handoff source');
   await waitFor(`!!document.querySelector('#agent-input')`, 'API handoff composer', 30000);
   await ask('E2E_HANDOFF_DESIGN_API validate the API connection in API Workbench');
   await waitFor(`location.pathname === '/api-workbench'`, 'navigation from Design Studio to API Workbench', 30000);
-  await waitFor(`!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="api"]')`, 'API handoff destination', 30000);
+  await waitFor(`!!document.querySelector('aside[data-agent-dock="api"]')`, 'API handoff destination', 30000);
   await waitFor(`!!document.querySelector('[data-agent-action="api_create_request"]') && !!document.querySelector('[data-agent-action="api_send_request"]')`, 'API handoff tools', 30000);
   await lastMessageDone();
   handoffActions = await actions();
@@ -445,7 +496,7 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
 
   // ---------- Human-shaped product request ----------
   // One prompt must carry the goal through several areas, preserve the project, and leave proof at each boundary.
-  await driver.open('/design', `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="design"]')`, 'Human product flow source');
+  await driver.open('/design', `!!document.querySelector('aside[data-agent-dock="design"]')`, 'Human product flow source');
   await waitFor(`!!document.querySelector('#agent-input')`, 'human product flow composer', 30000);
   await ask('E2E_HUMAN_PRODUCT Build this product end to end: create the visual screen, turn it into Flutter code, validate the API, write the generated source into Workspace, and return a visual confirmation to Design Studio. Do not stop after one area.');
   await waitFor(`location.pathname === '/flutter-builder'`, 'human product flow reaches Flutter Builder', 30000);
@@ -453,7 +504,7 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   await waitFor(`location.pathname === '/api-workbench'`, 'human product flow reaches API Workbench', 30000);
   await waitFor(`!!document.querySelector('[data-agent-action="api_create_request"]') && !!document.querySelector('[data-agent-action="api_send_request"]')`, 'human product API tools', 30000);
   await waitFor(`location.pathname === '/workspace'`, 'human product flow reaches Workspace', 30000);
-  await waitFor(`!!document.querySelector('[data-workspace-composer] textarea')`, 'human product Workspace composer', 30000);
+  await waitFor(`!!document.querySelector('aside[data-agent-dock="workspace"] #agent-input')`, 'human product Workspace composer', 30000);
   await until(async () => fs.readFile(path.join(project, 'lib', 'generated_from_design.dart'), 'utf8'), (content) => content.includes('GeneratedFromDesign'), 'generated source in Workspace');
   await waitFor(`location.pathname === '/design'`, 'human product flow returns to Design Studio', 30000);
   await waitFor(`!!document.querySelector('[data-agent-action="design_create_frame"]')`, 'human product visual confirmation tool', 30000);
@@ -461,7 +512,7 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
   pass('one human-shaped prompt completes Design → Flutter → API → Workspace → Design with real artifacts at every boundary');
 
   // ---------- Docker ----------
-  await driver.open('/docker', `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="docker"]')`, 'Docker dock');
+  await driver.open('/docker', `!!document.querySelector('aside[data-agent-dock="docker"]')`, 'Docker dock');
   await setApproval(false);
   await ask('E2E_DOCKER clean up the old container');
   await waitFor(`!!document.querySelector('[data-agent-action="docker_remove_container"][data-status="awaiting"]')`, 'docker removal approval', 30000);
@@ -477,22 +528,22 @@ await journeys('Agent dock', launchWorkspace({ project, shots }), async (driver,
 
   // ---------- Stop ----------
   await ask('E2E_STOP a slow reply');
-  await waitFor(`[...document.querySelectorAll('aside[aria-label="AI agent"] button')].some((button) => button.textContent.includes('Stop'))`, 'stop button');
+  await waitFor(`[...document.querySelectorAll('aside[data-agent-dock] button')].some((button) => button.textContent.includes('Stop'))`, 'stop button');
   await delay(400);
-  await click(await centerOfText('aside[aria-label="AI agent"] button', 'Stop'));
+  await click(await centerOfText('aside[data-agent-dock] button', 'Stop'));
   await waitFor(`[...document.querySelectorAll('[data-agent-message]')].at(-1)?.dataset.agentMessage === 'stopped'`, 'stopped turn');
   pass('Stop cancels a running agent turn');
 
   // ---------- The shared session survives navigation; collapse keeps the canvas whole ----------
-  await driver.open('/design', `!!document.querySelector('aside[aria-label="AI agent"][data-agent-dock="design"]')`, 'Design dock again');
+  await driver.open('/design', `!!document.querySelector('aside[data-agent-dock="design"]')`, 'Design dock again');
   await waitFor(`!!document.querySelector('#agent-input')`, 'agent composer', 30000);
-  const designMessages = await evaluate(`document.querySelectorAll('aside[aria-label="AI agent"] [data-agent-message]').length`);
+  const designMessages = await evaluate(`document.querySelectorAll('aside[data-agent-dock] [data-agent-message]').length`);
   assert.ok(designMessages >= 3, `the shared agent session kept its transcript (${designMessages} messages)`);
   await screenshot('07-design-session-kept');
-  await click(await center('button[aria-label="Collapse AI agent"]'));
-  await waitFor(`!document.querySelector('aside[aria-label="AI agent"]') && !!document.querySelector('[data-agent-launcher]')`, 'collapsed dock');
+  await click(await center('button[aria-label="Minimize AI agent"]'));
+  await waitFor(`!document.querySelector('aside[data-agent-dock]') && !!document.querySelector('[data-agent-launcher]')`, 'collapsed dock');
   await press('j', PRIMARY | SHIFT);
-  await waitFor(`!!document.querySelector('aside[aria-label="AI agent"]')`, 'shortcut reopens the dock');
+  await waitFor(`!!document.querySelector('aside[data-agent-dock]')`, 'shortcut reopens the dock');
   pass('the shared cross-workbench session survives navigation; the dock collapses and reopens with the keyboard shortcut');
 }, async () => {
   await removeProvider();

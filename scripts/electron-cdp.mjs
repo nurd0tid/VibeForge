@@ -10,6 +10,9 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = path.resolve(import.meta.dirname, '..');
+export const E2E_PORT = Number(process.env.VIBEFORGE_E2E_PORT || 3456);
+if (!Number.isInteger(E2E_PORT) || E2E_PORT < 1024 || E2E_PORT > 65535) throw new Error('VIBEFORGE_E2E_PORT must be an integer between 1024 and 65535.');
+export const E2E_SERVER = `http://127.0.0.1:${E2E_PORT}`;
 export const mac = process.platform === 'darwin';
 export const PRIMARY = mac ? 4 : 2;
 export const SHIFT = 8;
@@ -27,14 +30,14 @@ async function refuseOwnerData() {
   // The development server restarts itself when its configuration changes, so it may refuse a request for a moment.
   for (let attempt = 0; attempt < 10 && !status; attempt++) {
     try {
-      status = await (await fetch('http://127.0.0.1:3456/api/system/e2e-isolation', { signal: AbortSignal.timeout(30000) })).json();
+      status = await (await fetch(`${E2E_SERVER}/api/system/e2e-isolation`, { signal: AbortSignal.timeout(30000) })).json();
     } catch { await delay(2000); }
   }
   if (!status) {
-    throw new Error('No isolated test server on port 3456. Start one with: node scripts/e2e-server.mjs');
+    throw new Error(`No isolated test server at ${E2E_SERVER}. Start one with: node scripts/e2e-server.mjs`);
   }
   if (!status.isolated || status.nocodbConfigured) {
-    throw new Error('The server on port 3456 is not the isolated test server (it may use real NocoDB or provider data). Stop it and run: node scripts/e2e-server.mjs');
+    throw new Error(`The server at ${E2E_SERVER} is not the isolated test server (it may use real NocoDB or provider data). Stop it and run: node scripts/e2e-server.mjs`);
   }
 }
 
@@ -178,7 +181,7 @@ async function freePorts(count) {
 
 export async function launchWorkspace({ project, shots, profile: keptProfile, mainProcess = false, packagedApp }) {
   // packagedApp: a built VibeForge.app run as a user would, with its own server on its own port and a throwaway profile
-  // (the caller's temp folder). It never touches the dev server on 3456, so the isolation check does not apply.
+  // (the caller's temp folder). It never touches the dev server, so the isolation check does not apply.
   if (!packagedApp) await refuseOwnerData();
   else if (!keptProfile || ![os.tmpdir(), await fs.realpath(os.tmpdir()), '/private/tmp', '/tmp'].some((base) => keptProfile.startsWith(`${base.replace(/\/$/, '')}/`))) {
     throw new Error('A packaged app runs only with a throwaway profile under the temp folder.');
@@ -206,12 +209,12 @@ export async function launchWorkspace({ project, shots, profile: keptProfile, ma
   // The lock is for the window, not for the script: once the window is gone, the next test may start.
   app.once('exit', release);
   app.once('error', release);
-  let origin = 'http://127.0.0.1:3456';
+  let origin = E2E_SERVER;
   const targets = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
   let page;
   for (let attempt = 0; attempt < (packagedApp ? 240 : 120) && !page; attempt++) {
     try {
-      const found = (await targets()).find((target) => target.type === 'page' && (packagedApp ? /^http:\/\/127\.0\.0\.1:\d+\//.test(target.url) : target.url.startsWith('http://127.0.0.1:3456')));
+      const found = (await targets()).find((target) => target.type === 'page' && (packagedApp ? /^http:\/\/127\.0\.0\.1:\d+\//.test(target.url) : target.url.startsWith(`${E2E_SERVER}/`)));
       if (found) { origin = new URL(found.url).origin; page = new Session(found.webSocketDebuggerUrl); await page.ready; }
     } catch {}
     if (!page) await delay(500);

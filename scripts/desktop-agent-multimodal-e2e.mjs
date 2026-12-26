@@ -12,15 +12,15 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { journeys, launchWorkspace } from './electron-cdp.mjs';
+import { E2E_SERVER, journeys, launchWorkspace } from './electron-cdp.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
-const server = 'http://127.0.0.1:3456';
+const server = E2E_SERVER;
 // Refuse before writing anything: the provider is registered through this server, so it must be the isolated one.
 const isolation = await fetch(`${server}/api/system/e2e-isolation`, { signal: AbortSignal.timeout(30000) }).then((response) => response.json(), () => null);
 if (!isolation?.isolated || isolation.nocodbConfigured) {
-  console.error('Refusing to run: the server on port 3456 is not the isolated test server (start it with node scripts/e2e-server.mjs).', JSON.stringify(isolation));
+  console.error(`Refusing to run: ${server} is not the isolated test server (start it with node scripts/e2e-server.mjs).`, JSON.stringify(isolation));
   process.exit(1);
 }
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'vibeforge-agent-multimodal-'));
@@ -78,7 +78,7 @@ const lastRequest = (scenario) => requests.findLast((entry) => entry.scenario ==
 
 await journeys('Agent capabilities and attachments', launchWorkspace({ project, shots }), async (driver, pass) => {
   const { evaluate, waitFor, center, centerOfText, click, press, type, replaceFocused, screenshot } = driver;
-  const dock = 'aside[aria-label="AI agent"]';
+  const dock = 'aside[data-agent-dock]';
   const choose = (selector, value) => evaluate(`(() => {
     const select = document.querySelector(${JSON.stringify(selector)});
     if (!select) throw new Error('missing select ${selector}');
@@ -89,10 +89,11 @@ await journeys('Agent capabilities and attachments', launchWorkspace({ project, 
   const actions = () => evaluate(`[...document.querySelectorAll('[data-agent-action]')].map((element) => element.dataset.agentAction + ':' + element.dataset.status)`);
   const messages = () => evaluate(`document.querySelectorAll('${dock} [data-agent-message]').length`);
   const lastMessageDone = () => waitFor(`(() => { const all = document.querySelectorAll('[data-agent-message]'); const last = all[all.length - 1]; return last && last.dataset.agentMessage !== 'running'; })()`, 'agent turn to finish', 30000);
-  const badge = (key) => evaluate(`document.querySelector('${dock} [data-capability-badge="${key}"]')?.dataset.status ?? null`);
+  const badge = (key) => evaluate(`document.querySelector('[data-capability-badge="${key}"]')?.dataset.status ?? null`);
   const setModel = async (model) => {
     await click(await center('#agent-model'));
-    await replaceFocused(model);
+    if (await evaluate(`document.querySelector('#agent-model')?.tagName === 'SELECT'`)) choose('#agent-model', model);
+    else await replaceFocused(model);
     await waitFor(`document.querySelector('#agent-model')?.value === ${JSON.stringify(model)}`, `model ${model}`);
   };
   const ask = async (text) => {
@@ -108,6 +109,7 @@ await journeys('Agent capabilities and attachments', launchWorkspace({ project, 
 
   // ---------- Design Studio: capabilities, screenshot, image attachment, design tools ----------
   await driver.open('/design', `!!document.querySelector('[aria-label="New design name"]')`, 'Design Studio');
+  await click(await centerOfText('button', 'This project'));
   await click(await center('[aria-label="New design name"]'));
   await type('Vision Board');
   await click(await center('[aria-label="Create design"]'));
@@ -117,10 +119,16 @@ await journeys('Agent capabilities and attachments', launchWorkspace({ project, 
   await waitFor(`!!document.querySelector('#agent-provider')`, 'provider select');
   await choose('#agent-provider', providerId);
   await waitFor(`document.querySelector('#agent-model')?.value === 'desktop-agent-fixture'`, 'fixture model');
-  await waitFor(`document.querySelector('${dock} [data-capability-badge="vision"]')?.dataset.status === 'supported'`, 'vision badge from endpoint metadata', 30000);
+  try {
+    await waitFor(`document.querySelector('[data-capability-badge="vision"]')?.dataset.status === 'supported'`, 'vision badge from endpoint metadata', 30000);
+  } catch (error) {
+    const state = await evaluate(`({ model: document.querySelector('#agent-model')?.value, label: document.querySelector('[data-capability-badges]')?.getAttribute('aria-label'), capability: document.querySelector('[data-capability-badges], [aria-label="Capabilities unavailable"], [aria-label="Checking model capabilities"]')?.outerHTML, badges: [...document.querySelectorAll('[data-capability-badge]')].map((item) => [item.dataset.capabilityBadge, item.dataset.status]), alerts: [...document.querySelectorAll('[role="alert"]')].map((item) => item.textContent) })`);
+    console.error('Capability E2E diagnostics:', JSON.stringify(state));
+    throw error;
+  }
   assert.equal(await badge('reasoning'), 'unsupported', 'the endpoint metadata lists no reasoning parameter');
-  assert.equal(await evaluate(`document.querySelector('${dock} [data-reasoning-picker]')`), null, 'no reasoning picker for a model without a reasoning setting');
-  await click(await center(`${dock} [data-capability-badges]`));
+  assert.equal(await evaluate(`!!document.querySelector('${dock} [data-reasoning-picker]')`), true, 'custom OpenAI-compatible endpoints retain a user-selected reasoning override even when metadata does not verify it');
+  await click(await center('[data-capability-badges]'));
   await waitFor(`!!document.querySelector('table[aria-label="Capabilities of desktop-agent-fixture"]')`, 'capability table');
   const visionRow = await evaluate(`document.querySelector('table[aria-label="Capabilities of desktop-agent-fixture"] [data-capability="vision"]').textContent`);
   assert.match(visionRow, /model\s*yes/);
@@ -153,23 +161,17 @@ await journeys('Agent capabilities and attachments', launchWorkspace({ project, 
   await screenshot('03-design-objects-from-image');
   pass('an attached image reaches the provider as an OpenAI image_url part and the agent creates editable Design Studio layers through tools');
 
-  // ---------- A model without vision blocks the send; reasoning levels for a reasoning model ----------
+  // ---------- An unverified model is not blocked by catalog guesses; reasoning levels for a reasoning model ----------
   await setModel('o3-mini');
   await waitFor(`document.querySelector('${dock} [data-capability-badge="vision"]')?.dataset.status === 'unsupported'`, 'o3-mini vision unsupported', 30000);
   await attachImage();
-  await waitFor(`document.querySelector('${dock} [data-attachment-blocked]')?.textContent.includes('o3-mini does not accept images')`, 'vision block message');
-  const count = await messages();
-  await click(await center('#agent-input'));
-  await type('E2E_VISION should not send');
-  await press('Enter');
-  await delay(600);
-  assert.equal(await messages(), count, 'nothing was sent');
-  assert.equal(await evaluate(`[...document.querySelectorAll('${dock} form button[type="submit"]')].at(-1).disabled`), true);
-  await screenshot('04-vision-blocked');
-  await click(await center(`${dock} form button[aria-label="Remove red-swatch.png"]`));
-  await click(await center('#agent-input'));
-  await replaceFocused('');
-  pass('a model without image input blocks the send with the reason instead of dropping the image');
+  await waitFor(`!document.querySelector('${dock} [data-attachment-blocked]')`, 'no app-imposed vision block');
+  await ask('E2E_UNVERIFIED forward the image to the provider');
+  await lastMessageDone();
+  await until(async () => requests, (entries) => entries.some((entry) => entry.scenario === 'UNVERIFIED'), 'unverified image request reached provider fixture');
+  assert.deepEqual(lastRequest('UNVERIFIED').images, [{ mimeType: 'image/png', bytes: 73 }], 'unverified catalog capability does not prevent provider request');
+  await screenshot('04-unverified-vision-forwarded');
+  pass('an unverified model capability does not impose an app-side block; the provider receives the image and can report its own limits');
 
   await waitFor(`!!document.querySelector('${dock} [data-reasoning-picker]')`, 'reasoning picker');
   const levels = await evaluate(`[...document.querySelector('${dock} [data-reasoning-picker]').options].map((option) => option.textContent)`);
@@ -198,7 +200,7 @@ await journeys('Agent capabilities and attachments', launchWorkspace({ project, 
   await lastMessageDone();
   const builderTurn = `${JSON.stringify(await actions())} ${await evaluate(`[...document.querySelectorAll('${dock} [data-agent-message]')].at(-1)?.textContent`)}`;
   await until(builderFile, (document) => Object.values(document.widgets).some((widget) => widget.type === 'Text' && widget.props.text === 'Added by the fixture agent'), `agent Text widget (${builderTurn})`);
-  assert.deepEqual(await actions(), ['builder_read_page:done', 'builder_add_widget:done']);
+  assert.deepEqual((await actions()).slice(-2), ['builder_read_page:done', 'builder_add_widget:done']);
   await waitFor(`[...document.querySelectorAll('[role="treeitem"]')].some((row) => row.textContent.includes('Added by the fixture agent') || row.textContent.includes('Text'))`, 'Text in the widget tree');
   await screenshot('06-builder-widget');
   pass('in Flutter Builder the agent adds a Text widget through the builder tool');

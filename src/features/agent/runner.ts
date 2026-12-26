@@ -4,11 +4,12 @@ import {
   decideToolPermission, formatToolResult, mergeWorkbenchContext, stringifyOutput, toolCatalog, validateToolInput,
   type AgentChatMode, type ApprovalMode, type AgentWireMessage,
 } from '@/lib/agent-tools';
-import { needsPermission, sendable, withhold, withoutHandoffPrompts, type KeptMessage } from '@/lib/agent-history';
+import { needsPermission, sendable, shareWith, withholdPrivate, type KeptMessage } from '@/lib/agent-history';
 import { isLegacyAutomaticCanvasCapture, type ChatAttachment } from '@/lib/ai/attachments';
 import type { ReasoningRequest } from '@/lib/ai/reasoning';
 import { sessionTitleForPrompt } from '@/lib/agent-session-title';
 import { assistantTurnWireContent } from '@/lib/agent-turn';
+import { persistAttachmentPayloads, restoreAttachmentPayloads } from '@/lib/ai/attachment-payload-store';
 import { useAgentRegistry, type AgentTool, type WorkbenchAgent } from './registry';
 import { approvals, undoHandlers, useAgentDock, type ActionEntry } from './store';
 
@@ -160,7 +161,12 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
       ...session, actions: session.actions.map((action) => action.id === id ? { ...action, ...change } : action),
     }));
   const sharing = () => useAgentRegistry.getState().workbenches[workbenchId]?.sharing;
-  const pushWire = (message: KeptMessage) => useAgentDock.getState().update(sessionKey, (session) => ({ ...session, wire: [...session.wire, message] }));
+  const pushWire = (message: KeptMessage) => useAgentDock.getState().update(sessionKey, (session) => ({
+    ...session,
+    wire: [...session.wire, message.private && sharing()?.allowed(providerId)
+      ? { ...message, sharedWith: [...new Set([...(message.sharedWith ?? []), providerId])] }
+      : message],
+  }));
   /** Keep a reply or tool results, noting whether they may describe content the workbench asks about. */
   const pushReply = (message: AgentWireMessage) => pushWire({ ...message, private: sharing()?.allowed(providerId) ?? false });
 
@@ -187,13 +193,25 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
   let shown = '';
   let granted = unattended?.granted;
   try {
+    // Keep explicitly sent attachments available after a renderer restart. The
+    // current turn still proceeds with in-memory bytes if local persistence fails.
+    try { await persistAttachmentPayloads(attachments ?? []); } catch { /* The live session still owns these bytes. */ }
     // The chat may have been held with another provider. What it says about the workbench's content is sent on only
     // with permission; otherwise this provider starts from the new message.
     const past = useAgentDock.getState().session(sessionKey).wire.slice(0, earlier);
     const rule = sharing();
-    if (rule ? !rule.allowed(providerId) && needsPermission(past, providerId) : past.some((message) => message.private)) {
+    if (rule?.allowed(providerId)) {
+      // Persist the provider-specific approval. A later workbench handoff may not
+      // have its own sharing rule, but must not erase already approved context.
+      useAgentDock.getState().update(sessionKey, (session) => ({ ...session, wire: shareWith(session.wire, earlier, providerId) }));
+    } else if (needsPermission(past, providerId)) {
       const allowed = Boolean(rule) && !unattended && await rule!.ask(signal, providerId);
-      if (!allowed) useAgentDock.getState().update(sessionKey, (session) => ({ ...session, wire: withhold(session.wire, handoff ? session.wire.length : session.wire.length - 1, providerId) }));
+      useAgentDock.getState().update(sessionKey, (session) => ({
+        ...session,
+        // Keep the user's prompt and ordinary conversation available for the
+        // continuation. Withhold only protected content from this provider.
+        wire: allowed ? shareWith(session.wire, earlier, providerId) : withholdPrivate(session.wire, earlier, providerId),
+      }));
     }
     for (let iteration = 0; !unattended || iteration < unattended.maxSteps; iteration++) {
       signal.throwIfAborted();
@@ -211,6 +229,14 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
         const globalContext = workbenchId !== 'global' && !unattended ? registered.global?.context(providerId) : null;
         context = mergeWorkbenchContext(globalContext, ownContext);
       } catch (error) { context = { error: error instanceof Error ? error.message : 'Context unavailable.' }; }
+      const current = useAgentDock.getState().session(sessionKey);
+      const restoredWire = await restoreAttachmentPayloads(current.wire);
+      const messages = wireForSend(sendable(restoredWire, providerId, sharing()?.allowed(providerId) ?? false));
+      if (!messages.length) {
+        throw new Error(handoff
+        ? 'Riwayat sesi asal tidak tersedia, jadi percakapan belum diteruskan. Prompt dan sesi tetap tersimpan di riwayat.'
+        : 'Pesan kosong tidak dapat dikirim. Tulis pesan lalu coba lagi.');
+      }
       const response = await fetch('/api/ai/agent', {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -218,14 +244,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
           handoffContinuation: Boolean(handoff),
           ...(handoff?.instruction ? { handoffContext: handoff.instruction } : {}),
           context, tools: toolCatalog(tools),
-          messages: (() => {
-            const current = useAgentDock.getState().session(sessionKey);
-            const messages = wireForSend(sendable(withoutHandoffPrompts(current.wire, current.messages), providerId, sharing()?.allowed(providerId) ?? false));
-            if (!messages.length) throw new Error(handoff
-              ? 'Riwayat sesi asal tidak tersedia, jadi percakapan belum diteruskan. Prompt dan sesi tetap tersimpan di riwayat.'
-              : 'Pesan kosong tidak dapat dikirim. Tulis pesan lalu coba lagi.');
-            return messages;
-          })(),
+          messages,
           ...(reasoning && (reasoning.mode !== 'default' || reasoning.format) ? { reasoning } : {}),
         }),
       });
@@ -316,7 +335,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
         }
         unattended?.onActivity(call.name.replace(/_/g, ' '));
         try {
-          const outcome = await tool.run(validation.value, { signal, providerId });
+          const outcome = await tool.run(validation.value, { signal, providerId, sessionId: sessionKey });
           signal.throwIfAborted();
           const output = outcome.output;
           if (!outcome.isError && outcome.attachments?.length) {
@@ -337,6 +356,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
           finish('error', error instanceof Error ? error.message : String(error), { permission });
         }
       }
+      try { await persistAttachmentPayloads(toolAttachments); } catch { /* The live session still owns these bytes. */ }
       pushReply({ role: 'user', content: results.join('\n\n'), ...(toolAttachments.length ? { attachments: toolAttachments } : {}) });
       if (handoffRequested) {
         patchMessage({ status: 'done', text: shown });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ToolOutcome, ToolRunContext } from "./registry";
+import type { AgentTool, ToolOutcome, ToolRunContext } from "./registry";
 
 export const designExportImagesInput = z.object({
   pageId: z.string().max(80).optional(),
@@ -16,6 +16,8 @@ type DesignImageExporter = (
 ) => Promise<ToolOutcome>;
 
 let activeExporter: DesignImageExporter | undefined;
+let activeDesignTools: AgentTool[] = [];
+let activeDesignContext: ((providerId?: string) => unknown) | undefined;
 
 /** Keep the open document's consent-gated exporter available after a route handoff unmounts Design Studio. */
 export function registerDesignImageExporter(
@@ -26,6 +28,26 @@ export function registerDesignImageExporter(
 
 export function hasDesignImageExporter() {
   return Boolean(activeExporter);
+}
+
+/** Keep the open document's full agent tool set usable after a workbench route change. */
+export function registerActiveDesignTools(tools: AgentTool[] | undefined) {
+  activeDesignTools = tools ?? [];
+}
+
+export function getActiveDesignTools() {
+  return activeDesignTools;
+}
+
+/** Preserve the consent-aware active document context across a workbench route change. */
+export function registerActiveDesignContext(
+  context: ((providerId?: string) => unknown) | undefined,
+) {
+  activeDesignContext = context;
+}
+
+export function getActiveDesignContext(providerId?: string) {
+  return activeDesignContext?.(providerId) ?? null;
 }
 
 export async function exportActiveDesignImages(

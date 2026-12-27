@@ -137,7 +137,7 @@ export function GlobalAgent() {
     input: z.object({ depth: z.number().int().min(1).optional(), root: z.string().trim().optional() }),
     run: async ({ depth, root: requestedRoot }, { signal }) => {
       const root = attachedRoot(requestedRoot);
-      const files = await workspaceRequest<unknown>(`/api/workspace/tree?path=${encodeURIComponent(root)}&depth=${depth ?? 8}`, signal);
+      const files = await workspaceRequest<unknown>(`/api/workspace/tree?path=${encodeURIComponent(root)}&depth=${depth ?? 8}&includeCollapsed=true`, signal);
       const empty = Array.isArray(files) ? files.length === 0 : Boolean(files && typeof files === 'object' && 'children' in files && Array.isArray((files as { children?: unknown[] }).children) && (files as { children: unknown[] }).children.length === 0);
       return { output: { projectRoot: root, files, empty, ...(empty ? { next: 'This project folder is empty. Create the requested deliverable with workspace_write_file; do not repeat this listing.' } : {}) } };
     },

@@ -1338,7 +1338,11 @@ export default function WorkspacePage() {
                         params.set('agentSessionId', handoff.sessionId);
                       }
                       const query = params.size ? `?${params.toString()}` : '';
-                      window.location.assign(`${target.route}${query}`);
+                      // Keep this as an App Router transition. A full document
+                      // navigation discards the in-memory Design Studio bridge
+                      // (tools, active document context, and image exporter)
+                      // before the destination agent can use it.
+                      router.push(`${target.route}${query}`);
                     }
                   }
                 }

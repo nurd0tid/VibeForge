@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attachedProjectByName, isActiveWorkbench, nextWorkbenchHandoff, resolveAttachedProjectRoot, workbenchOpenToolDescription, workspaceProjectRoots } from './workbenches.ts';
 
-test('workbench tool description explains shared context and repeatable navigation without a local size cap', () => {
-  assert.match(workbenchOpenToolDescription, /more than once as needed/);
+test('workbench tool description explains shared context and sequential navigation without a local size cap', () => {
+  assert.match(workbenchOpenToolDescription, /re-evaluate using its live context/);
   assert.match(workbenchOpenToolDescription, /conversation is shared across areas/);
 });
 

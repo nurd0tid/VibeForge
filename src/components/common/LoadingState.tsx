@@ -1,27 +1,37 @@
-import { Skeleton } from "@/components/ui/skeleton";
+'use client';
+
+import { useEffect, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
+
+const SLOW_ROUTE_HINT_MS = 8_000;
 
 export function LoadingState() {
+  const [isTakingLong, setIsTakingLong] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setIsTakingLong(true), SLOW_ROUTE_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
-    <div className="flex flex-1 flex-col p-8 max-w-7xl mx-auto w-full gap-6">
-      <div className="flex justify-between items-center mb-4">
-        <div>
-          <Skeleton className="h-10 w-48 mb-2" />
-          <Skeleton className="h-5 w-72" />
-        </div>
-        <Skeleton className="h-10 w-32" />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-32 rounded-xl" />
-        ))}
-      </div>
-
-      <div className="mt-8 space-y-4">
-        <Skeleton className="h-8 w-48 mb-4" />
-        {[1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-20 w-full rounded-lg" />
-        ))}
+    <div className="flex min-h-0 flex-1 items-center justify-center p-8">
+      <div role="status" aria-live="polite" className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <LoaderCircle aria-hidden="true" className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none" />
+        <p className="text-sm font-medium text-foreground">
+          {isTakingLong ? 'This page is taking longer than expected.' : 'Opening page…'}
+        </p>
+        {isTakingLong && (
+          <>
+            <p className="text-sm text-muted-foreground">The page has not finished loading. You can retry without sending your prompt again.</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-1 rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Reload page
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

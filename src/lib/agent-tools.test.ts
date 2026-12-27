@@ -100,7 +100,8 @@ test('agent final recovery prompt answers from gathered results without tools or
 test('Design Studio agent turns Figma-to-code requests into project files before previewing', () => {
   const prompt = buildAgentSystemPrompt({ workbench: 'Design Studio', context: {}, tools: [], chatMode: 'agent', approvalMode: 'auto' });
   assert.match(prompt, /inspect every named frame and use its complete section outline/);
-  assert.match(prompt, /Preserve each frame's section order, desktop geometry, visible text, colors, typography and embedded image choices/);
+  assert.match(prompt, /Preserve exact \(including fractional\) geometry, transforms, typography, fills and gradients, strokes, effects, clipping, constraints/);
+  assert.match(prompt, /do not claim visual fidelity until the rendered result has actually been compared with its Figma frame/);
   assert.match(prompt, /move the shared conversation to Code Workspace once with app_open_workbench/);
   assert.match(prompt, /The user must not need to switch areas manually/);
 });

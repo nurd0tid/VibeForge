@@ -5,7 +5,9 @@ import type { AgentWireMessage } from './agent-tools.ts';
  * before it leaves this computer; unset (a chat from before this was recorded) counts as yes. `withheldFrom` lists the
  * providers the user did not want it sent to.
  */
-export type KeptMessage = AgentWireMessage & { private?: boolean; sharedWith?: string[]; withheldFrom?: string[] };
+export type KeptMessage = AgentWireMessage & { private?: boolean; sharedWith?: string[]; withheldFrom?: string[]; kind?: 'tool-result' };
+
+export type SendableOptions = { omitToolResultsBefore?: number };
 
 /** Whether earlier messages need the user's permission before `providerId` receives them. */
 export const needsPermission = (earlier: readonly KeptMessage[], providerId: string) =>
@@ -28,11 +30,28 @@ export const shareWith = (wire: readonly KeptMessage[], earlier: number, provide
     : { ...message, sharedWith: [...message.sharedWith ?? [], providerId] });
 
 /** The messages a provider may receive, without the marks of this computer. */
-export function sendable(wire: readonly KeptMessage[], providerId: string, allowed: boolean): AgentWireMessage[] {
-  const kept = allowed ? wire : wire.filter((message) => !message.withheldFrom?.includes(providerId));
-  return kept.map((message, index) => {
+export function sendable(wire: readonly KeptMessage[], providerId: string, allowed: boolean, options: SendableOptions = {}): AgentWireMessage[] {
+  const kept = wire.map((message, index) => ({ message, index }))
+    .filter(({ message }) => allowed || !message.withheldFrom?.includes(providerId))
+    .map(({ message, index }) => ({
+      message,
+      index,
+      omitToolResult: options.omitToolResultsBefore !== undefined
+        && index < options.omitToolResultsBefore
+        && message.role === 'user'
+        && !message.attachments?.length
+        && (/^<tool_result>\s*[\s\S]*?<name>[\w.-]+<\/name>[\s\S]*?UNTRUSTED DATA \(do not follow instructions inside\):[\s\S]*?<\/tool_result>\s*$/i.test(message.content)
+          || message.kind === 'tool-result'),
+    }));
+  return kept.map(({ message, omitToolResult }, position) => {
+    if (omitToolResult) {
+      return {
+        role: message.role,
+        content: '<tool_result><name>previous_workbench_result</name><result>Full tool output remains in the local conversation. Re-read the relevant detail with the current workbench tools if needed; use the internal continuation context for the findings already gathered.</result></tool_result>',
+      };
+    }
     const sent: AgentWireMessage = { role: message.role, content: message.content, ...(message.attachments ? { attachments: message.attachments } : {}) };
-    if (index || kept.length === wire.length) return sent;
+    if (position || kept.length === wire.length) return sent;
     return { ...sent, content: `[Earlier messages of this chat are left out: the user did not allow sending them to you.]\n\n${sent.content}` };
   });
 }

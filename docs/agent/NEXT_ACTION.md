@@ -2,6 +2,10 @@
 
 The single current state record until final acceptance. Requirements come from the [Revision 4 contract](../overview/VIBEFORGE_MASTER_CONTRACT_V4.md). Row status is in the [ledger JSON](../overview/FEATURE_PARITY_LEDGER.json). [SESSION.md](SESSION.md) is history only.
 
+### Figma-to-code fidelity payload — 26 December 2026
+
+`design_inspect_frame` now passes the imported frame and layer nodes with their exact geometry and available Figma visual properties instead of rounded summaries. The Design Studio agent guidance applies the same specification to HTML/CSS and React, keeps embedded image identity mapped to exported files, and requires an actual rendered comparison before claiming fidelity. Focused design/prompt tests (28/28), typecheck, focused ESLint and `git diff --check` pass. The built-in browser tool currently opens previews but returns no rendered screenshot/layout evidence to the agent; therefore a source-level pass does not establish 1:1 visual fidelity. Follow-up acceptance needs a real preview comparison path and a fresh user-driven design-to-code E2E.
+
 ## Owner workspace parity program — 26 December 2026
 
 ### Agent reliability audit and release candidate 0.1.30

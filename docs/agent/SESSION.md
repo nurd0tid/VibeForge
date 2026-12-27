@@ -4,6 +4,12 @@ History only. The current state and next work are in [NEXT_ACTION.md](NEXT_ACTIO
 
 This file tracks the current development phase, recent changes, and active blockers. Update this file at the end of every work session.
 
+### 27 December 2026 — Route loading feedback
+
+- Live desktop inspection caught the app-group `loading.tsx` fallback showing only a skeleton during a Design Studio → Workspace navigation. The packaged route endpoint responded successfully and the workspace later mounted, so the observed wait was in the client route transition; no server failure was present in the available logs.
+- Replaced the silent skeleton with an accessible “Opening page…” state and a delayed retry action. After eight seconds it explains that loading is taking longer and offers a page reload without asking the user to resend the prompt.
+- Verification: `pnpm run typecheck`, targeted ESLint, and `git diff --check` passed. The active packaged desktop still runs the pre-change build; GUI verification of the new fallback requires a rebuilt/restarted renderer. The live agent session was left untouched.
+
 ### 26 December 2026 — Agent context audit and 0.1.30 release candidate
 
 - Preserved the actual user prompt and complete shared AgentDock wire history during workbench handoffs. Provider approval is recorded per provider; denied sharing withholds protected context without deleting the user's current prompt.
@@ -1015,6 +1021,11 @@ Read [NEXT_ACTION.md](NEXT_ACTION.md).
 - Follow-up from the user-driven desktop run: project creation and cross-workbench handoff both succeeded, but all 39 asset writes returned 403 because the exporter omitted the local-workbench marker required by `/api/workspace/asset`. Added `X-VibeForge-Client: workbench` to each binary asset PUT, matching the existing Workspace request helper. The desktop run was stopped at the user's direction before any code generation; rerun the manual prompt to verify asset files now appear under `foodieland/assets`.
 - Fixed two session UI issues found during the next manual review: Workspace-imported sessions now derive an automatic title from their first user prompt instead of keeping the generic `Workspace` label, while explicit renames remain protected. The empty `shared-default` bootstrap session is hidden from tabs and history once another session has real activity, and Workspace mirrors the same filtered session list instead of surfacing the placeholder as `New Agent`.
 - Verification: typecheck passed; session-title, Workspace-bridge and session-visibility tests passed 7/7; focused lint passed with the existing React Compiler memoization rule disabled for its unrelated `workspace/page.tsx` finding (24 existing unused-variable warnings remain); `git diff --check` passed. No commit or release was made.
+
+### Figma-to-code fidelity payload — 2026-12-26
+
+- Root cause found in the design-to-code input: `design_inspect_frame` used a rounded summary that dropped exact fractional geometry and many imported properties (typography details, transforms, gradients, strokes/effects, constraints and clipping) before the provider received the frame. Frame inspection now passes full imported node data; Design Studio guidance now applies the data to both HTML/CSS and React and requires an actual render comparison before claiming fidelity.
+- Focused design/prompt tests passed 28/28; typecheck and focused ESLint passed; `git diff --check` passed. The Workspace browser still returns only open status, not visual/layout evidence, so the agent cannot close a true Figma-to-render comparison loop yet. Pixel fidelity remains unverified pending that path and another real desktop E2E. No commit or release was made.
 
 ### Agent continuation and binary preview repair — 2026-12-25
 

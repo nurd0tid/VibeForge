@@ -18,7 +18,7 @@ export const workbenchRoutes = [
 
 export type WorkbenchRoute = { id: string; label: string; route: string };
 
-export const workbenchOpenToolDescription = `Open a VibeForge workbench: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. The conversation is shared across areas. Move to another area whenever its controls help complete the user's task, and pass the task and relevant context in instruction. You may move between areas more than once as needed. If the requested area is already active, continue using its tools. For navigation only, omit instruction.`;
+export const workbenchOpenToolDescription = `Open a VibeForge workbench: ${workbenchRoutes.map((entry) => entry.id).join(', ')}. The full conversation remains saved and shared across areas. Use this only for the next concrete action that needs another area's controls. In instruction, carry the user's actual task plus a concise but complete working brief: verified design/project facts, exact section order and measurements needed next, and the real asset-to-file mapping. Do not paste raw full tool output; it remains available in the local chat and the destination can re-read exact details with its tools. After opening the destination, continue there and re-evaluate using its live context before requesting another move. If the requested area is already active, continue using its tools. For navigation only, omit instruction.`;
 
 /** Models sometimes return a human label instead of the stable route id. */
 export function normalizeWorkbenchId(value: string): string {

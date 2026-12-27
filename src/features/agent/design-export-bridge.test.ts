@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { z } from "zod";
 import {
   exportActiveDesignImages,
+  getActiveDesignContext,
+  getActiveDesignTools,
   hasDesignImageExporter,
+  registerActiveDesignTools,
+  registerActiveDesignContext,
   registerDesignImageExporter,
   type DesignExportImagesInput,
 } from "./design-export-bridge.ts";
@@ -36,4 +41,32 @@ test("the bridge gives a clear error when no design is open", async () => {
     exportActiveDesignImages({}, { signal: new AbortController().signal }),
     /No Figma design is available to export/,
   );
+});
+
+test("the active design tools remain available to a destination workbench", async () => {
+  const tool = {
+    name: "design_inspect_frame",
+    description: "Read an open design frame.",
+    risk: "read" as const,
+    input: z.object({}),
+    run: async () => ({ output: { frame: "Home Page", width: 1440 } }),
+  };
+  registerActiveDesignTools([tool]);
+
+  assert.deepEqual(getActiveDesignTools(), [tool]);
+  assert.deepEqual(
+    await getActiveDesignTools()[0].run({}, { signal: new AbortController().signal }),
+    { output: { frame: "Home Page", width: 1440 } },
+  );
+  registerActiveDesignTools(undefined);
+  assert.deepEqual(getActiveDesignTools(), []);
+});
+
+test("the consent-aware active design context remains available after a workbench handoff", () => {
+  registerActiveDesignContext((providerId) => ({ design: "Cooking Template", page: "Home Page", providerId }));
+  assert.deepEqual(getActiveDesignContext("provider-1"), {
+    design: "Cooking Template", page: "Home Page", providerId: "provider-1",
+  });
+  registerActiveDesignContext(undefined);
+  assert.equal(getActiveDesignContext("provider-1"), null);
 });

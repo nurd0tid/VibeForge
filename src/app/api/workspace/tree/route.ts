@@ -23,6 +23,10 @@ const COLLAPSED_DIRS = new Set([
   '.vercel',
   '.output',
   'coverage',
+  // Local development tools can keep large databases, caches and browser state here.
+  // The Explorer renders a collapsed entry; callers that explicitly request a full
+  // agent listing can opt in with includeCollapsed=true.
+  '.local',
 ]);
 
 // Folders hidden entirely from explorer
@@ -43,7 +47,8 @@ const HIDDEN_FILES = new Set([
 async function buildFileTree(
   dirPath: string,
   currentDepth: number,
-  maxDepth: number
+  maxDepth: number,
+  includeCollapsed: boolean
 ): Promise<FileNode[]> {
   if (currentDepth > maxDepth) {
     return [];
@@ -69,7 +74,7 @@ async function buildFileTree(
       const fullPath = path.join(dirPath, entry.name);
 
       if (entry.isDirectory()) {
-        if (COLLAPSED_DIRS.has(entry.name)) {
+        if (COLLAPSED_DIRS.has(entry.name) && !includeCollapsed) {
           // Show the folder itself but don't scan its contents
           nodes.push({
             name: entry.name,
@@ -83,7 +88,7 @@ async function buildFileTree(
             name: entry.name,
             path: fullPath,
             isDirectory: true,
-            children: await buildFileTree(fullPath, currentDepth + 1, maxDepth),
+            children: await buildFileTree(fullPath, currentDepth + 1, maxDepth, includeCollapsed),
           });
         }
       } else {
@@ -109,6 +114,7 @@ export async function GET(request: NextRequest) {
     const projectId = searchParams.get('projectId');
     
     const maxDepth = searchParams.get('depth') ? Number(searchParams.get('depth')) : 10;
+    const includeCollapsed = searchParams.get('includeCollapsed') === 'true';
 
     if (!targetPath && projectId) {
       try {
@@ -136,7 +142,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Directory not found or inaccessible' }, { status: 404 });
     }
 
-    const tree = await buildFileTree(resolvedPath, 1, maxDepth);
+    const tree = await buildFileTree(resolvedPath, 1, maxDepth, includeCollapsed);
     
     return NextResponse.json(tree);
   } catch (error) {

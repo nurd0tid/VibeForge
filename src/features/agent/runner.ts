@@ -10,6 +10,7 @@ import type { ReasoningRequest } from '@/lib/ai/reasoning';
 import { sessionTitleForPrompt } from '@/lib/agent-session-title';
 import { assistantTurnWireContent } from '@/lib/agent-turn';
 import { persistAttachmentPayloads, restoreAttachmentPayloads } from '@/lib/ai/attachment-payload-store';
+import { getActiveDesignContext, getActiveDesignTools } from './design-export-bridge';
 import { useAgentRegistry, type AgentTool, type WorkbenchAgent } from './registry';
 import { approvals, undoHandlers, useAgentDock, type ActionEntry } from './store';
 
@@ -17,6 +18,7 @@ type TurnEvent =
   | { event: 'model'; data: { provider: string; model: string } }
   | { event: 'delta'; data: { text: string } }
   | { event: 'reasoning'; data: { text: string } }
+  | { event: 'context'; data: { text: string } }
   | { event: 'turn'; data: { text: string; raw: string; toolCalls: { name: string; args: Record<string, unknown> }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } | null } }
   | { event: 'error'; data: { message: string } };
 
@@ -222,16 +224,27 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
         ? []
         : (registered.global?.tools() ?? []);
       const own: AgentTool[] = (agent?.tools() ?? []).filter((tool) => !unattended || unattended.allowTool(tool));
-      const tools: AgentTool[] = [...own, ...shared.filter((tool) => !own.some((item) => item.name === tool.name))];
+      const crossWorkbenchDesign = workbenchId === 'design' ? [] : getActiveDesignTools();
+      const available = [...own, ...shared, ...crossWorkbenchDesign];
+      const tools: AgentTool[] = available.filter((tool, index) => available.findIndex((candidate) => candidate.name === tool.name) === index);
       let context: unknown = null;
       try {
         const ownContext = agent ? agent.context(providerId) : { note: `The ${label} page has no workbench tools yet. Use app_open_workbench to move to one that does.` };
         const globalContext = workbenchId !== 'global' && !unattended ? registered.global?.context(providerId) : null;
-        context = mergeWorkbenchContext(globalContext, ownContext);
+        const activeDesignContext = workbenchId === 'design' ? null : getActiveDesignContext(providerId);
+        const workbenchContext = activeDesignContext
+          ? mergeWorkbenchContext(activeDesignContext, ownContext)
+          : ownContext;
+        context = mergeWorkbenchContext(globalContext, workbenchContext);
       } catch (error) { context = { error: error instanceof Error ? error.message : 'Context unavailable.' }; }
       const current = useAgentDock.getState().session(sessionKey);
       const restoredWire = await restoreAttachmentPayloads(current.wire);
-      const messages = wireForSend(sendable(restoredWire, providerId, sharing()?.allowed(providerId) ?? false));
+      const messages = wireForSend(sendable(
+        restoredWire,
+        providerId,
+        sharing()?.allowed(providerId) ?? false,
+        handoff ? { omitToolResultsBefore: earlier } : undefined,
+      ));
       if (!messages.length) {
         throw new Error(handoff
         ? 'Riwayat sesi asal tidak tersedia, jadi percakapan belum diteruskan. Prompt dan sesi tetap tersimpan di riwayat.'
@@ -273,6 +286,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
         if (item.event === 'model') patchMessage({ model: `${item.data.provider} · ${item.data.model}` });
         else if (item.event === 'delta') { streamed += item.data.text; publishStream(); }
         else if (item.event === 'reasoning') { thought += item.data.text; publishStream(); }
+        else if (item.event === 'context') { shown = [shown, item.data.text].filter(Boolean).join('\n\n'); publishStream(true); }
         else if (item.event === 'error') throw new Error(item.data.message);
         else if (item.event === 'turn') turn = item.data;
       }
@@ -324,7 +338,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
             // Nobody may be watching: nothing runs, and the task is set aside so other tasks can go on.
             patchAction(id, { status: 'cancelled', reason: 'Set aside until you decide.', preview });
             patchMessage({ status: 'stopped', text: shown });
-            pushReply({ role: 'user', content: [...results, formatToolResult(call.name, 'Not run yet: waiting for the user to allow it.', true)].join('\n\n') });
+            pushWire({ role: 'user', kind: 'tool-result', content: [...results, formatToolResult(call.name, 'Not run yet: waiting for the user to allow it.', true)].join('\n\n'), private: sharing()?.allowed(providerId) ?? false });
             return { status: 'deferred', text: shown, approval: { tool: call.name, preview: preview || call.name, input: callInput } };
           }
           patchAction(id, { status: 'awaiting', reason: decision.reason, preview });
@@ -349,6 +363,11 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
           if (call.name === 'app_open_workbench' && !outcome.isError && typeof outcome.output === 'object' && outcome.output !== null) {
             if ('opened' in outcome.output) {
               handoffRequested = true;
+              // A route change invalidates the remaining calls from this model
+              // turn. Let the destination workbench re-read its live context
+              // and choose the next action instead of executing a second
+              // handoff from the old workbench's tool batch.
+              break;
             }
           }
         } catch (error) {
@@ -357,7 +376,7 @@ export async function runAgent({ workbenchId, label, prompt, providerId, model, 
         }
       }
       try { await persistAttachmentPayloads(toolAttachments); } catch { /* The live session still owns these bytes. */ }
-      pushReply({ role: 'user', content: results.join('\n\n'), ...(toolAttachments.length ? { attachments: toolAttachments } : {}) });
+      pushWire({ role: 'user', kind: 'tool-result', content: results.join('\n\n'), private: sharing()?.allowed(providerId) ?? false, ...(toolAttachments.length ? { attachments: toolAttachments } : {}) });
       if (handoffRequested) {
         patchMessage({ status: 'done', text: shown });
         return { status: 'done', text: shown };

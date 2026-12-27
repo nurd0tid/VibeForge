@@ -6,12 +6,12 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { designRequest, isLibraryPage, locationKey, type DesignLocation, type DesignNode, type DesignOperation, type DesignPatch, type DesignRef, type DesignView } from '@/features/design/client';
 import { askDesignConsent, mayShareDesign, requireDesignConsent } from '@/features/design/AgentConsent';
 import { applyDesign } from '@/features/design/text-fit';
-import { autoLayout, color, coordinate, designFrameOutline, layerPatch, listDesignFramePage, listDesignLayerPage, normalizeCreatePosition, pageToParentPosition, rulerGuides, sharedStyle, size, toLayout, toPatch, toStyle, type AutoLayoutInput, type GuidesInput, type LayerPatchInput, type SharedStyleInput } from '@/lib/design-agent';
+import { autoLayout, color, coordinate, designFrameOutline, designNodeForAgent, designNodeForAgentInspection, layerPatch, listDesignFramePage, listDesignLayerPage, normalizeCreatePosition, pageToParentPosition, rulerGuides, sharedStyle, size, toLayout, toPatch, toStyle, type AutoLayoutInput, type GuidesInput, type LayerPatchInput, type SharedStyleInput } from '@/lib/design-agent';
 import { useAgentWorkbench, type AgentTool, type ToolOutcome } from '../registry';
 import { designImageAttachment } from './design-image-attachments';
 import { useUiStore } from '@/stores/ui.store';
 import { resolveAttachedProjectRoot, workspaceProjectRoots } from '../workbenches';
-import { designExportImagesInput, registerDesignImageExporter, type DesignExportImagesInput } from '../design-export-bridge';
+import { designExportImagesInput, registerActiveDesignContext, registerActiveDesignTools, registerDesignImageExporter, type DesignExportImagesInput } from '../design-export-bridge';
 import type { ToolRunContext } from '../registry';
 
 /** Agent tools for Design Studio. Every change goes through the same `apply` / `undo` document commands as the canvas. */
@@ -333,9 +333,9 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
 
   const inspectFrame: AgentTool<{ frameName: string; pageId?: string; offset?: number; limit?: number; imageOffset?: number; imageLimit?: number }> = {
     name: 'design_inspect_frame', risk: 'read',
-    description: 'Read one named Figma frame in full: exact dimensions, ordered section outline, nested layer geometry/styles/text, and every embedded image fill as original image attachments. Match frameName against the real frame name shown by design_list_pages; include pageId if names collide. Optional offset/limit and imageOffset/imageLimit let you request a smaller range; otherwise the whole frame and all its images are returned.',
+    description: 'Read one named Figma frame with exact dimensions, ordered sections, nested layer geometry, visual properties, visible text, embedded-image IDs and rendered vector paths. Vector paths are returned as equivalent SVG path data to keep the complete frame readable by the model. Import-only metadata is preserved in the local design and is not needed to reproduce the rendered page. This structural read does not send image pixels. Match frameName against the real frame name shown by design_list_pages; include pageId if names collide. Optional offset/limit paginate layers. Set imageLimit above zero only when image pixels are needed to identify or compare actual image content.',
     input: z.object({ frameName: z.string().trim().min(1), pageId: z.string().optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional(), imageOffset: z.number().int().min(0).optional(), imageLimit: z.number().int().min(0).optional() }),
-    run: async ({ frameName, pageId, offset = 0, limit, imageOffset = 0, imageLimit }) => {
+    run: async ({ frameName, pageId, offset = 0, limit, imageOffset = 0, imageLimit = 0 }) => {
       const view = await inspectCurrent();
       const pages = view.document.pages.filter((page) => !isLibraryPage(page.id) && (!pageId || page.id === pageId));
       const pageNodes = view.scene.nodes.filter((node) => pages.some((page) => page.id === node.pageId));
@@ -373,12 +373,15 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
       return {
         output: {
           page: page.name, pageId: page.id,
-          frame: summary(frame), frameLayerCount: framePage.count,
-          sectionOutline: designFrameOutline(scopedNodes, frame.id),
-          offset, layers: framePage.layers.map(summary), nextOffset: framePage.nextOffset,
+          frame: designNodeForAgent(frame), frameLayerCount: framePage.count,
+          // The full text and image mapping is already present in the nested
+          // layer list below. Keep the outline structural so it does not send
+          // a second copy of every text string and image layer to the model.
+          sectionOutline: designFrameOutline(scopedNodes, frame.id).map(({ id, name, kind, x, y, width, height, textCount, imageCount }) => ({ id, name, kind, x, y, width, height, textCount, imageCount })),
+          offset, layers: framePage.layers.map(designNodeForAgentInspection), nextOffset: framePage.nextOffset,
           imageNodeCount: images.length, uniqueImageCount: uniqueImages.length, imageOffset,
           returnedImages: returned, unavailableImages: unavailable,
-          nextImageOffset: imageOffset + imageBatch.length < uniqueImages.length ? imageOffset + imageBatch.length : null,
+          ...(effectiveImageLimit > 0 ? { nextImageOffset: imageOffset + imageBatch.length < uniqueImages.length ? imageOffset + imageBatch.length : null } : {}),
           note: 'Layer geometry, visible text and styles are from the imported Figma document. Returned image attachments contain original embedded image pixels, not a generated canvas screenshot.',
         },
         ...(attachments.length ? { attachments } : {}),
@@ -398,7 +401,7 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
 
   const readImages: AgentTool<{ pageId?: string; nodeIds?: string[]; offset?: number; limit?: number }> = {
     name: 'design_read_images', risk: 'read',
-    description: 'Read the actual embedded Figma image fills as multimodal image attachments so you can inspect what each photo depicts. Use when the user asks about visual image contents or when matching a design to code. Supports one page and optional exact layer nodeIds. By default returns all matching original image assets without resizing or omission, never a canvas screenshot; pass offset/limit only when you explicitly want a range.',
+    description: 'Read embedded Figma image pixels only when the user asks what an image depicts or when a visual comparison genuinely needs the pixels. Prefer exact nodeIds for the specific image(s) in question; do not use this for frame dimensions, layout, text, typography, spacing, or other properties available from layer metadata. Returns original image assets, never a canvas screenshot.',
     input: z.object({ pageId: z.string().optional(), nodeIds: z.array(z.string()).optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
     run: async ({ pageId = state.pageId, nodeIds, offset = 0, limit }) => {
       const view = await inspectCurrent();
@@ -518,31 +521,35 @@ function designTools(state: DesignAgentState, queryClient: QueryClient): AgentTo
 
 export function useDesignAgent(state: DesignAgentState) {
   const queryClient = useQueryClient();
+  const context = (providerId?: string) => {
+    const view = state.current ? queryClient.getQueryData<DesignView>(documentKey(state.current)) ?? state.view : undefined;
+    if (!view) return { design: null, note: 'No design is open yet. Use design_create_design first to create and open a new Design Studio document, then use the design tools to build it.' };
+    if (!mayShareDesign(queryClient, providerId)) return { design: 'open', note: 'The user has not yet allowed sending this design to you. Call a design tool when the request needs it; the user is asked then.' };
+    const page = view.document.pages.find((candidate) => candidate.id === state.pageId);
+    const nodes = view.scene.nodes.filter((node) => node.pageId === state.pageId);
+    return {
+      design: view.document.name, revision: view.document.revision, page: page?.name,
+      visualInspection: 'Use design_read_images only when image contents themselves need inspection or a specific visual comparison needs pixels. Frame geometry, placement, text, typography and styles come from the design scene metadata; do not fetch image pixels just to understand those properties.',
+      pages: view.document.pages.filter((candidate) => !isLibraryPage(candidate.id)).map((candidate) => {
+        const pageNodes = view.scene.nodes.filter((node) => node.pageId === candidate.id);
+        return { id: candidate.id, name: candidate.name, layerCount: pageNodes.length, topLevel: pageNodes.filter((node) => !node.parentId).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text } : {}) })) };
+      }),
+      layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).map(summary),
+      selection: state.selection.map((id) => nodes.find((node) => node.id === id)).filter(Boolean).map((node) => summary(node!)),
+      canUndo: view.history.canUndo,
+    };
+  };
   useEffect(() => {
-    const exporter = designTools(state, queryClient).find((tool) => tool.name === 'design_export_images');
+    const tools = designTools(state, queryClient);
+    const exporter = tools.find((tool) => tool.name === 'design_export_images');
+    registerActiveDesignTools(tools);
+    registerActiveDesignContext(context);
     registerDesignImageExporter(exporter?.run as ((input: DesignExportImagesInput, context: ToolRunContext) => Promise<ToolOutcome>) | undefined);
   });
   useAgentWorkbench('design', {
     label: 'Design Studio',
     sharing: { allowed: (providerId) => mayShareDesign(queryClient, providerId), ask: (signal, providerId) => askDesignConsent(queryClient, signal, providerId, true) },
-    context: (providerId) => {
-      const view = state.current ? queryClient.getQueryData<DesignView>(documentKey(state.current)) ?? state.view : undefined;
-      if (!view) return { design: null, note: 'No design is open yet. Use design_create_design first to create and open a new Design Studio document, then use the design tools to build it.' };
-      if (!mayShareDesign(queryClient, providerId)) return { design: 'open', note: 'The user has not yet allowed sending this design to you. Call a design tool when the request needs it; the user is asked then.' };
-      const page = view.document.pages.find((candidate) => candidate.id === state.pageId);
-      const nodes = view.scene.nodes.filter((node) => node.pageId === state.pageId);
-      return {
-        design: view.document.name, revision: view.document.revision, page: page?.name,
-        visualInspection: 'For questions about what embedded photos/images depict or for design-to-code fidelity, use design_read_images on relevant page/layers. Layer metadata alone does not reveal image pixels; only claim visual inspection after that tool returns actual embedded image attachments.',
-        pages: view.document.pages.filter((candidate) => !isLibraryPage(candidate.id)).map((candidate) => {
-          const pageNodes = view.scene.nodes.filter((node) => node.pageId === candidate.id);
-          return { id: candidate.id, name: candidate.name, layerCount: pageNodes.length, topLevel: pageNodes.filter((node) => !node.parentId).map((node) => ({ id: node.id, name: node.name, kind: node.kind, width: Math.round(node.width), height: Math.round(node.height), ...(node.text ? { text: node.text } : {}) })) };
-        }),
-        layerCount: nodes.length, topLevel: nodes.filter((node) => !node.parentId).map(summary),
-        selection: state.selection.map((id) => nodes.find((node) => node.id === id)).filter(Boolean).map((node) => summary(node!)),
-        canUndo: view.history.canUndo,
-      };
-    },
+    context,
     tools: designTools(state, queryClient),
   });
 }

@@ -1,6 +1,7 @@
 // What the Design Studio agent tools accept, and how it becomes design operations.
 import { z } from 'zod';
-import type { AutoLayout, DesignNode, DesignPatch, RulerGuide, SharedStyle } from '@/features/design/client';
+import { branchPaths, networkOf } from './design-network.ts';
+import type { AutoLayout, DesignNode, DesignPatch, PathPoint, RulerGuide, SharedStyle } from '@/features/design/client';
 
 export const color = z.string().regex(/^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, 'Use a hex color such as #1f6feb.');
 export const size = z.number().min(1);
@@ -74,6 +75,63 @@ export function listDesignFramePage(
   const scoped = nodes.filter((node) => descendants.has(node.id));
   const layers = scoped.slice(offset, limit === undefined ? undefined : offset + limit);
   return { count: scoped.length, offset, layers, nextOffset: offset + layers.length < scoped.length ? offset + layers.length : null };
+}
+
+/** Keep exact imported Figma node data available to agents that generate code from a design. */
+export function designNodeForAgent(node: DesignNode): Record<string, unknown> {
+  const compact: Record<string, unknown> = { ...node };
+  // These values are implicit in the design schema and repeated on nearly every
+  // imported layer. Omitting them preserves the visual specification while
+  // keeping large, real-world frames within a provider's context window.
+  delete compact.pageId; // The containing frame already identifies the page.
+  if (node.matrix?.every((value, index) => value === [1, 0, 0, 1, node.x, node.y][index])) delete compact.matrix;
+  const defaults: [keyof DesignNode, unknown][] = [
+    ['visible', true], ['locked', false], ['opacity', 1], ['rotation', 0], ['flipX', false], ['flipY', false],
+    ['cornerRadius', 0], ['clipsContent', false], ['strokeWidth', 0], ['endArrow', false], ['closed', false],
+    ['strokeAlign', 'center'], ['blendMode', 'normal'], ['blur', 0], ['letterSpacing', 0], ['paragraphSpacing', 0],
+    ['horizontalSizing', 'fixed'], ['verticalSizing', 'fixed'], ['layoutAbsolute', false],
+  ];
+  for (const [key, value] of defaults) if (node[key] === value) delete compact[key];
+  if (node.fill == null) delete compact.fill;
+  if (node.stroke == null) delete compact.stroke;
+  if (!node.path?.length) delete compact.path;
+  return compact;
+}
+
+/** Compact representation for complete frame reads sent to a model. It retains the rendered vector geometry,
+ * while avoiding the much larger repeated point-object JSON and importer-only metadata payload. */
+export function designNodeForAgentInspection(node: DesignNode): Record<string, unknown> {
+  const compact = designNodeForAgent(node);
+  delete compact.extensions;
+  if (node.kind !== 'vector' && node.kind !== 'boolean') return compact;
+  const pathData = (points: PathPoint[], closed: boolean) => {
+    if (!points.length) return '';
+    const n = (value: number) => String(Object.is(value, -0) ? 0 : value);
+    const commands = [`M${n(points[0].x)} ${n(points[0].y)}`];
+    const count = points.length - 1 + (closed && points.length > 2 ? 1 : 0);
+    for (let index = 0; index < count; index += 1) {
+      const from = points[index];
+      const to = points[(index + 1) % points.length];
+      if (!from.handleOut && !to.handleIn) commands.push(`L${n(to.x)} ${n(to.y)}`);
+      else {
+        const [c1x, c1y] = from.handleOut ?? [from.x, from.y];
+        const [c2x, c2y] = to.handleIn ?? [to.x, to.y];
+        commands.push(`C${n(c1x)} ${n(c1y)} ${n(c2x)} ${n(c2y)} ${n(to.x)} ${n(to.y)}`);
+      }
+    }
+    if (closed && points.length > 2) commands.push('Z');
+    return commands.join(' ');
+  };
+  const vectorPaths = [
+    ...(node.path?.length ? [pathData(node.path, node.closed)] : []),
+    ...(node.contours ?? []).map((contour) => pathData(contour, true)),
+    ...branchPaths(networkOf(node)).map((branch) => pathData(branch, false)),
+  ].filter(Boolean);
+  delete compact.path;
+  delete compact.contours;
+  delete compact.branches;
+  if (vectorPaths.length) compact.vectorPaths = vectorPaths;
+  return compact;
 }
 
 /** Complete direct-child map for frame-to-code prompts. */
